@@ -130,7 +130,7 @@ export class PelicanAnimator {
     if (fish.visible) {
       if (cp >= 0) {
         const gulp = smoothstep(0.26, 0.56, cp);
-        const sc = Math.max(0.001, (1 - gulp) * (anim.chompBig ? 1.3 : 1.0));
+        const sc = Math.max(0.001, (1 - gulp) * (anim.chompBig ? 1.06 : 0.86));
         fish.scale.setScalar(sc);
         fish.rotation.z = 0.25 + Math.sin(t * 26) * 0.15;
         fish.position.y = 2.45 - 0.085 - gulp * 0.06;
@@ -349,7 +349,7 @@ export class PelicanAnimator {
     if (fish.visible) {
       if (cp >= 0) {
         const gulp = smoothstep(0.26, 0.56, cp);
-        const sc = Math.max(0.001, (1 - gulp) * (anim.chompBig ? 1.3 : 1.0));
+        const sc = Math.max(0.001, (1 - gulp) * (anim.chompBig ? 1.06 : 0.86));
         fish.scale.setScalar(sc);
         fish.rotation.z = 0.25 + Math.sin(t * 26) * 0.15;
         fish.position.y = 2.45 - 0.085 - gulp * 0.06;

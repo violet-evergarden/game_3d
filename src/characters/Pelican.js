@@ -103,55 +103,327 @@ function makeLoftGeometry(sections, radialSegments, colorFn) {
   return geo;
 }
 
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+/**
+ * Upper bill profile in beak-local space (+Z points forward from BEAK_PIVOT).
+ * cy = centre height; topH / botH = height of the domed top / shallow underside.
+ * The last three sections curl downward to form the hooked "nail" at the tip.
+ */
+const UPPER_BILL = [
+  { z: -0.10, cy: 0.040, hw: 0.070, topH: 0.050, botH: 0.040 }, // buried inside the forehead
+  { z: -0.03, cy: 0.038, hw: 0.114, topH: 0.064, botH: 0.032 },
+  { z: 0.09, cy: 0.036, hw: 0.142, topH: 0.072, botH: 0.032 },
+  { z: 0.26, cy: 0.032, hw: 0.146, topH: 0.068, botH: 0.030 },
+  { z: 0.46, cy: 0.024, hw: 0.132, topH: 0.059, botH: 0.026 },
+  { z: 0.66, cy: 0.012, hw: 0.112, topH: 0.050, botH: 0.022 },
+  { z: 0.83, cy: -0.004, hw: 0.090, topH: 0.043, botH: 0.019 },
+  { z: 0.95, cy: -0.025, hw: 0.068, topH: 0.038, botH: 0.016 },
+  { z: 1.02, cy: -0.052, hw: 0.046, topH: 0.034, botH: 0.013 },
+  { z: 1.055, cy: -0.082, hw: 0.028, topH: 0.026, botH: 0.009 }, // hook starts curling down
+  { z: 1.060, cy: -0.115, hw: 0.014, topH: 0.018, botH: 0.005 },
+  { z: 1.040, cy: -0.146, hw: 0.003, topH: 0.007, botH: 0.002 }, // red nail tip
+];
+const BILL_TIP_Z = UPPER_BILL[8].z;
+
+/** Throat-pouch depth keyframes along the bill ([z, depth]). */
+const POUCH_DEPTH = [
+  [-0.055, 0.045], [0.02, 0.13], [0.10, 0.235], [0.18, 0.305], [0.26, 0.345],
+  [0.35, 0.36], [0.45, 0.33], [0.57, 0.275], [0.69, 0.21], [0.81, 0.15],
+  [0.91, 0.09], [0.97, 0.05], [1.02, 0.024], [1.04, 0.009],
+];
+
+/** Interpolated cross-section of the closed-bill gape line (excluding the hook). */
+function sampleGape(z) {
+  const zc = Math.min(BILL_TIP_Z, Math.max(UPPER_BILL[0].z, z));
+  let i = 0;
+  while (i < 7 && zc > UPPER_BILL[i + 1].z) i++;
+  const a = UPPER_BILL[i];
+  const b = UPPER_BILL[i + 1];
+  const t = clamp01((zc - a.z) / (b.z - a.z));
+  const hw = a.hw + (b.hw - a.hw) * t;
+  const cy = a.cy + (b.cy - a.cy) * t;
+  const topH = a.topH + (b.topH - a.topH) * t;
+  const botH = a.botH + (b.botH - a.botH) * t;
+  return { hw, cy, topH, botH, top: cy + topH, edge: cy - botH };
+}
+
+function pouchDepthAt(z) {
+  const k = POUCH_DEPTH;
+  if (z <= k[0][0]) return k[0][1];
+  for (let i = 0; i < k.length - 1; i++) {
+    if (z <= k[i + 1][0]) {
+      const t = (z - k[i][0]) / (k[i + 1][0] - k[i][0]);
+      return k[i][1] + (k[i + 1][1] - k[i][1]) * t;
+    }
+  }
+  return k[k.length - 1][1];
+}
+
+/** Paint per-vertex colours on a geometry with colorFn(x, y, z, outColor). */
+function paintGeometry(geo, colorFn) {
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    colorFn(pos.getX(i), pos.getY(i), pos.getZ(i), c);
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/**
+ * Build a closed loft along +Z with a bill-like "D" cross-section (domed top,
+ * shallow rounded underside). Section: { z, cy, hw, topH, botH }.
+ */
+function makeBillGeometry(sections, radialSegments, colorFn) {
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const ringCount = radialSegments + 1;
+  const zMin = sections[0].z;
+  const zMax = sections[sections.length - 1].z;
+  const col = new THREE.Color();
+  for (let s = 0; s < sections.length; s++) {
+    const sec = sections[s];
+    const u = (sec.z - zMin) / (zMax - zMin);
+    for (let j = 0; j < ringCount; j++) {
+      const t = (j / radialSegments) * Math.PI * 2;
+      const sn = Math.sin(t);
+      const x = Math.cos(t) * sec.hw;
+      const y = sec.cy + sn * (sn >= 0 ? sec.topH : sec.botH);
+      positions.push(x, y, sec.z);
+      if (colorFn) {
+        colorFn(x, y, sec.z, u, sec, col);
+        colors.push(col.r, col.g, col.b);
+      }
+    }
+  }
+  for (let s = 0; s < sections.length - 1; s++) {
+    for (let j = 0; j < radialSegments; j++) {
+      const a = s * ringCount + j;
+      const b = (s + 1) * ringCount + j;
+      const c = s * ringCount + j + 1;
+      const d = (s + 1) * ringCount + j + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const addCap = (secIndex, flip) => {
+    const sec = sections[secIndex];
+    const ci = positions.length / 3;
+    positions.push(0, sec.cy, sec.z);
+    if (colorFn) {
+      colorFn(0, sec.cy, sec.z, (sec.z - zMin) / (zMax - zMin), sec, col);
+      colors.push(col.r, col.g, col.b);
+    }
+    for (let j = 0; j < radialSegments; j++) {
+      const a = secIndex * ringCount + j;
+      const b = secIndex * ringCount + j + 1;
+      if (flip) indices.push(ci, b, a);
+      else indices.push(ci, a, b);
+    }
+  };
+  addCap(0, true);
+  addCap(sections.length - 1, false);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (colorFn) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Throat pouch: a bag hanging from the gape line. Each section is a half-ellipse
+ * "U" whose rim sits at (±hw, top) so it meets the lower mandible without gaps;
+ * the top is closed with a flat lid (tucked inside the upper bill when shut).
+ * Section: { z, top, depth, hw }.
+ */
+function makePouchGeometry(sections, across, colorFn) {
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const ringCount = across + 2; // across+1 points over the U, then a duplicate of the first to close the lid
+  const zMin = sections[0].z;
+  const zMax = sections[sections.length - 1].z;
+  const col = new THREE.Color();
+  const pushPoint = (x, y, z, u, sec) => {
+    positions.push(x, y, z);
+    if (colorFn) {
+      colorFn(x, y, z, u, sec, col);
+      colors.push(col.r, col.g, col.b);
+    }
+  };
+  for (let s = 0; s < sections.length; s++) {
+    const sec = sections[s];
+    const u = (sec.z - zMin) / (zMax - zMin);
+    for (let j = 0; j <= across; j++) {
+      const phi = (j / across) * Math.PI;
+      pushPoint(Math.cos(phi) * sec.hw, sec.top - Math.sin(phi) * sec.depth, sec.z, u, sec);
+    }
+    pushPoint(sec.hw, sec.top, sec.z, u, sec); // duplicate of j=0 → closes the flat top
+  }
+  for (let s = 0; s < sections.length - 1; s++) {
+    for (let j = 0; j < ringCount - 1; j++) {
+      const a = s * ringCount + j;
+      const b = (s + 1) * ringCount + j;
+      const c = s * ringCount + j + 1;
+      const d = (s + 1) * ringCount + j + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  // End caps (fan from the section centroid)
+  const addCap = (secIndex, flip) => {
+    const sec = sections[secIndex];
+    const ci = positions.length / 3;
+    pushPoint(0, sec.top - sec.depth * 0.45, sec.z, (sec.z - zMin) / (zMax - zMin), sec);
+    for (let j = 0; j < ringCount - 1; j++) {
+      const a = secIndex * ringCount + j;
+      const b = secIndex * ringCount + j + 1;
+      if (flip) indices.push(ci, b, a);
+      else indices.push(ci, a, b);
+    }
+  };
+  addCap(0, true);
+  addCap(sections.length - 1, false);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (colorFn) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+const _cA = new THREE.Color();
+const _cCream = new THREE.Color(0xffe7c0);
+const _cHook = new THREE.Color(0xf24c3a);
+
+const BEAK_STOPS = [0, 0.28, 0.58, 0.8, 0.93];
+const BEAK_COLS = [0xffdc92, 0xffbf5c, 0xff9d3f, 0xff8244, 0xff6e46];
+
+/** Upper mandible: warm golden → orange → coral with a sun-lit ridge and a red hooked nail. */
 function buildUpperBeakGeometry() {
-  const sections = [
-    { z: -0.04, cy: 0.035, hw: 0.115, hh: 0.078 },
-    { z: 0.15, cy: 0.05, hw: 0.15, hh: 0.074 },
-    { z: 0.37, cy: 0.048, hw: 0.142, hh: 0.064 },
-    { z: 0.58, cy: 0.028, hw: 0.12, hh: 0.055 },
-    { z: 0.78, cy: 0.002, hw: 0.094, hh: 0.048 },
-    { z: 0.92, cy: -0.028, hw: 0.065, hh: 0.042 },
-    { z: 0.995, cy: -0.078, hw: 0.032, hh: 0.035 },
-    { z: 1.025, cy: -0.132, hw: 0.008, hh: 0.018 },
-  ];
-  const c0 = new THREE.Color(0xffc63a);
-  const c1 = new THREE.Color(0xff9c1e);
-  const c2 = new THREE.Color(0xfc7e1c);
-  const c3 = new THREE.Color(0xf25c26);
-  const c4 = new THREE.Color(0xde3f2b);
-  return makeLoftGeometry(sections, 12, (x, y, z, u, sec, out) => {
-    if (u < 0.35) out.copy(c0).lerp(c1, u / 0.35);
-    else if (u < 0.68) out.copy(c1).lerp(c2, (u - 0.35) / 0.33);
-    else if (u < 0.9) out.copy(c2).lerp(c3, (u - 0.68) / 0.22);
-    else out.copy(c3).lerp(c4, (u - 0.9) / 0.1);
-    // Slightly brighter ridge along the top of the bill.
-    const top = Math.max(0, (y - sec.cy) / sec.hh);
-    out.offsetHSL(0, 0, top * 0.035);
+  const zMin = UPPER_BILL[0].z;
+  return makeBillGeometry(UPPER_BILL, 18, (x, y, z, u, sec, out) => {
+    const uu = clamp01((z - zMin) / (BILL_TIP_Z - zMin));
+    let i = 0;
+    while (i < BEAK_STOPS.length - 2 && uu > BEAK_STOPS[i + 1]) i++;
+    const t = clamp01((uu - BEAK_STOPS[i]) / (BEAK_STOPS[i + 1] - BEAK_STOPS[i]));
+    out.setHex(BEAK_COLS[i]).lerp(_cA.setHex(BEAK_COLS[i + 1]), t);
+    const up = (y - sec.cy) / (sec.topH || 1);
+    if (up < 0) out.lerp(_cCream, Math.min(1, -up) * 0.2); // soft warm underside
+    const hookT = clamp01((z - (BILL_TIP_Z - 0.02)) / 0.04);
+    if (hookT > 0) out.lerp(_cHook, hookT);
   });
 }
 
+const P_TOP = new THREE.Color(0xffc45e);
+const P_MID = new THREE.Color(0xff8d4b);
+const P_LOW = new THREE.Color(0xff634f);
+const P_DEEP = new THREE.Color(0xf74c46);
+
+/** Gular pouch: golden near the throat, blending to a vivid coral-red belly. */
 function buildPouchGeometry() {
-  const zs = [-0.03, 0.1, 0.28, 0.46, 0.62, 0.78, 0.9, 0.98, 1.01];
-  const tops = [-0.005, -0.008, -0.004, -0.01, -0.02, -0.035, -0.062, -0.105, -0.125];
-  const depths = [0.09, 0.33, 0.405, 0.335, 0.24, 0.14, 0.068, 0.028, 0.01];
-  const hws = [0.1, 0.148, 0.165, 0.146, 0.112, 0.08, 0.05, 0.03, 0.012];
-  const sections = zs.map((z, i) => ({
-    z,
-    cy: tops[i] - depths[i] / 2,
-    hh: depths[i] / 2,
-    hw: hws[i],
-  }));
-  const topC = new THREE.Color(0xff922c);
-  const midC = new THREE.Color(0xf14d38);
-  const botC = new THREE.Color(0xd0284b);
-  return makeLoftGeometry(sections, 14, (x, y, z, u, sec, out) => {
-    const v = THREE.MathUtils.clamp((y - (sec.cy - sec.hh)) / (2 * sec.hh), 0, 1);
-    if (v < 0.5) out.copy(botC).lerp(midC, v / 0.5);
-    else out.copy(midC).lerp(topC, (v - 0.5) / 0.5);
-    // Deeper red toward the hanging bottom-front belly of the pouch.
-    const front = Math.sin(Math.min(1, z / 0.5) * Math.PI);
-    out.lerp(botC, (1 - v) * front * 0.24);
+  const sections = POUCH_DEPTH.map(([z]) => {
+    const g = sampleGape(z);
+    return { z, top: g.edge + 0.006, depth: pouchDepthAt(z), hw: Math.max(0.02, g.hw * 0.945) };
   });
+  return makePouchGeometry(sections, 12, (x, y, z, u, sec, out) => {
+    const v = clamp01((sec.top - y) / Math.max(1e-4, sec.depth)); // 0 at the rim → 1 at the bottom
+    if (v < 0.35) out.copy(P_TOP).lerp(P_MID, v / 0.35);
+    else if (v < 0.72) out.copy(P_MID).lerp(P_LOW, (v - 0.35) / 0.37);
+    else out.copy(P_LOW).lerp(P_DEEP, (v - 0.72) / 0.28);
+    const zn = clamp01((z + 0.05) / 0.9);
+    out.lerp(P_DEEP, Math.max(0, zn - 0.35) * 0.22 * v);
+    const bulge = Math.sin(clamp01((z - 0.02) / 0.66) * Math.PI) * (1 - Math.abs(v - 0.6) * 1.7);
+    if (bulge > 0) out.offsetHSL(0, 0, bulge * 0.03);
+  });
+}
+
+const RIM_BASE = new THREE.Color(0xffb552);
+const RIM_TIP = new THREE.Color(0xff7b46);
+
+/** Lower mandible: two slender jaw branches tucked right beneath the upper bill edges. */
+function buildLowerMandibleGeometry() {
+  const zs = [-0.055, 0.02, 0.1, 0.2, 0.32, 0.45, 0.58, 0.7, 0.81, 0.9, 0.97, 1.02, 1.045];
+  const tubes = [];
+  for (const side of [1, -1]) {
+    const pts = zs.map((z) => {
+      const g = sampleGape(z);
+      return new THREE.Vector3(side * g.hw * 0.955, g.edge - 0.004, z);
+    });
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const tube = new THREE.TubeGeometry(curve, 30, 0.0205, 8, false);
+    paintGeometry(tube, (x, y, z, c) => {
+      const u = clamp01((z + 0.05) / 1.09);
+      c.copy(RIM_BASE).lerp(RIM_TIP, u * u * (3 - 2 * u));
+    });
+    tubes.push(tube);
+  }
+  const merged = mergeGeometries(tubes, false);
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/** A soft flattened feather blade along +Z (base at z=0, tip at z=length), bent by `curl`. */
+function makeFeatherGeometry(length, width, thick, curl = 0) {
+  const L = length;
+  const c = curl || 0;
+  const sections = [
+    { z: 0, cy: 0, hw: width * 0.22, hh: thick * 0.5 },
+    { z: L * 0.2, cy: c * 0.03, hw: width * 0.62, hh: thick * 0.85 },
+    { z: L * 0.45, cy: c * 0.16, hw: width, hh: thick },
+    { z: L * 0.72, cy: c * 0.42, hw: width * 0.86, hh: thick * 0.8 },
+    { z: L * 0.9, cy: c * 0.74, hw: width * 0.5, hh: thick * 0.55 },
+    { z: L, cy: c, hw: 0.004, hh: 0.003 },
+  ];
+  return makeLoftGeometry(sections, 8, null);
+}
+
+/**
+ * Head: a smooth slightly-egg-shaped skull in model coordinates. The bill root
+ * is embedded in its front so the forehead flows straight into the culmen ridge
+ * while the cheeks wrap around the base of the pouch.
+ */
+function buildHeadGeometry() {
+  const g = new THREE.SphereGeometry(0.265, 30, 22);
+  g.applyMatrix4(new THREE.Matrix4().compose(
+    new THREE.Vector3(0, 2.5, 0.185),
+    new THREE.Quaternion(),
+    new THREE.Vector3(0.96, 0.985, 1.045),
+  ));
+  g.deleteAttribute('uv');
+  const cBack = new THREE.Color(0xfff9ef);
+  const cFace = new THREE.Color(0xfff0e0);
+  paintGeometry(g, (x, y, z, out) => {
+    out.copy(cBack).lerp(cFace, clamp01((z - 0.12) / 0.34) * 0.8);
+    out.offsetHSL(0, 0, clamp01((y - 2.5) / 0.26) * 0.02);
+  });
+  return g;
+}
+
+/** Expressive tapered brow (inner part thicker, outer tail drooping) for one eye. */
+function makeBrowGeometry(side) {
+  const parts = [];
+  const mk = (w, h, d, r, x, y, z, rz) => {
+    const g = roundedBox(w, h, d, r, 1);
+    g.applyMatrix4(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz)),
+      new THREE.Vector3(1, 1, 1),
+    ));
+    parts.push(g.index ? g.toNonIndexed() : g);
+  };
+  mk(0.078, 0.027, 0.042, 0.012, -side * 0.016, 0.005, 0, side * 0.05);
+  mk(0.062, 0.019, 0.036, 0.009, side * 0.048, -0.017, -0.004, -side * 0.26);
+  const merged = mergeGeometries(parts, false);
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 export class Pelican {
@@ -176,8 +448,10 @@ export class Pelican {
       featherShade: std({ color: 0xeef2f1, roughness: 0.8 }),
       featherDark: std({ color: 0x4d5a74, roughness: 0.75 }),
       brow: std({ color: 0x394150, roughness: 0.7 }),
-      beak: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.02 }),
-      pouch: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.02 }),
+      head: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 }),
+      face: std({ color: 0xffbea6, roughness: 0.68 }),
+      beak: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.02 }),
+      pouch: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.02 }),
       eyeWhite: std({ color: 0xffffff, roughness: 0.22 }),
       iris: std({ color: 0x2b7bc9, roughness: 0.25 }),
       pupil: std({ color: 0x10151d, roughness: 0.18 }),
@@ -187,7 +461,7 @@ export class Pelican {
       foot: std({ color: 0xffb226, roughness: 0.62 }),
       scarf: std({ color: 0xe63c48, roughness: 0.72 }),
       scarfTip: std({ color: 0xfff3da, roughness: 0.75 }),
-      nostril: std({ color: 0x8a3a16, roughness: 0.5 }),
+      nostril: std({ color: 0xc9681f, roughness: 0.5 }),
     };
     this.mats = mats;
 
@@ -212,32 +486,38 @@ export class Pelican {
     torso.receiveShadow = true;
     this.bodyInner.add(torso);
 
-    // Layered back feathers break up the round silhouette from the chase camera (merged)
+    // Layered feather blades across the upper back (shingled, pointing down-back)
     const backBatch = new GeometryBatch();
+    const backFine = new GeometryBatch();
     const backFeatherDefs = [
-      [0, 1.89, -0.48, 0.2, 0.48, 0],
-      [0.17, 1.8, -0.44, 0.3, 0.6, 0.36],
-      [-0.17, 1.8, -0.44, 0.3, 0.6, -0.36],
-      [0.08, 1.66, -0.52, 0.55, 0.7, 0.18],
-      [-0.09, 1.62, -0.5, 0.6, 0.7, -0.2],
+      // [x, y, z, yaw, pitch, length, width, cream?]
+      [-0.17, 1.91, -0.43, Math.PI - 0.2, -0.92, 0.3, 0.075, 0],
+      [0.0, 1.94, -0.44, Math.PI, -0.86, 0.32, 0.08, 1],
+      [0.17, 1.91, -0.43, Math.PI + 0.2, -0.92, 0.3, 0.075, 0],
+      [-0.21, 1.79, -0.5, Math.PI - 0.26, -1.05, 0.34, 0.082, 1],
+      [0.0, 1.8, -0.53, Math.PI, -1.02, 0.36, 0.088, 0],
+      [0.21, 1.79, -0.5, Math.PI + 0.26, -1.05, 0.34, 0.082, 1],
+      [-0.11, 1.66, -0.56, Math.PI - 0.14, -1.16, 0.34, 0.08, 0],
+      [0.11, 1.66, -0.56, Math.PI + 0.14, -1.16, 0.34, 0.08, 1],
     ];
-    for (const [bx, by, bz, brx, brz, bry] of backFeatherDefs) {
-      backBatch.addSphere(0.16, mats.featherCream, {
+    for (const [bx, by, bz, yaw, pitch, len, wid, cream] of backFeatherDefs) {
+      const geo = makeFeatherGeometry(len, wid, 0.022, 0.045);
+      (cream ? backFine : backBatch).add(geo, cream ? mats.featherCream : mats.feather, {
         pos: [bx, by, bz],
-        scale: [1.0, 0.32, 1.25],
-        rot: [brx, bry, brz * 0.4],
-        segments: 12,
+        rot: [pitch, yaw, 0],
       });
     }
     this.bodyInner.add(backBatch.build({ castShadow: false, receiveShadow: false, name: 'BackFeathers' }));
+    this.bodyInner.add(backFine.build({ castShadow: false, receiveShadow: false, name: 'BackFeathersCream' }));
 
-    // Tail feathers (merged into one mesh)
+    // Short fanned tail feathers (merged into one mesh)
     const tailBatch = new GeometryBatch();
-    for (let i = -1; i <= 1; i++) {
-      tailBatch.add(new THREE.ConeGeometry(0.085, 0.4, 6), mats.featherCream, {
-        pos: [i * 0.12, 1.52 + (i === 0 ? 0.03 : 0), -0.685],
-        rot: [-1.22, 0, i * 0.28],
-        scale: [1, 1, 0.55 + (i === 0 ? 0.1 : 0)],
+    for (let i = -2; i <= 2; i++) {
+      const k = Math.abs(i);
+      const len = 0.44 - k * 0.055;
+      tailBatch.add(makeFeatherGeometry(len, 0.07 - k * 0.008, 0.022, 0.03), mats.featherCream, {
+        pos: [i * 0.035, 1.54 - k * 0.012, -0.66],
+        rot: [-0.5 + k * 0.05, Math.PI + i * 0.2, i * 0.07],
       });
     }
     this.bodyInner.add(tailBatch.build({ castShadow: true, receiveShadow: false, name: 'TailFeathers' }));
@@ -261,16 +541,19 @@ export class Pelican {
     this.hipR.position.set(-0.185, 1.385, -0.27);
     this.bodyInner.add(this.hipL, this.hipR);
 
-    // Neck (S-curved tube + base puff, merged)
+    // Neck (S-curved tube + base / nape / throat blending puffs, merged)
     const neckCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 1.94, -0.15),
-      new THREE.Vector3(0, 2.1, -0.1),
-      new THREE.Vector3(0, 2.26, -0.035),
-      new THREE.Vector3(0, 2.39, 0.05),
+      new THREE.Vector3(0, 1.95, -0.15),
+      new THREE.Vector3(0, 2.09, -0.1),
+      new THREE.Vector3(0, 2.22, -0.045),
+      new THREE.Vector3(0, 2.335, 0.02),
+      new THREE.Vector3(0, 2.43, 0.08),
     ]);
     const neckBatch = new GeometryBatch();
-    neckBatch.add(new THREE.TubeGeometry(neckCurve, 16, 0.118, 11, false), mats.feather);
+    neckBatch.add(new THREE.TubeGeometry(neckCurve, 20, 0.112, 12, false), mats.feather);
     neckBatch.addSphere(0.17, mats.feather, { pos: [0, 1.93, -0.16], scale: [1.22, 0.72, 1.1], segments: 14 });
+    neckBatch.addSphere(0.145, mats.feather, { pos: [0, 2.4, 0.055], scale: [1.1, 0.9, 1.05], segments: 16 }); // nape blend
+    neckBatch.addSphere(0.16, mats.feather, { pos: [0, 2.38, 0.255], scale: [0.86, 0.72, 1.08], segments: 16 }); // throat / chin puff
     this.bodyInner.add(neckBatch.build({ castShadow: true, receiveShadow: true, name: 'Neck' }));
 
     // Scarf collar + knot
@@ -317,60 +600,85 @@ export class Pelican {
     this.headPivot.add(this.headInner);
 
     const HC = HEAD_CENTER;
-    const headBatch = new GeometryBatch();
-    headBatch.addSphere(0.27, mats.feather, { pos: [HC.x, HC.y, HC.z], scale: [1.0, 0.97, 1.02], segments: 26 });
-    for (let i = -1; i <= 1; i++) {
-      headBatch.add(new THREE.ConeGeometry(0.05, 0.22 - Math.abs(i) * 0.035, 6), mats.feather, {
-        pos: [i * 0.065, HC.y + 0.205, HC.z - 0.135],
-        rot: [-0.95, 0, i * -0.32],
-      });
-    }
-    const headMesh = headBatch.build({ castShadow: true, receiveShadow: true, name: 'Head' });
+
+    // Skull loft: rounded back of the head tapering forward into the bill root
+    const headMesh = new THREE.Mesh(buildHeadGeometry(), mats.head);
+    headMesh.castShadow = true;
+    headMesh.receiveShadow = true;
+    headMesh.name = 'Head';
     this.headInner.add(headMesh);
 
-    // Eyes — each eyeball (sclera + iris + pupil + glints) merged into one mesh
+    // Shaggy nape crest: a soft layered tuft draping down the back of the head
+    const crestBatch = new GeometryBatch();
+    const crestFine = new GeometryBatch();
+    const crestDefs = [
+      // [x, y, z, yaw, pitch, roll, length, width, cream?]
+      [0.0, 2.645, -0.015, Math.PI, -0.62, 0, 0.28, 0.06, 0],
+      [0.05, 2.63, -0.02, Math.PI - 0.22, -0.68, 0.18, 0.25, 0.055, 1],
+      [-0.05, 2.63, -0.02, Math.PI + 0.22, -0.68, -0.18, 0.25, 0.055, 0],
+      [0.085, 2.585, -0.03, Math.PI - 0.34, -0.8, 0.36, 0.22, 0.05, 0],
+      [-0.085, 2.585, -0.03, Math.PI + 0.34, -0.8, -0.36, 0.22, 0.05, 1],
+    ];
+    for (const [cx, cy, cz, yaw, pitch, roll, len, wid, cream] of crestDefs) {
+      (cream ? crestFine : crestBatch).add(makeFeatherGeometry(len, wid, 0.026, 0.06), cream ? mats.featherCream : mats.feather, {
+        pos: [cx, cy, cz],
+        rot: [pitch, yaw, roll],
+      });
+    }
+    this.headInner.add(crestBatch.build({ castShadow: true, receiveShadow: false, name: 'Crest' }));
+    this.headInner.add(crestFine.build({ castShadow: false, receiveShadow: false, name: 'CrestCream' }));
+
+    // Eyes — bare salmon eye-ring + sclera/iris/pupil/glints + tapered brow
     this.eyes = [];
     for (const side of [1, -1]) {
       const eyeGroup = new THREE.Group();
-      eyeGroup.position.set(side * 0.148, HC.y + 0.058, HC.z + 0.178);
-      eyeGroup.rotation.y = side * 0.46;
+      eyeGroup.position.set(side * 0.166, HC.y + 0.072, HC.z + 0.155);
+      eyeGroup.rotation.y = side * 0.5;
+      const socket = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), mats.face);
+      socket.scale.set(0.102, 0.115, 0.036);
+      socket.position.set(0, 0, 0.002);
+      socket.castShadow = false;
+      eyeGroup.add(socket);
       const eyeGeo = buildColoredGeometry([
-        { geo: new THREE.SphereGeometry(0.094, 18, 14), color: 0xffffff, scale: [0.86, 1.0, 0.5] },
-        { geo: new THREE.SphereGeometry(0.06, 14, 10), color: 0x2b7bc9, pos: [side * -0.008, 0.0, 0.036], scale: [0.95, 1.0, 0.5] },
-        { geo: new THREE.SphereGeometry(0.04, 12, 9), color: 0x10151d, pos: [side * -0.01, 0.0, 0.057], scale: [0.95, 1.0, 0.45] },
-        { geo: new THREE.SphereGeometry(0.016, 8, 6), color: 0xffffff, pos: [side * -0.01 + 0.022, 0.026, 0.072] },
-        { geo: new THREE.SphereGeometry(0.008, 6, 5), color: 0xffffff, pos: [side * -0.01 - 0.018, -0.02, 0.07] },
+        { geo: new THREE.SphereGeometry(0.09, 20, 15), color: 0xffffff, scale: [0.86, 1.0, 0.5] },
+        { geo: new THREE.SphereGeometry(0.06, 15, 11), color: 0x1f66b0, pos: [side * -0.006, 0.0, 0.033], scale: [0.96, 1.0, 0.5] },
+        { geo: new THREE.SphereGeometry(0.05, 14, 10), color: 0x3f9bea, pos: [side * -0.007, 0.0, 0.041], scale: [0.95, 1.0, 0.48] },
+        { geo: new THREE.SphereGeometry(0.033, 12, 9), color: 0x0d1219, pos: [side * -0.008, 0.0, 0.06], scale: [0.95, 1.0, 0.42] },
+        { geo: new THREE.SphereGeometry(0.015, 8, 6), color: 0xffffff, pos: [side * -0.008 + 0.021, 0.027, 0.073] },
+        { geo: new THREE.SphereGeometry(0.007, 6, 5), color: 0xffffff, pos: [side * -0.008 - 0.017, -0.019, 0.071] },
       ]);
       const ball = new THREE.Mesh(eyeGeo, mats.eye);
       ball.castShadow = false;
       eyeGroup.add(ball);
-      const brow = new THREE.Mesh(roundedBox(0.112, 0.03, 0.05, 0.014, 1), mats.brow);
-      brow.position.set(side * 0.004, 0.108, 0.05);
-      brow.rotation.z = side * -0.16;
+      const brow = new THREE.Mesh(makeBrowGeometry(side), mats.brow);
+      brow.position.set(side * 0.002, 0.104, 0.052);
       brow.castShadow = false;
       eyeGroup.add(brow);
       this.headInner.add(eyeGroup);
-      this.eyes.push({ group: eyeGroup, ball, brow, side, baseBrowY: 0.108 });
+      this.eyes.push({ group: eyeGroup, ball, brow, side, baseBrowY: 0.104 });
     }
 
-    // Beak (upper mandible)
+    // Beak (upper mandible) with its hooked nail
     const upperBeak = new THREE.Mesh(buildUpperBeakGeometry(), mats.beak);
     upperBeak.position.copy(BEAK_PIVOT);
     upperBeak.castShadow = true;
     this.headInner.add(upperBeak);
     this.upperBeak = upperBeak;
-    // Nostrils (merged)
+    // Subtle nostril slits near the base of the bill (move with the upper mandible)
     const nostrilBatch = new GeometryBatch();
     for (const side of [1, -1]) {
-      nostrilBatch.addSphere(0.022, mats.nostril, {
-        pos: [side * 0.072, BEAK_PIVOT.y + 0.098, BEAK_PIVOT.z + 0.17],
-        scale: [1, 0.55, 1.6],
-        segments: 8,
+      nostrilBatch.addSphere(0.02, mats.nostril, {
+        pos: [side * 0.06, 0.097, 0.22],
+        scale: [0.42, 0.22, 2.3],
+        rot: [0, side * -0.08, side * -0.12],
+        segments: 10,
       });
     }
-    this.headInner.add(nostrilBatch.build({ castShadow: false, receiveShadow: false, name: 'Nostrils' }));
+    const nostrils = nostrilBatch.build({ castShadow: false, receiveShadow: false, name: 'Nostrils' });
+    nostrils.position.copy(BEAK_PIVOT);
+    this.headInner.add(nostrils);
 
-    // Lower jaw + the iconic stretchy red throat pouch
+    // Lower jaw + the iconic stretchy throat pouch
     this.jawPivot = new THREE.Group();
     this.jawPivot.position.copy(BEAK_PIVOT);
     this.headInner.add(this.jawPivot);
@@ -383,27 +691,11 @@ export class Pelican {
     this.jawInner.add(pouch);
     this.pouch = pouch;
 
-    // Lower mandible rim hugging the top edges of the pouch (both sides merged)
-    const rimBatch = new GeometryBatch();
-    for (const side of [1, -1]) {
-      const stripGeo = new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.105, 0.008, -0.02),
-          new THREE.Vector3(side * 0.142, 0.012, 0.15),
-          new THREE.Vector3(side * 0.134, 0.022, 0.37),
-          new THREE.Vector3(side * 0.112, 0.004, 0.58),
-          new THREE.Vector3(side * 0.086, -0.022, 0.78),
-          new THREE.Vector3(side * 0.056, -0.052, 0.92),
-          new THREE.Vector3(side * 0.022, -0.095, 1.0),
-        ]),
-        14,
-        0.024,
-        6,
-        false,
-      );
-      rimBatch.add(stripGeo, mats.leg, { pos: [BEAK_PIVOT.x, BEAK_PIVOT.y, BEAK_PIVOT.z] });
-    }
-    this.jawInner.add(rimBatch.build({ castShadow: false, receiveShadow: false, name: 'LowerMandible' }));
+    // Lower mandible branches hugging the top edges of the pouch (both sides merged)
+    const lowerMandible = new THREE.Mesh(buildLowerMandibleGeometry(), mats.beak);
+    lowerMandible.position.copy(BEAK_PIVOT);
+    lowerMandible.castShadow = false;
+    this.jawInner.add(lowerMandible);
 
     // Little fish that appears in the beak when collecting (one vertex-coloured mesh,
     // tinted via material.color so every fish species looks different).
@@ -601,7 +893,7 @@ export class Pelican {
     this.anim.chompT = this.anim.chompDur;
     this.chompFish.visible = true;
     this.chompFishMat.color.set(color);
-    this.chompFish.scale.setScalar(big ? 1.3 : 1.0);
+    this.chompFish.scale.setScalar(big ? 1.06 : 0.86);
     this.anim.chompBig = big;
   }
 
