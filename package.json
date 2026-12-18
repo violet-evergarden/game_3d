@@ -1,7 +1,7 @@
 {
   "name": "pelican-roundabout",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "环岛鹈鹕 Pelican Roundabout — 一只骑自行车的鹈鹕在城市环岛上躲避汽车、收集鱼儿的 3D 休闲小游戏",
   "type": "module",
   "packageManager": "pnpm@12.28.0",

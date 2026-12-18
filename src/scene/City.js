@@ -23,7 +23,6 @@ const GT = Math.PI / 2;
 const OUTER_WALK_OUTER = 27.85;
 const FRONT_FACE_R = 35.6;
 const BACK_FACE_R = 52.5;
-const FAR_FACE_R = 76.0;
 
 const WALL = {
   cream: '#fff0d4',
@@ -57,7 +56,7 @@ const ACC = {
 const TRIM = '#fff7e8';
 
 /** Yaw so that local +Z points toward the roundabout centre from polar angle a. */
-function inwardYaw(a) {
+export function inwardYaw(a) {
   return Math.atan2(-Math.cos(a), Math.sin(a));
 }
 
@@ -262,37 +261,6 @@ function backSpecs() {
   return list;
 }
 
-function farSpecs() {
-  const rows = [
-    [0, 0.547, { wall: 'peach', accent: 'coral', floors: 7, style: 'apartment', width: 16, depth: 13, height: 25, roof: 'roofTerracotta', seed: 301 }],
-    [0, 0.791, { wall: 'softblue', accent: 'navy', floors: 8, style: 'office', width: 15, depth: 14, height: 29, roof: 'roofSlab', seed: 302 }],
-    [0, 1.029, { wall: 'cream', accent: 'teal', floors: 6, style: 'apartment', width: 15, depth: 13, height: 22, roof: 'roofTeal', seed: 303 }],
-    [1, 0.547, { wall: 'lilac', accent: 'purple', floors: 7, style: 'office', width: 15, depth: 13, height: 26, roof: 'roofSlab', seed: 311 }],
-    [1, 0.791, { wall: 'mint', accent: 'teal', floors: 8, style: 'apartment', width: 16, depth: 14, height: 30, roof: 'roofBlue', seed: 312 }],
-    [1, 1.029, { wall: 'peach', accent: 'orange', floors: 6, style: 'apartment', width: 14, depth: 13, height: 22, roof: 'roofTerracotta', seed: 313 }],
-    [2, 0.541, { wall: 'mint', accent: 'navy', floors: 6, style: 'apartment', width: 15, depth: 13, height: 22, roof: 'roofTeal', seed: 321 }],
-    [2, 0.785, { wall: 'butter', accent: 'orange', floors: 8, style: 'office', width: 16, depth: 14, height: 29, roof: 'roofSlab', seed: 322 }],
-    [2, 1.029, { wall: 'lilac', accent: 'purple', floors: 7, style: 'apartment', width: 15, depth: 13, height: 26, roof: 'roofBlue', seed: 323 }],
-    [3, 0.547, { wall: 'sky', accent: 'navy', floors: 7, style: 'apartment', width: 15, depth: 13, height: 24, roof: 'roofSlab', seed: 331 }],
-    [3, 0.779, { wall: 'cream', accent: 'teal', floors: 8, style: 'office', width: 14, depth: 14, height: 28, roof: 'roofTeal', seed: 332 }],
-    [3, 1.018, { wall: 'rose', accent: 'coral', floors: 6, style: 'apartment', width: 16, depth: 13, height: 22, roof: 'roofTerracotta', seed: 333 }],
-  ];
-  return rows.map(([quad, rel, o]) => ({
-    quad,
-    rel,
-    r: FAR_FACE_R + o.depth / 2,
-    trim: TRIM,
-    cols: 5,
-    shop: false,
-    awning: false,
-    blade: false,
-    cacheKey: `far-${o.wall}-${o.style}`,
-    ...o,
-    wall: WALL[o.wall] || o.wall,
-    accent: ACC[o.accent] || o.accent,
-  }));
-}
-
 /**
  * BoxGeometry with faces re-ordered into 3 draw groups:
  *   group 0: front (+Z) → facade material 0
@@ -300,7 +268,7 @@ function farSpecs() {
  *   group 2: roof/bottom  → roof material 2
  * Saves half the draw calls of a default 6-material box.
  */
-function makeBuildingBoxGeometry(w, h, d) {
+export function makeBuildingBoxGeometry(w, h, d) {
   const src = new THREE.BoxGeometry(w, h, d).toNonIndexed();
   // Face order in BoxGeometry: +x, -x, +y, -y, +z, -z (6 vertices each)
   const order = [4, 0, 1, 5, 2, 3];
@@ -548,7 +516,7 @@ export class City {
   }
 
   _buildBuildings() {
-    const all = [...frontSpecs(), ...backSpecs(), ...farSpecs()];
+    const all = [...frontSpecs(), ...backSpecs()];
     this.buildings = all.map((spec) => this._createBuilding(spec));
   }
 
@@ -1084,29 +1052,6 @@ export class City {
         spots.push({ a: q * Q + rel, r: 49.2 + rng() * 0.4, h: 4.6 + rng() * 1.2 });
       }
     }
-    // Behind the back row
-    for (let q = 0; q < 4; q++) {
-      for (const rel of [0.49, 0.785, 1.08]) {
-        spots.push({ a: q * Q + rel, r: 69.0 + rng() * 1.4, h: 5.0 + rng() * 1.8 });
-      }
-    }
-    // Outer green belt
-    for (let q = 0; q < 4; q++) {
-      for (let i = 0; i < 9; i++) {
-        const rel = 0.26 + rng() * 1.05;
-        const r = 92 + rng() * 23;
-        spots.push({ a: q * Q + rel, r, h: 5.2 + rng() * 2.6 });
-      }
-    }
-    // Extra far scatter behind far row corners
-    for (let i = 0; i < 18; i++) {
-      const a = rng() * TAU;
-      const r = 100 + rng() * 22;
-      const relEntry = ((a + Math.PI / 4) % Q) - Math.PI / 4;
-      if (Math.abs(relEntry) < (8.5 / r) * 1.0) continue;
-      spots.push({ a, r, h: 5.4 + rng() * 2.4 });
-    }
-
     const count = spots.length;
     const trunkGeo = new THREE.CylinderGeometry(0.17, 0.27, 1, 7);
     trunkGeo.translate(0, 0.5, 0);

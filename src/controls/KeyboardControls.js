@@ -7,7 +7,10 @@ const KEY_ACTIONS = {
   KeyW: 'accel',
   ArrowDown: 'brake',
   KeyS: 'brake',
-  Space: 'boost',
+  Space: 'jump',
+  ShiftLeft: 'boost',
+  ShiftRight: 'boost',
+  KeyE: 'boost',
   Escape: 'pause',
   KeyP: 'pause',
   KeyC: 'camera',
@@ -16,12 +19,12 @@ const KEY_ACTIONS = {
   NumpadEnter: 'enter',
 };
 
-const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
+const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'ShiftLeft', 'ShiftRight', 'KeyE']);
 
 /**
  * Desktop keyboard controls.
  * A/← left lane, D/→ right lane, W/↑ accelerate, S/↓ brake,
- * Space boost, Esc pause, C toggle overhead camera, Enter confirm.
+ * Space jump, Shift/E boost, Esc pause, C toggle overhead camera, Enter confirm.
  */
 export class KeyboardControls {
   constructor(handlers = {}) {
@@ -69,6 +72,9 @@ export class KeyboardControls {
         break;
       case 'right':
         if (capture) h.onLane?.(1);
+        break;
+      case 'jump':
+        if (capture) h.onJump?.();
         break;
       case 'boost':
         if (capture) h.onBoost?.();

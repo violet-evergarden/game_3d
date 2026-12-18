@@ -3597,3 +3597,152 @@ kbd.wide {
   70% { transform: scale(1.16); opacity: 0; }
   100% { transform: scale(1.16); opacity: 0; }
 }
+
+/* ------------------------------- Jump button ------------------------------ */
+.jump-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  color: #fff;
+  border-color: #fff;
+  background: linear-gradient(180deg, #65caff, #2b91e8);
+  box-shadow: 0 6px 0 #1b6bb4, 0 12px 22px rgba(8, 50, 100, 0.28), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+.hud .jump-btn {
+  background: linear-gradient(180deg, #65caff, #2b91e8);
+}
+.jump-btn .ctrl-ico {
+  font-size: 27px;
+}
+.jump-btn .ctrl-label {
+  font-size: 13px;
+}
+.jump-btn .ctrl-key {
+  top: -24px;
+  background: rgba(12, 62, 108, 0.86);
+}
+.hud.visible .jump-btn:active,
+.jump-btn.pressed {
+  transform: translateY(5px) scale(0.96);
+  box-shadow: 0 1px 0 #1b6bb4, 0 4px 10px rgba(8, 50, 100, 0.28), inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+.rule.fish-jump .rule-ico {
+  background: #e3f4ff;
+  color: #2288d8;
+}
+
+/* Phone portrait: five-button dock [◀][▶][减速]  [冲刺][跳跃][加速] */
+@media (max-width: 720px) and (orientation: portrait) {
+  .dock {
+    padding: 0 8px calc(38px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
+  }
+  .dock-cluster {
+    gap: 5px;
+  }
+  .lane-btn {
+    width: 54px;
+    height: 60px;
+    border-radius: 19px;
+  }
+  .lane-btn .ctrl-ico {
+    font-size: 23px;
+  }
+  .lane-btn .ctrl-label {
+    font-size: 11px;
+  }
+  .brake-btn {
+    width: 44px;
+    height: 50px;
+    border-radius: 15px;
+  }
+  .brake-btn .ctrl-ico {
+    font-size: 18px;
+  }
+  .brake-btn .ctrl-label {
+    font-size: 10px;
+  }
+  .accel-btn {
+    width: 66px;
+    height: 70px;
+    border-radius: 22px;
+  }
+  .accel-btn .ctrl-ico {
+    font-size: 25px;
+  }
+  .accel-btn .ctrl-label {
+    font-size: 13px;
+  }
+  .boost-btn {
+    width: 56px;
+    height: 58px;
+    margin-right: 0;
+  }
+  .boost-btn .ctrl-ico {
+    font-size: 22px;
+  }
+  .boost-btn .ctrl-label {
+    font-size: 11px;
+  }
+  .boost-ring {
+    inset: -5px;
+  }
+  .jump-btn {
+    width: 54px;
+    height: 58px;
+  }
+  .jump-btn .ctrl-ico {
+    font-size: 22px;
+  }
+  .jump-btn .ctrl-label {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 370px) and (orientation: portrait) {
+  .dock {
+    padding-left: 6px;
+    padding-right: 6px;
+    gap: 4px;
+  }
+  .dock-cluster {
+    gap: 4px;
+  }
+  .lane-btn {
+    width: 52px;
+    height: 58px;
+  }
+  .brake-btn {
+    width: 42px;
+    height: 48px;
+  }
+  .accel-btn {
+    width: 62px;
+    height: 68px;
+  }
+  .boost-btn {
+    width: 52px;
+    height: 56px;
+  }
+  .jump-btn {
+    width: 50px;
+    height: 54px;
+  }
+}
+
+/* Phone landscape: keep all five buttons compact and clear of the edge */
+@media (max-height: 520px) and (orientation: landscape) {
+  .jump-btn {
+    width: 52px;
+    height: 54px;
+  }
+  .jump-btn .ctrl-ico {
+    font-size: 20px;
+  }
+  .jump-btn .ctrl-label {
+    font-size: 10px;
+  }
+  .dock-cluster {
+    gap: 6px;
+  }
+}

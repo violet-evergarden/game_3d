@@ -84,8 +84,10 @@
             <div class="menu-chips">
               <span class="chip desktop-chip"><b>A</b><b>D</b> 变道</span>
               <span class="chip desktop-chip"><b>W</b><b>S</b> 加减速</span>
-              <span class="chip desktop-chip"><b class="wide">空格</b> 冲刺</span>
+              <span class="chip desktop-chip"><b class="wide">空格</b> 跳跃</span>
+              <span class="chip desktop-chip"><b class="wide">Shift</b> 冲刺</span>
               <span class="chip touch-chip"><span class="chip-ico" data-icon="touch"></span> 左右滑动变道</span>
+              <span class="chip touch-chip"><span class="chip-ico" data-icon="jump"></span> 按钮跳跃</span>
               <span class="chip touch-chip"><span class="chip-ico" data-icon="bolt"></span> 按钮冲刺</span>
             </div>
           </div>
@@ -184,6 +186,11 @@
               <span class="boost-ring" id="boost-ring"></span>
               <span class="ctrl-ico" data-icon="bolt"></span>
               <span class="ctrl-label" id="boost-label">冲刺</span>
+              <span class="ctrl-key">Shift / E</span>
+            </button>
+            <button class="ctrl-btn jump-btn" id="btn-jump" type="button" aria-label="跳跃">
+              <span class="ctrl-ico" data-icon="jump"></span>
+              <span class="ctrl-label">跳跃</span>
               <span class="ctrl-key">空格</span>
             </button>
             <button class="ctrl-btn accel-btn" id="btn-accel" type="button" aria-label="加速">
@@ -324,9 +331,10 @@
               <ul class="key-list">
                 <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>向左 / 向右切换车道</em></li>
                 <li><span><kbd>W</kbd><kbd>↑</kbd> / <kbd>S</kbd><kbd>↓</kbd></span><em>加速 / 减速</em></li>
-                <li><span><kbd class="wide">空格</kbd></span><em>冲刺（撞开汽车不扣血，有冷却）</em></li>
+                <li><span><kbd class="wide">空格</kbd></span><em>跳跃（越过轿车、出租车、跑车与路障车，+20 分）</em></li>
+                <li><span><kbd class="wide">Shift</kbd> / <kbd>E</kbd></span><em>冲刺（撞开汽车与路障不扣血，有冷却）</em></li>
                 <li><span><kbd>C</kbd> / <kbd>Esc</kbd></span><em>切换俯视视角 / 暂停</em></li>
-                <li class="touch-line"><span><span class="inline-ico" data-icon="touch"></span></span><em>手机：左右滑动变道，按住按钮加减速，点冲刺</em></li>
+                <li class="touch-line"><span><span class="inline-ico" data-icon="touch"></span></span><em>手机：左右滑动变道，按住按钮加减速，点跳跃 / 冲刺</em></li>
               </ul>
             </div>
             <div class="help-block">
@@ -336,6 +344,7 @@
                 <div class="rule fish-gold"><span class="rule-ico" data-icon="fish"></span><div><b>金鱼</b><small>闪闪发光，别错过</small></div><em>+30</em></div>
                 <div class="rule fish-special"><span class="rule-ico" data-icon="fish"></span><div><b>鱼王</b><small>戴着皇冠的稀有鱼</small></div><em>+100</em></div>
                 <div class="rule fish-lap"><span class="rule-ico" data-icon="flag"></span><div><b>完成一圈</b><small>每绕环岛一圈的奖励</small></div><em>+100</em></div>
+                <div class="rule fish-jump"><span class="rule-ico" data-icon="jump"></span><div><b>飞跃车辆</b><small>跳过汽车或路障车，每次奖励</small></div><em>+20</em></div>
               </div>
             </div>
             <div class="help-block">
@@ -351,6 +360,7 @@
               <h3><span data-icon="info"></span> 骑行小贴士</h3>
               <ul class="tips-list">
                 <li>你有 <b>3 颗爱心</b>，撞到汽车或路障会掉一颗。</li>
+                <li>按 <b>空格</b> 可以让自行车腾空跃起：能跳过轿车、出租车、跑车与施工路障车，但跳不过公交车和快递车。</li>
                 <li>难度会随时间升级：车流变多、车速加快，120 秒后出现移动的施工路障车。</li>
                 <li>车流之间总留有安全通路，提前观察、果断变道。</li>
                 <li>冲刺有冷却时间，留到最拥挤的时候用最划算！</li>

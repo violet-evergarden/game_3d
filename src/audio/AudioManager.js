@@ -528,6 +528,30 @@ export class AudioManager {
     this._noise({ dur: 0.5, vol: 0.07, type: 'bandpass', freq: 1900, freqEnd: 700, q: 1.3, attack: 0.03 });
   }
 
+  sfxJump() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 290, freqEnd: 760, type: 'triangle', dur: 0.24, vol: 0.13, attack: 0.008 });
+    this._tone({ freq: 580, freqEnd: 1320, type: 'sine', dur: 0.2, vol: 0.07, attack: 0.006, delay: 0.03 });
+    this._noise({ dur: 0.2, vol: 0.07, type: 'bandpass', freq: 700, freqEnd: 2100, q: 0.9, attack: 0.03 });
+  }
+
+  sfxLand() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 150, freqEnd: 55, type: 'sine', dur: 0.16, vol: 0.16, attack: 0.004 });
+    this._noise({ dur: 0.12, vol: 0.09, type: 'lowpass', freq: 900, freqEnd: 260, q: 0.7 });
+    this._tone({ freq: 210, freqEnd: 130, type: 'triangle', dur: 0.12, vol: 0.06, attack: 0.004, delay: 0.02 });
+  }
+
+  sfxStunt() {
+    if (!this._canSfx()) return;
+    const notes = [987.8, 1318.5, 1760];
+    notes.forEach((f, i) => {
+      this._tone({ freq: f, type: 'triangle', dur: 0.22, vol: 0.08, attack: 0.004, delay: i * 0.055, pan: (i - 1) * 0.2 });
+      this._tone({ freq: f * 2, type: 'sine', dur: 0.16, vol: 0.03, attack: 0.003, delay: i * 0.055 });
+    });
+    this._noise({ dur: 0.25, vol: 0.03, type: 'highpass', freq: 5200, delay: 0.04 });
+  }
+
   sfxLap() {
     if (!this._canSfx()) return;
     const notes = [1046.5, 1318.5, 1568, 2093];

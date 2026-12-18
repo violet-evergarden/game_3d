@@ -35,6 +35,12 @@ export const INVULNERABLE_TIME = 1.8;
 export const LANE_CHANGE_TIME = 0.34; // seconds for a full lane jump
 export const PELICAN_SCALE = 1.15;
 
+/** Jump tuning (metres / seconds). Apex = 2.7 m; clears cars & roadwork carts, not buses/vans. */
+export const JUMP_VELOCITY = 9.0;
+export const JUMP_GRAVITY = 15.0;
+export const JUMP_AIR_SPEED = 12.4; // forward surge while airborne makes hopping over cars feel snappy
+export const JUMP_STUNT_BONUS = 20;
+
 export const FISH_TYPES = {
   small: { score: 10, label: '小鱼', color: '#38bdf8' },
   golden: { score: 30, label: '金鱼', color: '#fbbf24' },

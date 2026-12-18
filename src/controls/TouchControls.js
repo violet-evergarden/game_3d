@@ -1,6 +1,6 @@
 /**
  * Mobile touch controls:
- *  - virtual buttons for left / right lane, brake, accelerate and boost
+ *  - virtual buttons for left / right lane, brake, accelerate, boost and jump
  *  - horizontal swipe on the play field to switch lanes
  * Works with mouse pointers too, so the on-screen dock is also clickable on desktop.
  */
@@ -44,8 +44,9 @@ export class TouchControls {
         el.addEventListener('pointerleave', up, { once: true });
         return;
       }
-      if (action === 'boost') {
-        this.handlers.onBoost?.();
+      if (action === 'boost' || action === 'jump') {
+        if (action === 'boost') this.handlers.onBoost?.();
+        else this.handlers.onJump?.();
         el.classList.add('pressed');
         const up = () => el.classList.remove('pressed');
         el.addEventListener('pointerup', up, { once: true });

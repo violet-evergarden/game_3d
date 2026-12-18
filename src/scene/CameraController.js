@@ -168,12 +168,13 @@ export class CameraController {
     const behindAngle = dist / Math.max(13.5, r);
     const camA = angle - behindAngle;
     const camR = lerp(r, 18.4, 0.24) + this.steerVis * 0.28;
-    const camH = (4.35 + sp * 0.8) * (0.86 + 0.14 * this.zoom);
+    const jumpY = state.jumpY || 0;
+    const camH = (4.35 + sp * 0.8) * (0.86 + 0.14 * this.zoom) + jumpY * 0.2;
     polarXZ(camA, camR, camH, _chasePos);
 
     const ahead = (3.3 + sp * 2.7 + this.boostVis * 1.0) / Math.max(13, r);
     const lookR = lerp(r, 16.8, 0.2) + this.steerVis * 0.55;
-    polarXZ(angle + ahead, lookR, 1.75 + sp * 0.25, _chaseLook);
+    polarXZ(angle + ahead, lookR, 1.75 + sp * 0.25 + jumpY * 0.3, _chaseLook);
 
     _desiredPos.copy(_chasePos);
     _desiredLook.copy(_chaseLook);
@@ -187,7 +188,8 @@ export class CameraController {
       const fovOver = 46;
       const tanH = Math.tan((fovOver * Math.PI) / 360);
       let baseH;
-      if (aspect >= 1) baseH = 33 / tanH;
+      // Frame the roundabout, Ring Avenue and the outer shopping row together.
+      if (aspect >= 1) baseH = Math.max(118, 62 / (tanH * aspect));
       else baseH = 24.5 / aspect / tanH;
       baseH = Math.max(62, baseH);
       const oh = baseH * (0.84 + 0.16 * this.zoom) * this.zoom;

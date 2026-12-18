@@ -182,7 +182,7 @@ export class Roundabout {
     const paintBatch = new GeometryBatch();
     const sidewalkBatch = new GeometryBatch();
     const startR = 23.15;
-    const endR = 112;
+    const endR = 152;
     const length = endR - startR;
     const midR = (startR + endR) / 2;
     const roadBatch = new GeometryBatch();
@@ -199,13 +199,16 @@ export class Roundabout {
         paintBatch.add(new THREE.BoxGeometry(w, 0.02, len), mat, { pos: [pos.x, pos.y, pos.z], rot: [0, yaw, 0] });
       };
 
-      // Solid edge lines (from just after crosswalk to horizon)
+      // Solid edge lines, broken where the avenue crosses Ring Avenue (r ≈ 64–77).
       for (const sx of [-1, 1]) {
-        addPaint(0.14, 78, sx * (APPROACH_HALF_WIDTH - 0.32), 72.5);
+        addPaint(0.14, 27.2, sx * (APPROACH_HALF_WIDTH - 0.32), 49.0);
+        addPaint(0.14, 73.2, sx * (APPROACH_HALF_WIDTH - 0.32), 114.8);
       }
-      // Dashed centre line
-      for (let r = 34.5; r < 110; r += 4.4) {
-        addPaint(0.16, 1.9, 0, r + 0.95);
+      // Dashed centre line (skipping the Ring Avenue junction)
+      for (let r = 34.5; r < 151; r += 4.4) {
+        const rc = r + 0.95;
+        if (rc > 62.4 && rc < 79.2) continue;
+        addPaint(0.16, 1.9, 0, rc);
       }
       // Stop line across the incoming half (local +X)
       addPaint(4.1, 0.34, 2.15, 32.05);
@@ -217,23 +220,29 @@ export class Roundabout {
       }
       // Entry arrows on incoming lane pointing toward the roundabout (inward)
       const arrowGeo = makeArrowGeometry();
-      for (const rr of [37.5, 55, 78]) {
+      for (const rr of [37.5, 54, 88, 112, 135]) {
         const pos = localPolarToWorld(a, rr, 2.25, 0, 0.035);
         paintBatch.add(arrowGeo, p.paint, { pos: [pos.x, pos.y, pos.z], rot: [0, yaw + Math.PI, 0], scale: 0.95 });
       }
 
-      // Approach sidewalks + kerbs
-      for (const sx of [-1, 1]) {
-        const swCenter = localPolarToWorld(a, 72, sx * (APPROACH_HALF_WIDTH + 1.15), 0, 0.08);
-        sidewalkBatch.add(new THREE.BoxGeometry(2.2, 0.17, 79), p.curbCream, {
-          pos: [swCenter.x, swCenter.y, swCenter.z],
-          rot: [0, yaw, 0],
-        });
-        const curbCenter = localPolarToWorld(a, 72, sx * (APPROACH_HALF_WIDTH + 0.07), 0, 0.09);
-        sidewalkBatch.add(new THREE.BoxGeometry(0.22, 0.2, 79), p.stoneShade, {
-          pos: [curbCenter.x, curbCenter.y, curbCenter.z],
-          rot: [0, yaw, 0],
-        });
+      // Approach sidewalks + kerbs — inner stretch and outer stretch, split at Ring Avenue.
+      const stretches = [
+        { center: 47.65, len: 30.1 },
+        { center: 114.9, len: 73.2 },
+      ];
+      for (const { center: rc, len } of stretches) {
+        for (const sx of [-1, 1]) {
+          const swCenter = localPolarToWorld(a, rc, sx * (APPROACH_HALF_WIDTH + 1.15), 0, 0.08);
+          sidewalkBatch.add(new THREE.BoxGeometry(2.2, 0.17, len), p.curbCream, {
+            pos: [swCenter.x, swCenter.y, swCenter.z],
+            rot: [0, yaw, 0],
+          });
+          const curbCenter = localPolarToWorld(a, rc, sx * (APPROACH_HALF_WIDTH + 0.07), 0, 0.09);
+          sidewalkBatch.add(new THREE.BoxGeometry(0.22, 0.2, len), p.stoneShade, {
+            pos: [curbCenter.x, curbCenter.y, curbCenter.z],
+            rot: [0, yaw, 0],
+          });
+        }
       }
     }
 

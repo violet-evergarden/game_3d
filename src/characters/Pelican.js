@@ -561,6 +561,7 @@ export class Pelican {
       hitT: 0,
       hitDur: 0.95,
       bounceT: 0,
+      landT: 0,
       shieldPulse: 0,
       shieldVisible: 0,
       dry: 0,
@@ -607,6 +608,10 @@ export class Pelican {
   triggerBlock() {
     this.anim.hitT = 0.42;
     this.anim.shieldPulse = 1;
+  }
+
+  triggerLand() {
+    this.anim.landT = 0.24;
   }
 
   triggerBoost() {

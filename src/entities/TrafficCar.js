@@ -189,7 +189,7 @@ function buildSedan({ color, taxi = false }) {
     0.33,
     0.24,
   );
-  return { group, wheels, halfWidth: 0.95, halfLength: 2.08, height: 1.48, wheelRadius: 0.33 };
+  return { group, wheels, halfWidth: 0.95, halfLength: 2.08, height: taxi ? 1.70 : 1.48, wheelRadius: 0.33 };
 }
 
 function _signPlane(text, bg, fg, w, h, pos, rot) {

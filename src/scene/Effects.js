@@ -237,6 +237,29 @@ export class Effects {
     });
   }
 
+  jumpDust(pos, count = 9, strong = 1) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * TAU + rand(-0.3, 0.3);
+      const sp = rand(1.2, 3.2) * strong;
+      const col = this._color(i % 2 === 0 ? 0xfff3dc : 0xe3d1b4);
+      this._spawn({
+        x: pos.x + Math.cos(a) * 0.25,
+        y: pos.y + 0.12,
+        z: pos.z + Math.sin(a) * 0.25,
+        vx: Math.cos(a) * sp,
+        vy: rand(0.7, 2.0) * strong,
+        vz: Math.sin(a) * sp,
+        gravity: 3.2,
+        drag: 2.2,
+        size: rand(0.22, 0.42) * strong,
+        sizeEnd: 0.06,
+        life: rand(0.32, 0.55),
+        fadeIn: 0.05,
+        color: col,
+      });
+    }
+  }
+
   boostSpark(pos, color = 0xffc94d) {
     const col = this._color(Array.isArray(color) ? color[Math.floor(Math.random() * color.length)] : color);
     this._spawn({

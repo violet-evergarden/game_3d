@@ -154,6 +154,7 @@ export class SpecialObstacle {
       }
       this.halfWidth = 1.4;
       this.halfLength = 0.58;
+      this.clearHeight = 1.55;
     } else {
       const cones = new THREE.Mesh(conesGeo, vertexMat);
       cones.castShadow = true;
@@ -161,6 +162,7 @@ export class SpecialObstacle {
       g.add(cones);
       this.halfWidth = 1.27;
       this.halfLength = 0.54;
+      this.clearHeight = 0.95;
     }
     this.group = g;
   }

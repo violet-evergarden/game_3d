@@ -4,6 +4,7 @@ import { Lighting } from '../scene/Lighting.js';
 import { Environment } from '../scene/Environment.js';
 import { Roundabout } from '../scene/Roundabout.js';
 import { City } from '../scene/City.js';
+import { OuterCity } from '../scene/OuterCity.js';
 import { Pedestrians } from '../scene/Pedestrians.js';
 import { Effects } from '../scene/Effects.js';
 import { CameraController } from '../scene/CameraController.js';
@@ -38,6 +39,10 @@ import {
   MAX_LIVES,
   INVULNERABLE_TIME,
   LANE_CHANGE_TIME,
+  JUMP_VELOCITY,
+  JUMP_GRAVITY,
+  JUMP_AIR_SPEED,
+  JUMP_STUNT_BONUS,
   FISH_TYPES,
 } from './constants.js';
 import { clamp, damp, lerp, pick, rand, TAU } from '../utils/math.js';
@@ -80,6 +85,7 @@ export class Game {
     this.env = new Environment(this.sm.scene, { quality });
     this.roundabout = new Roundabout(this.sm.scene, this.palette, { quality });
     this.city = new City(this.sm.scene, this.palette, { quality });
+    this.outerCity = new OuterCity(this.sm.scene, this.palette, { quality });
     this.pedestrians = new Pedestrians(this.sm.scene, { quality });
     this.effects = new Effects(this.sm.scene);
 
@@ -107,6 +113,7 @@ export class Game {
     this.keys = { accel: false, brake: false };
     this._boostSparkAcc = 0;
     this._qualityTimer = 0;
+    this._jumpOver = new Set();
     this._prevOverhead = false;
 
     const startLane = DEFAULT_LANE;
@@ -128,6 +135,9 @@ export class Game {
       magnetT: 0,
       boostT: 0,
       boostCooldown: 0,
+      jumpY: 0,
+      jumpVel: 0,
+      grounded: true,
       lapProgress: 0,
       steerTarget: 0,
       accelVisual: 0.12,
@@ -197,6 +207,7 @@ export class Game {
       onBrake: (held) => {
         this.keys.brake = held;
       },
+      onJump: () => this.tryJump(),
       onBoost: () => this.tryBoost(),
       onPause: () => this.onPauseKey(),
       onCamera: () => {
@@ -212,6 +223,7 @@ export class Game {
         brake: $('btn-brake'),
         accel: $('btn-accel'),
         boost: $('btn-boost'),
+        jump: $('btn-jump'),
       },
       swipeTarget: canvas,
       handlers: {
@@ -224,6 +236,7 @@ export class Game {
           this.keys.brake = held;
         },
         onBoost: () => this.tryBoost(),
+        onJump: () => this.tryJump(),
       },
     });
 
@@ -410,7 +423,11 @@ export class Game {
     p.shieldT = 0;
     p.magnetT = 0;
     p.invulnerable = 0;
+    p.jumpY = 0;
+    p.jumpVel = 0;
+    p.grounded = true;
     p.lapProgress = 0;
+    this._jumpOver.clear();
 
     this.keys.accel = false;
     this.keys.brake = false;
@@ -444,6 +461,7 @@ export class Game {
     this.elapsed = 0;
     this._boostSparkAcc = 0;
     this._qualityTimer = 0;
+    this._jumpOver = new Set();
     this._setAppState(GameState.PLAYING);
 
     const p = this.player;
@@ -464,8 +482,12 @@ export class Game {
     p.magnetT = 0;
     p.boostT = 0;
     p.boostCooldown = 0;
+    p.jumpY = 0;
+    p.jumpVel = 0;
+    p.grounded = true;
     p.lapProgress = 0;
     p.steerTarget = 0;
+    this._jumpOver.clear();
     p.accelVisual = 0.2;
     p.boosting = false;
 
@@ -592,6 +614,10 @@ export class Game {
     this.state = GameState.GAME_OVER;
     this._setAppState(GameState.GAME_OVER);
     this.dying = false;
+    this.player.jumpY = 0;
+    this.player.jumpVel = 0;
+    this.player.grounded = true;
+    this.pelican.root.position.y = 0;
     this.pelican.root.visible = true;
     this.audio.setRiding(false, 0, 0);
     this.audio.setScene('GAME_OVER');
@@ -637,6 +663,30 @@ export class Game {
     p.lane = next;
     this.audio.sfxClick();
     this.hud._tipEl?.classList.remove('visible');
+  }
+
+  tryJump() {
+    if (this.state !== GameState.PLAYING || this.dying) return false;
+    const p = this.player;
+    if (!p.grounded) return false;
+    p.grounded = false;
+    p.jumpVel = JUMP_VELOCITY;
+    this._jumpOver.clear();
+    this.audio.sfxJump();
+    const root = this.pelican.root.position;
+    this.effects.jumpDust(this._v.hit.set(root.x, 0.05, root.z), 8, 0.9);
+    this.hud._tipEl?.classList.remove('visible');
+    return true;
+  }
+
+  _onLand() {
+    const root = this.pelican.root.position;
+    this.pelican.triggerLand();
+    this.audio.sfxLand();
+    this.effects.jumpDust(this._v.hit.set(root.x, 0.05, root.z), 10, 1.15);
+    this.cameraCtrl.addShake(0.16);
+    // Entities cleared during this leap stay cleared until the next jump, so a
+    // slightly early landing on a car's tail never punishes a well-timed hop.
   }
 
   tryBoost(free = false) {
@@ -699,6 +749,7 @@ export class Game {
     vs.speed = p.speed;
     vs.boost = boost;
     vs.steer = steer;
+    vs.jumpY = p.jumpY || 0;
     vs.aspect = this.sm.aspect;
     return vs;
   }
@@ -713,6 +764,7 @@ export class Game {
     // Ambience always animates, even under menus / pause.
     this.roundabout.update(dt, this.time);
     this.city.update(dt, this.time);
+    this.outerCity.update(dt, this.time);
     this.pedestrians.update(dt, this.time);
     this.env.update(dt, this.time);
 
@@ -780,6 +832,18 @@ export class Game {
     }
     if (p.magnetT > 0) p.magnetT = Math.max(0, p.magnetT - dt);
 
+    // ---------- Jump physics ----------
+    if (!p.grounded) {
+      p.jumpVel -= JUMP_GRAVITY * dt;
+      p.jumpY += p.jumpVel * dt;
+      if (p.jumpY <= 0) {
+        p.jumpY = 0;
+        p.jumpVel = 0;
+        p.grounded = true;
+        this._onLand();
+      }
+    }
+
     // ---------- Speed ----------
     let targetSpeed;
     let accelInput = 0;
@@ -798,7 +862,12 @@ export class Game {
       targetSpeed = PLAYER_BASE_SPEED;
       accelInput = 0.15;
     }
-    const rate = targetSpeed > p.speed ? (p.boosting ? 6.5 : 3.1) : 4.2;
+    if (!p.grounded && !this.dying && !p.boosting) {
+      // Hopping gives a short forward surge so the pelican clears the vehicle in one leap.
+      targetSpeed = Math.max(targetSpeed, JUMP_AIR_SPEED);
+      accelInput = Math.max(accelInput, 0.75);
+    }
+    const rate = targetSpeed > p.speed ? (p.boosting ? 6.5 : p.grounded ? 3.1 : 6.0) : 4.2;
     p.speed = damp(p.speed, targetSpeed, rate, simDt);
     if (!p.boosting && !this.dying) {
       p.speed = clamp(p.speed, PLAYER_MIN_SPEED * 0.92, PLAYER_MAX_SPEED + 0.2);
@@ -841,6 +910,7 @@ export class Game {
 
     // ---------- Place & animate the pelican ----------
     this.pelican.placeOnRoundabout(p.angle, p.radius, p.radialVel * 0.35, p.speed);
+    this.pelican.root.position.y = p.jumpY;
     this.pelican.update(dt, {
       speed: p.speed,
       steer: p.steerTarget,
@@ -848,6 +918,8 @@ export class Game {
       boosting: p.boosting,
       shield: p.shieldT > 0,
       crashed: this.dying,
+      grounded: p.grounded,
+      jumpVel: p.jumpVel,
       menu: false,
     });
 
@@ -887,10 +959,10 @@ export class Game {
     if (!this.dying) {
       this._collectPickups();
       if (p.invulnerable <= 0) {
-        const car = this.collision.checkCars();
+        const car = this.collision.checkCars((c) => this._jumpOver.has(`car-${c.id}`));
         if (car) this._handleCarCollision(car);
         if (!this.dying) {
-          const hazard = this.collision.checkHazards();
+          const hazard = this.collision.checkHazards((o) => this._jumpOver.has(`ob-${o.id}`));
           if (hazard) this._handleHazardCollision(hazard);
         }
       }
@@ -1061,6 +1133,23 @@ export class Game {
     }
   }
 
+  _isAirborneOver(ent) {
+    const p = this.player;
+    if (p.grounded) return false;
+    const clearance = ent.clearHeight ?? (ent.height ?? 1.4) + 0.12;
+    return p.jumpY >= clearance;
+  }
+
+  _awardFlyOver(ent, key, hitPos) {
+    if (this._jumpOver.has(key)) return;
+    this._jumpOver.add(key);
+    const bonus = this.score.addStunt(JUMP_STUNT_BONUS);
+    this.effects.burst(hitPos, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.6], up: 3.4, size: [0.16, 0.32], life: [0.4, 0.65], gravity: 5, radius: 0.45 });
+    this.effects.ring(hitPos, [0xffe066, 0xffffff], 1.7, 8);
+    this.audio.sfxStunt();
+    this._floaterWorld({ text: `飞跃 +${bonus}`, sub: '漂亮的一跳！', variant: 'golden', world: hitPos, lift: 1.5 });
+  }
+
   _handleCarCollision(car) {
     const p = this.player;
     const cp = car.group.position;
@@ -1075,6 +1164,12 @@ export class Game {
       this.audio.sfxHorn(0.18, car.type === 'bus' || car.type === 'delivery', 0, true);
       this.cameraCtrl.addShake(0.32);
       this._floaterWorld({ text: '撞开！', variant: 'golden', world: hitPos, lift: 1.2 });
+      return;
+    }
+
+    // Airborne and high enough to clear the vehicle → stunt bonus, no damage
+    if (this._isAirborneOver(car)) {
+      this._awardFlyOver(car, `car-${car.id}`, hitPos);
       return;
     }
 
@@ -1127,6 +1222,11 @@ export class Game {
       this.audio.sfxHorn(0.15, true, 0, true);
       this.cameraCtrl.addShake(0.3);
       this._floaterWorld({ text: '撞飞路障！', variant: 'golden', world: hitPos, lift: 1.2 });
+      return;
+    }
+
+    if (this._isAirborneOver(ob)) {
+      this._awardFlyOver(ob, `ob-${ob.id}`, hitPos);
       return;
     }
 

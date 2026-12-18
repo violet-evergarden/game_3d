@@ -30,12 +30,12 @@ export class CollisionSystem {
   }
 
   /** @returns {import('../entities/TrafficCar.js').TrafficCar|null} */
-  checkCars() {
-    return this.spawn.findCarCollision(this.cx, this.cz, PLAYER_COLLISION_RADIUS);
+  checkCars(skip = null) {
+    return this.spawn.findCarCollision(this.cx, this.cz, PLAYER_COLLISION_RADIUS, skip);
   }
 
-  checkHazards() {
-    return this.spawn.findHazardCollision(this.cx, this.cz, PLAYER_COLLISION_RADIUS);
+  checkHazards(skip = null) {
+    return this.spawn.findHazardCollision(this.cx, this.cz, PLAYER_COLLISION_RADIUS, skip);
   }
 
   /** Fish are collected by the beak (slightly ahead of the collision circle). */

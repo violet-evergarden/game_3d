@@ -16,6 +16,8 @@ export class ScoreSystem {
     this.fishScore = 0;
     this.lapCount = 0;
     this.lapScore = 0;
+    this.bonusScore = 0;
+    this.stuntCount = 0;
     this.specialCount = 0;
     this.goldenCount = 0;
   }
@@ -26,15 +28,23 @@ export class ScoreSystem {
     if (type === 'golden') this.goldenCount++;
     if (type === 'special') this.specialCount++;
     this.fishScore += def.score;
-    this.score = this.fishScore + this.lapScore;
+    this.score = this.fishScore + this.lapScore + this.bonusScore;
     return def.score;
   }
 
   addLap() {
     this.lapCount++;
     this.lapScore += LAP_BONUS;
-    this.score = this.fishScore + this.lapScore;
+    this.score = this.fishScore + this.lapScore + this.bonusScore;
     return LAP_BONUS;
+  }
+
+  /** Bonus points for stunt jumps over vehicles / roadwork carts. */
+  addStunt(points = 20) {
+    this.stuntCount++;
+    this.bonusScore += points;
+    this.score = this.fishScore + this.lapScore + this.bonusScore;
+    return points;
   }
 
   /** Finalise a run; persists the best score if beaten. */

@@ -629,16 +629,20 @@ export class SpawnSystem {
   /* Collision queries used by Game                                       */
   /* ------------------------------------------------------------------ */
 
-  findCarCollision(px, pz, radius) {
+  findCarCollision(px, pz, radius, skip = null) {
     for (const car of this.cars) {
-      if (car.active && car.collidesCircle(px, pz, radius)) return car;
+      if (!car.active) continue;
+      if (skip && skip(car)) continue;
+      if (car.collidesCircle(px, pz, radius)) return car;
     }
     return null;
   }
 
-  findHazardCollision(px, pz, radius) {
+  findHazardCollision(px, pz, radius, skip = null) {
     for (const ob of this.obstacles) {
-      if (ob.active && ob.collidesCircle(px, pz, radius)) return ob;
+      if (!ob.active) continue;
+      if (skip && skip(ob)) continue;
+      if (ob.collidesCircle(px, pz, radius)) return ob;
     }
     return null;
   }

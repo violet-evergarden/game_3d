@@ -56,6 +56,7 @@ export class PelicanAnimator {
     if (anim.chompT > 0) anim.chompT = Math.max(0, anim.chompT - dt);
     if (anim.hitT > 0) anim.hitT = Math.max(0, anim.hitT - dt);
     anim.shieldPulse = damp(anim.shieldPulse, 0, 6, dt);
+    if (anim.landT > 0) anim.landT = Math.max(0, anim.landT - dt);
 
     const cp = anim.chompT > 0 ? 1 - anim.chompT / anim.chompDur : -1;
     let chompOpen = 0;
@@ -68,13 +69,20 @@ export class PelicanAnimator {
       chompBulge = Math.sin(saturate((cp - 0.3) / 0.58) * Math.PI);
     }
 
+    // ---------- Jump / landing pose ----------
+    const airborne = params.grounded === false;
+    const jumpVel = params.jumpVel || 0;
+    const airPitch = airborne ? -clamp(jumpVel / 8.4, -1, 1) * 0.23 : 0;
+    const landP = anim.landT > 0 ? anim.landT / 0.24 : 0;
+    const landSquash = Math.sin(landP * Math.PI);
+
     // ---------- Body pivot (bob, lean, sway) ----------
     const bodyPivot = ped.bodyPivot;
     const pedalPulse = Math.abs(Math.sin(phi));
     const accelUp = Math.max(0, anim.accel);
     const brakeDown = Math.max(0, -anim.accel);
     const bob = (0.014 + 0.026 * anim.boost) * pedalPulse + 0.004 * Math.sin(t * 2.1);
-    bodyPivot.position.y = BODY_BASE_Y + bob - 0.02 * accelUp;
+    bodyPivot.position.y = BODY_BASE_Y + bob - 0.02 * accelUp - landSquash * 0.062 - (airborne ? 0.025 : 0);
 
     let hitP = -1;
     let hitAmp = 1;
@@ -148,7 +156,7 @@ export class PelicanAnimator {
         const seg = tail.segs[i];
         const phase = t * freq - i * 0.85 + ti * 1.4;
         const wave = Math.sin(phase);
-        const lift = 0.4 + speedFactor * 0.15 + anim.boost * 0.22 - (menuIdle ? 0.12 : 0);
+        const lift = 0.4 + speedFactor * 0.15 + anim.boost * 0.22 + (airborne ? 0.16 : 0) - (menuIdle ? 0.12 : 0);
         seg.pivot.rotation.x = (i === 0 ? lift * 0.55 : i === 1 ? lift * 0.35 : 0.02) + wave * (0.14 + speedFactor * 0.08 + anim.boost * 0.06) - 0.03;
         seg.pivot.rotation.y = -0.3 + Math.sin(phase * 0.83 + 1.1) * (0.16 + speedFactor * 0.09) + anim.steer * 0.1 + ti * 0.12;
         seg.pivot.rotation.z = Math.cos(phase * 0.7) * 0.08;
@@ -158,7 +166,7 @@ export class PelicanAnimator {
 
     // ---------- Tilt (lean into the curve + lane change + hit bounce) ----------
     let tiltZ = -0.085 + anim.steer * 0.285 + Math.sin(phi) * 0.012;
-    let tiltX = -anim.accel * 0.022 - anim.boost * 0.03;
+    let tiltX = -anim.accel * 0.022 - anim.boost * 0.03 + airPitch + landSquash * 0.055;
     let bounceY = 0;
     if (hitP >= 0) {
       bounceY += Math.sin(Math.min(1, hitP) * Math.PI) * 0.52 * hitAmp + Math.abs(Math.sin(hitP * Math.PI * 2)) * 0.16 * (1 - hitP) * hitAmp;

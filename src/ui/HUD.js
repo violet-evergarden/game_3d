@@ -107,8 +107,8 @@ export class HUD {
     if (best !== undefined) this.setBest(best);
     if (this._tipEl) {
       this._tipEl.innerHTML = this.isTouch
-        ? '左右<span>滑动</span>屏幕切换车道，按住右下角按钮加速'
-        : '按 <b>A</b> / <b>D</b> 或 <b>←</b> / <b>→</b> 切换车道';
+        ? '左右<span>滑动</span>切换车道，点“跳跃”越过汽车'
+        : '按 <b>空格</b> 跳过汽车，按 <b>A</b> / <b>D</b> 切换车道';
       this._tipEl.classList.add('visible');
       clearTimeout(this._tipTimer);
       this._tipTimer = setTimeout(() => this._tipEl.classList.remove('visible'), 4800);
