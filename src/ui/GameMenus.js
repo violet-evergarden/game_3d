@@ -22,7 +22,14 @@ export class GameMenus {
         e.stopPropagation();
         this._arcadeStop();
       } else if (e.code === 'Escape' && this.kind && this.kind !== 'bail') {
+        // Stop the event here so the game's keyboard handler (bubble phase) does
+        // not see the overlay as already closed and pop the pause menu on top.
         e.preventDefault();
+        e.stopPropagation();
+        this.close();
+      } else if (e.code === 'KeyM' && this.kind && this.kind !== 'bail' && this.kind !== 'arcade') {
+        e.preventDefault();
+        e.stopPropagation();
         this.close();
       }
     };
