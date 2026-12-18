@@ -1,0 +1,645 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GeometryBatch } from '../utils/three.js';
+import { polarXZ, LANE_RADII, tangentYaw } from '../game/constants.js';
+import { clamp, damp } from '../utils/math.js';
+import { makeRoundedSignTexture } from '../scene/textures.js';
+
+/* ------------------------------------------------------------------ */
+/* Shared materials & caches                                            */
+/* ------------------------------------------------------------------ */
+
+const paintCache = new Map();
+function paint(hex, opts = {}) {
+  const key = `${hex}-${opts.rough ?? 0.38}`;
+  if (!paintCache.has(key)) {
+    paintCache.set(key, new THREE.MeshStandardMaterial({ color: hex, roughness: opts.rough ?? 0.38, metalness: opts.metal ?? 0.22 }));
+  }
+  return paintCache.get(key);
+}
+
+const glassMat = new THREE.MeshStandardMaterial({ color: 0x294b70, roughness: 0.12, metalness: 0.55 });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x272d38, roughness: 0.62, metalness: 0.25 });
+const lightMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffd469, emissiveIntensity: 1.35, roughness: 0.3 });
+const tailMat = new THREE.MeshStandardMaterial({ color: 0xff4b3e, emissive: 0xff2a1c, emissiveIntensity: 1.25, roughness: 0.35 });
+const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd6dee8, roughness: 0.25, metalness: 0.8 });
+const signMats = new Map();
+function signMat(text, bg, fg, w = 256, h = 128) {
+  const key = `${text}|${bg}|${fg}|${w}x${h}`;
+  if (!signMats.has(key)) {
+    const tex = makeRoundedSignTexture({ text, bg, fg, w, h });
+    signMats.set(key, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, side: THREE.DoubleSide }));
+  }
+  return signMats.get(key);
+}
+
+const wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2 });
+const wheelGeoCache = new Map();
+
+function coloredGeometry(geometry, colorHex, matrix) {
+  let g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+  g.deleteAttribute('uv');
+  g.applyMatrix4(matrix);
+  const c = new THREE.Color(colorHex);
+  const count = g.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return g;
+}
+
+function getWheelGeometry(radius, width) {
+  const key = `${radius}-${width}`;
+  if (wheelGeoCache.has(key)) return wheelGeoCache.get(key);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2));
+  const parts = [];
+  // Tire
+  m.compose(new THREE.Vector3(0, 0, 0), q, new THREE.Vector3(1, 1, 1));
+  parts.push(coloredGeometry(new THREE.CylinderGeometry(radius, radius, width, 16), 0x23272f, m));
+  // Rim
+  m.compose(new THREE.Vector3(0, 0, 0), q, new THREE.Vector3(1, 1, 1));
+  parts.push(coloredGeometry(new THREE.CylinderGeometry(radius * 0.62, radius * 0.62, width + 0.02, 12), 0xd8e0ea, m));
+  // Dark centre + 5 lug/spokes blocks so spin is visible
+  parts.push(coloredGeometry(new THREE.CylinderGeometry(radius * 0.22, radius * 0.22, width + 0.04, 8), 0x3a4250, m));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const bm = new THREE.Matrix4().compose(
+      new THREE.Vector3(0, Math.cos(a) * radius * 0.42, Math.sin(a) * radius * 0.42),
+      new THREE.Quaternion(),
+      new THREE.Vector3(1, 1, 1),
+    );
+    const block = new THREE.BoxGeometry(width + 0.045, radius * 0.16, radius * 0.2);
+    // Make the block span X (axle) — box width is along X already.
+    parts.push(coloredGeometry(block, 0x4b5563, bm));
+  }
+  const merged = mergeGeometries(parts, false);
+  merged.computeBoundingSphere();
+  wheelGeoCache.set(key, merged);
+  return merged;
+}
+
+/* ------------------------------------------------------------------ */
+/* Model builders                                                       */
+/* ------------------------------------------------------------------ */
+
+function batchWriter() {
+  const map = new Map();
+  return {
+    b(mat) {
+      if (!map.has(mat)) map.set(mat, new GeometryBatch());
+      return map.get(mat);
+    },
+    buildInto(group, name) {
+      let i = 0;
+      for (const [mat, batch] of map) {
+        // Only the first two material buckets (body paint + cabin glass) cast shadows,
+        // keeping the shadow pass light while the silhouette stays grounded.
+        const g = batch.build({ castShadow: i < 2, receiveShadow: i < 2, name: `${name}-${i++}` });
+        group.add(g);
+      }
+      map.clear();
+    },
+  };
+}
+
+const SEDAN_COLORS = [0xef5350, 0x4f8ff7, 0x4fd1b5, 0xf5f2ea, 0xa78bfa, 0xff9f43, 0x38bdf8];
+const BUS_COLORS = [0x16a69e, 0xef5f4c, 0x3b82f6, 0xf59e0b];
+const VAN_COLORS = [0x16a69e, 0xf08a2c, 0x3b82f6, 0xef5f4c];
+const SPORT_COLORS = [0xff4d8d, 0x22d3ee, 0xa3e635, 0xff7a1a];
+
+function addWheels(group, defs, radius, width) {
+  const geo = getWheelGeometry(radius, width);
+  const wheels = [];
+  defs.forEach(([x, z, name], i) => {
+    const w = new THREE.Mesh(geo, wheelMat);
+    w.position.set(x, radius, z);
+    w.name = name || `wheel${i}`;
+    w.castShadow = true;
+    group.add(w);
+    wheels.push(w);
+  });
+  return wheels;
+}
+
+function buildSedan({ color, taxi = false }) {
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const p = paint(color, { rough: 0.34, metal: 0.3 });
+  const cream = paint(0xfff3d9, { rough: 0.5, metal: 0.05 });
+  const L = 4.24;
+  const W = 1.86;
+
+  // Body
+  w.b(p).addRoundedBox(W, 0.62, L, 0.25, p, { pos: [0, 0.64, 0] });
+  w.b(p).addRoundedBox(1.7, 0.17, 1.08, 0.07, p, { pos: [0, 0.955, 1.42] });
+  w.b(p).addRoundedBox(1.7, 0.17, 0.82, 0.07, p, { pos: [0, 0.955, -1.56] });
+  // Glass cabin + painted roof + pillars
+  w.b(glassMat).addRoundedBox(1.58, 0.56, 2.12, 0.25, glassMat, { pos: [0, 1.1, -0.1] });
+  w.b(p).addRoundedBox(1.47, 0.13, 1.46, 0.06, p, { pos: [0, 1.405, -0.17] });
+  for (const sx of [-0.755, 0.755]) {
+    w.b(p).addRoundedBox(0.075, 0.58, 0.13, 0.03, p, { pos: [sx, 1.1, 0.84], rot: [-0.4, 0, 0] });
+    w.b(p).addRoundedBox(0.075, 0.56, 0.13, 0.03, p, { pos: [sx, 1.1, -1.02], rot: [0.36, 0, 0] });
+    w.b(p).addRoundedBox(0.065, 0.54, 0.1, 0.025, p, { pos: [sx, 1.1, -0.12] });
+    // Mirrors
+    w.b(p).addRoundedBox(0.16, 0.11, 0.22, 0.05, p, { pos: [sx * 1.34, 1.03, 0.8] });
+  }
+  // Front & rear details
+  w.b(darkMat).addRoundedBox(1.9, 0.17, 0.2, 0.07, darkMat, { pos: [0, 0.43, L / 2 - 0.07] });
+  w.b(darkMat).addRoundedBox(1.9, 0.17, 0.2, 0.07, darkMat, { pos: [0, 0.43, -L / 2 + 0.07] });
+  w.b(darkMat).addRoundedBox(0.62, 0.17, 0.07, 0.03, darkMat, { pos: [0, 0.63, L / 2 + 0.015] });
+  w.b(darkMat).addBox(1.5, 0.05, 0.06, darkMat, { pos: [0, 0.5, L / 2 + 0.01] });
+  w.b(lightMat).addRoundedBox(0.38, 0.17, 0.09, 0.055, lightMat, { pos: [0.58, 0.77, L / 2 - 0.015] });
+  w.b(lightMat).addRoundedBox(0.38, 0.17, 0.09, 0.055, lightMat, { pos: [-0.58, 0.77, L / 2 - 0.015] });
+  w.b(tailMat).addRoundedBox(0.38, 0.15, 0.09, 0.05, tailMat, { pos: [0.6, 0.8, -L / 2 + 0.035] });
+  w.b(tailMat).addRoundedBox(0.38, 0.15, 0.09, 0.05, tailMat, { pos: [-0.6, 0.8, -L / 2 + 0.035] });
+  w.b(cream).addRoundedBox(0.44, 0.13, 0.04, 0.02, cream, { pos: [0, 0.56, L / 2 + 0.055] });
+  w.b(cream).addRoundedBox(0.44, 0.13, 0.04, 0.02, cream, { pos: [0, 0.6, -L / 2 - 0.015] });
+
+  if (taxi) {
+    // Black checker belt along both sides
+    for (const sx of [-0.936, 0.936]) {
+      for (let i = 0; i < 12; i++) {
+        const z = -1.75 + i * 0.32;
+        w.b(i % 2 === 0 ? darkMat : p).addBox(0.025, 0.13, 0.32, i % 2 === 0 ? darkMat : p, {
+          pos: [sx, 0.82, z],
+        });
+      }
+    }
+    // Glowing taxi roof sign
+    w.b(darkMat).addRoundedBox(0.68, 0.13, 0.32, 0.05, darkMat, { pos: [0, 1.49, -0.1] });
+    w.b(lightMat).addRoundedBox(0.6, 0.2, 0.27, 0.07, lightMat, { pos: [0, 1.62, -0.1] });
+    group.add(_signPlane('TAXI', '#222a36', '#ffe066', 0.5, 0.17, [0, 1.62, 0.04], [0, 0, 0]));
+    group.add(_signPlane('TAXI', '#222a36', '#ffe066', 0.5, 0.17, [0, 1.62, -0.24], [0, Math.PI, 0]));
+  }
+
+  w.buildInto(group, 'SedanBody');
+  const wheels = addWheels(
+    group,
+    [
+      [-0.86, 1.31, 'wheelFL'],
+      [0.86, 1.31, 'wheelFR'],
+      [-0.86, -1.32, 'wheelRL'],
+      [0.86, -1.32, 'wheelRR'],
+    ],
+    0.33,
+    0.24,
+  );
+  return { group, wheels, halfWidth: 0.95, halfLength: 2.08, height: 1.48, wheelRadius: 0.33 };
+}
+
+function _signPlane(text, bg, fg, w, h, pos, rot) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), signMat(text, bg, fg, 256, 96));
+  mesh.position.set(pos[0], pos[1], pos[2]);
+  mesh.rotation.set(rot[0], rot[1], rot[2]);
+  return mesh;
+}
+
+function buildSport(color) {
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const p = paint(color, { rough: 0.25, metal: 0.45 });
+  const stripe = paint(0xffffff, { rough: 0.4, metal: 0.1 });
+  const L = 4.3;
+  w.b(p).addRoundedBox(1.92, 0.46, L, 0.23, p, { pos: [0, 0.58, 0] });
+  w.b(p).addRoundedBox(1.78, 0.24, 1.12, 0.1, p, { pos: [0, 0.82, 1.44] });
+  w.b(darkMat).addRoundedBox(1.96, 0.2, L - 0.1, 0.08, darkMat, { pos: [0, 0.36, 0] });
+  // Cabin
+  w.b(glassMat).addRoundedBox(1.48, 0.46, 1.82, 0.22, glassMat, { pos: [0, 0.98, -0.18] });
+  w.b(p).addRoundedBox(1.32, 0.11, 1.05, 0.05, p, { pos: [0, 1.22, -0.3] });
+  for (const sx of [-0.7, 0.7]) {
+    w.b(p).addRoundedBox(0.07, 0.48, 0.12, 0.03, p, { pos: [sx, 0.99, 0.68], rot: [-0.55, 0, 0] });
+    w.b(p).addRoundedBox(0.07, 0.46, 0.12, 0.03, p, { pos: [sx, 0.99, -0.96], rot: [0.5, 0, 0] });
+  }
+  // Racing stripes
+  for (const sx of [-0.2, 0.2]) {
+    w.b(stripe).addBox(0.16, 0.025, 1.02, stripe, { pos: [sx, 0.948, 1.46] });
+    w.b(stripe).addBox(0.14, 0.025, 0.92, stripe, { pos: [sx * 0.75, 1.282, -0.3] });
+  }
+  // Rear wing
+  for (const sx of [-0.62, 0.62]) {
+    w.b(darkMat).addRoundedBox(0.08, 0.3, 0.14, 0.03, darkMat, { pos: [sx, 1.08, -1.82] });
+  }
+  w.b(p).addRoundedBox(1.76, 0.07, 0.38, 0.03, p, { pos: [0, 1.25, -1.86] });
+  for (const sx of [-0.88, 0.88]) w.b(darkMat).addRoundedBox(0.05, 0.16, 0.42, 0.02, darkMat, { pos: [sx, 1.26, -1.86] });
+  // Front splitter, lights, tails, exhausts
+  w.b(darkMat).addRoundedBox(1.9, 0.1, 0.32, 0.04, darkMat, { pos: [0, 0.34, L / 2 - 0.03] });
+  w.b(darkMat).addRoundedBox(1.3, 0.16, 0.08, 0.03, darkMat, { pos: [0, 0.55, L / 2 + 0.005] });
+  w.b(lightMat).addRoundedBox(0.46, 0.1, 0.08, 0.04, lightMat, { pos: [0.6, 0.71, L / 2 - 0.01] });
+  w.b(lightMat).addRoundedBox(0.46, 0.1, 0.08, 0.04, lightMat, { pos: [-0.6, 0.71, L / 2 - 0.01] });
+  w.b(tailMat).addRoundedBox(1.56, 0.1, 0.07, 0.035, tailMat, { pos: [0, 0.8, -L / 2 + 0.02] });
+  for (const sx of [-0.45, 0.45]) {
+    w.b(chromeMat).addCylinder(0.06, 0.065, 0.18, chromeMat, { pos: [sx, 0.4, -L / 2 + 0.02], rot: [Math.PI / 2, 0, 0], segments: 9 });
+  }
+  w.buildInto(group, 'SportBody');
+  const wheels = addWheels(
+    group,
+    [
+      [-0.88, 1.33, 'wheelFL'],
+      [0.88, 1.33, 'wheelFR'],
+      [-0.88, -1.34, 'wheelRL'],
+      [0.88, -1.34, 'wheelRR'],
+    ],
+    0.35,
+    0.27,
+  );
+  return { group, wheels, halfWidth: 0.98, halfLength: 2.1, height: 1.28, wheelRadius: 0.35 };
+}
+
+function buildBus(variant) {
+  const color = BUS_COLORS[variant % BUS_COLORS.length];
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const p = paint(color, { rough: 0.4, metal: 0.18 });
+  const cream = paint(0xfff3d9, { rough: 0.55, metal: 0.05 });
+  const L = 8.1;
+  w.b(p).addRoundedBox(2.36, 2.38, L, 0.32, p, { pos: [0, 1.67, 0] });
+  w.b(darkMat).addRoundedBox(2.4, 0.2, L + 0.04, 0.06, darkMat, { pos: [0, 0.46, 0] });
+  w.b(cream).addRoundedBox(2.12, 0.16, L - 0.7, 0.07, cream, { pos: [0, 2.92, -0.05] });
+  w.b(cream).addRoundedBox(1.4, 0.26, 1.9, 0.08, cream, { pos: [0, 3.08, -0.9] });
+  // Window band, pillars, windshield, rear glass
+  for (const sx of [-1.175, 1.175]) {
+    w.b(glassMat).addRoundedBox(0.06, 0.86, 6.9, 0.03, glassMat, { pos: [sx, 2.14, -0.15] });
+    w.b(cream).addRoundedBox(0.07, 0.9, 0.15, 0.03, cream, { pos: [sx, 2.14, 3.12] });
+    w.b(cream).addRoundedBox(0.07, 0.9, 0.15, 0.03, cream, { pos: [sx, 2.14, 1.82] });
+    w.b(cream).addRoundedBox(0.07, 0.9, 0.15, 0.03, cream, { pos: [sx, 2.14, 0.52] });
+    w.b(cream).addRoundedBox(0.07, 0.9, 0.15, 0.03, cream, { pos: [sx, 2.14, -0.78] });
+    w.b(cream).addRoundedBox(0.07, 0.9, 0.15, 0.03, cream, { pos: [sx, 2.14, -2.1] });
+    w.b(cream).addRoundedBox(0.07, 0.9, 0.15, 0.03, cream, { pos: [sx, 2.14, -3.35] });
+    // Belt stripe
+    w.b(cream).addRoundedBox(0.05, 0.22, L - 0.45, 0.04, cream, { pos: [sx * 1.025, 1.32, -0.05] });
+  }
+  w.b(glassMat).addRoundedBox(1.96, 0.94, 0.08, 0.05, glassMat, { pos: [0, 2.1, L / 2 + 0.02] });
+  w.b(glassMat).addRoundedBox(1.86, 0.76, 0.08, 0.05, glassMat, { pos: [0, 2.22, -L / 2 - 0.02] });
+  // Door on the left (+X) near front
+  w.b(glassMat).addRoundedBox(0.055, 1.95, 1.15, 0.04, glassMat, { pos: [1.185, 1.46, 3.2] });
+  w.b(cream).addRoundedBox(0.06, 0.08, 1.2, 0.03, cream, { pos: [1.195, 1.46, 3.2] });
+  // Destination board
+  w.b(darkMat).addRoundedBox(1.5, 0.3, 0.08, 0.04, darkMat, { pos: [0, 2.72, L / 2 + 0.02] });
+  const board = _signPlane('环岛 1 路', '#1e2937', '#ffd166', 1.34, 0.24, [0, 2.72, L / 2 + 0.07], [0, 0, 0]);
+  group.add(board);
+  // Lights, bumpers, mirrors
+  w.b(darkMat).addRoundedBox(2.36, 0.24, 0.22, 0.08, darkMat, { pos: [0, 0.52, L / 2 - 0.05] });
+  w.b(darkMat).addRoundedBox(2.36, 0.22, 0.2, 0.08, darkMat, { pos: [0, 0.52, -L / 2 + 0.05] });
+  for (const sx of [-0.74, 0.74]) {
+    w.b(lightMat).addRoundedBox(0.4, 0.22, 0.09, 0.07, lightMat, { pos: [sx, 0.85, L / 2 - 0.02] });
+    w.b(tailMat).addRoundedBox(0.32, 0.34, 0.09, 0.06, tailMat, { pos: [sx * 1.06, 1.02, -L / 2 + 0.02] });
+    w.b(darkMat).addRoundedBox(0.08, 0.3, 0.16, 0.03, darkMat, { pos: [sx * 1.72, 2.3, 3.72] });
+    w.b(p).addRoundedBox(0.2, 0.42, 0.12, 0.05, p, { pos: [sx * 1.86, 2.3, 3.78] });
+  }
+  w.b(cream).addRoundedBox(0.5, 0.15, 0.04, 0.02, cream, { pos: [0, 0.62, L / 2 + 0.06] });
+  w.buildInto(group, 'BusBody');
+
+  const wheels = addWheels(
+    group,
+    [
+      [-1.04, 2.65, 'wheelFL'],
+      [1.04, 2.65, 'wheelFR'],
+      [-1.04, -2.65, 'wheelRL'],
+      [1.04, -2.65, 'wheelRR'],
+    ],
+    0.44,
+    0.3,
+  );
+  return { group, wheels, halfWidth: 1.17, halfLength: 3.98, height: 3.15, wheelRadius: 0.44 };
+}
+
+function buildVan(variant) {
+  const color = VAN_COLORS[variant % VAN_COLORS.length];
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const p = paint(color, { rough: 0.4, metal: 0.2 });
+  const cream = paint(0xfff4dc, { rough: 0.55, metal: 0.05 });
+  // Cargo box
+  w.b(cream).addRoundedBox(2.12, 2.16, 3.56, 0.16, cream, { pos: [0, 1.66, -1.0] });
+  w.b(p).addRoundedBox(2.14, 0.52, 3.58, 0.12, p, { pos: [0, 2.52, -1.0] });
+  // Cab
+  w.b(p).addRoundedBox(2.0, 1.36, 1.86, 0.24, p, { pos: [0, 1.13, 1.6] });
+  w.b(p).addRoundedBox(1.86, 0.3, 0.9, 0.1, p, { pos: [0, 1.9, 1.3] });
+  w.b(glassMat).addRoundedBox(1.72, 0.68, 0.09, 0.06, glassMat, { pos: [0, 1.45, 2.48], rot: [-0.18, 0, 0] });
+  for (const sx of [-0.985, 0.985]) {
+    w.b(glassMat).addRoundedBox(0.07, 0.56, 0.86, 0.04, glassMat, { pos: [sx, 1.42, 1.72] });
+    w.b(p).addRoundedBox(0.07, 0.62, 0.12, 0.03, p, { pos: [sx * 1.01, 1.42, 2.24], rot: [-0.18, 0, 0] });
+    w.b(darkMat).addRoundedBox(0.1, 0.28, 0.16, 0.03, darkMat, { pos: [sx * 1.28, 1.62, 2.05] });
+    w.b(p).addRoundedBox(0.18, 0.34, 0.1, 0.04, p, { pos: [sx * 1.4, 1.62, 2.08] });
+  }
+  // Chassis + bumpers + lights
+  w.b(darkMat).addRoundedBox(1.94, 0.22, 5.2, 0.05, darkMat, { pos: [0, 0.42, 0.15] });
+  w.b(darkMat).addRoundedBox(2.04, 0.22, 0.2, 0.07, darkMat, { pos: [0, 0.46, 2.5] });
+  w.b(darkMat).addRoundedBox(2.16, 0.2, 0.18, 0.06, darkMat, { pos: [0, 0.46, -2.76] });
+  for (const sx of [-0.64, 0.64]) {
+    w.b(lightMat).addRoundedBox(0.36, 0.18, 0.08, 0.05, lightMat, { pos: [sx, 0.82, 2.52] });
+    w.b(tailMat).addRoundedBox(0.28, 0.16, 0.08, 0.04, tailMat, { pos: [sx * 1.28, 0.74, -2.79] });
+  }
+  w.b(darkMat).addRoundedBox(0.86, 0.16, 0.07, 0.03, darkMat, { pos: [0, 0.72, 2.52] });
+  // Rear door seam
+  w.b(cream).addBox(0.06, 1.6, 0.04, cream, { pos: [0, 1.55, -2.79] });
+  w.b(p).addBox(1.92, 0.14, 0.05, p, { pos: [0, 2.32, -2.79] });
+  w.buildInto(group, 'VanBody');
+
+  // Side delivery logo
+  const logo = _signPlane('鲜鱼速运', '#16222f', '#ffe08a', 2.3, 0.74, [1.075, 1.75, -1.0], [0, Math.PI / 2, 0]);
+  const logo2 = logo.clone();
+  logo2.position.x = -1.075;
+  logo2.rotation.y = -Math.PI / 2;
+  group.add(logo, logo2);
+
+  const wheels = addWheels(
+    group,
+    [
+      [-0.93, 1.72, 'wheelFL'],
+      [0.93, 1.72, 'wheelFR'],
+      [-0.93, -1.52, 'wheelRL'],
+      [0.93, -1.52, 'wheelRR'],
+    ],
+    0.36,
+    0.26,
+  );
+  return { group, wheels, halfWidth: 1.04, halfLength: 2.7, height: 2.86, wheelRadius: 0.36 };
+}
+
+const protoCache = new Map();
+
+export const CAR_TYPE_INFO = {
+  sedan: { variants: SEDAN_COLORS.length, minSpeed: 4.1, maxSpeed: 5.4, score: 1 },
+  taxi: { variants: 1, minSpeed: 4.4, maxSpeed: 5.6, score: 1 },
+  sport: { variants: SPORT_COLORS.length, minSpeed: 6.0, maxSpeed: 7.2, score: 2 },
+  bus: { variants: BUS_COLORS.length, minSpeed: 3.2, maxSpeed: 4.1, score: 2 },
+  delivery: { variants: VAN_COLORS.length, minSpeed: 3.9, maxSpeed: 4.8, score: 1 },
+};
+
+const VARIANT_COLORS = {
+  sedan: SEDAN_COLORS,
+  taxi: [0xf7c531],
+  sport: SPORT_COLORS,
+  bus: BUS_COLORS,
+  delivery: VAN_COLORS,
+};
+
+/** Build (or fetch) a prototype car model. */
+export function getCarPrototype(type, variant = 0) {
+  const info = CAR_TYPE_INFO[type] || CAR_TYPE_INFO.sedan;
+  const v = ((variant % info.variants) + info.variants) % info.variants;
+  const key = `${type}-${v}`;
+  if (protoCache.has(key)) return protoCache.get(key);
+  let proto;
+  if (type === 'taxi') proto = buildSedan({ color: VARIANT_COLORS.taxi[0], taxi: true });
+  else if (type === 'sport') proto = buildSport(SPORT_COLORS[v]);
+  else if (type === 'bus') proto = buildBus(v);
+  else if (type === 'delivery') proto = buildVan(v);
+  else proto = buildSedan({ color: SEDAN_COLORS[v] });
+  proto.color = VARIANT_COLORS[type] ? VARIANT_COLORS[type][v] : 0xffffff;
+  proto.type = type;
+  protoCache.set(key, proto);
+  return proto;
+}
+
+export function disposeCarCaches() {
+  for (const proto of protoCache.values()) {
+    proto.group.traverse((c) => {
+      if (c.isMesh) c.geometry?.dispose?.();
+    });
+  }
+  protoCache.clear();
+}
+
+/* ------------------------------------------------------------------ */
+/* TrafficCar entity                                                    */
+/* ------------------------------------------------------------------ */
+
+function laneRadius(lane) {
+  return LANE_RADII[lane];
+}
+
+let _carUid = 0;
+
+export class TrafficCar {
+  constructor() {
+    this.id = ++_carUid;
+    this.active = false;
+    this.group = null;
+    this.type = 'sedan';
+    this.variant = 0;
+    this.wheels = [];
+    this.halfWidth = 0.95;
+    this.halfLength = 2.05;
+    this.height = 1.5;
+    this.wheelRadius = 0.34;
+
+    this.angle = 0;
+    this.radius = LANE_RADII[2];
+    this.targetRadius = LANE_RADII[2];
+    this.lane = 2;
+    this.speed = 4.5;
+    this.baseSpeed = 4.5;
+    this.omega = 0.31;
+    this.mergeArc = 0.55;
+    this.yaw = 0;
+    this.merging = false;
+    this.mergeT = 0;
+    this.mergeDur = 1.5;
+    this.mergeEntry = 0;
+    this.mergeTargetR = LANE_RADII[2];
+    this.skidded = false;
+    this.spinT = 0;
+    this.spinDur = 2.1;
+    this.spinAngle = 0;
+    this.driftDir = 1;
+    this.phase = 0;
+    this.blink = 0;
+    this.prevX = 0;
+    this.prevZ = 0;
+    this._pos = new THREE.Vector3();
+    this.onRoad = true;
+  }
+
+  /** Attach a model (fresh clone from prototype). */
+  _attach(proto) {
+    if (this.group) this.detach();
+    this.group = proto.group.clone(true);
+    this.group.name = `Car-${this.type}-${this.id}`;
+    this.wheels = [];
+    this.group.traverse((c) => {
+      if (c.isMesh) c.receiveShadow = true;
+      if (c.name && c.name.startsWith('wheel')) this.wheels.push(c);
+    });
+    this.halfWidth = proto.halfWidth;
+    this.halfLength = proto.halfLength;
+    this.height = proto.height;
+    this.wheelRadius = proto.wheelRadius;
+  }
+
+  detach() {
+    if (this.group && this.group.parent) this.group.parent.remove(this.group);
+  }
+
+  configure({ type, variant, angle, lane, radius, speed, omega = 0.31, merging = false, mergeEntry = 0, mergeDur = 1.5, mergeArc = 0.55 }) {
+    const proto = getCarPrototype(type, variant);
+    this.type = type;
+    this.variant = variant;
+    this._attach(proto);
+    this.active = true;
+    this.lane = lane;
+    this.targetRadius = LANE_RADII[lane];
+    this.angle = angle;
+    this.omega = omega;
+    this.mergeArc = mergeArc;
+    this.speed = merging ? omega * laneRadius(lane) : omega * (radius ?? LANE_RADII[lane]);
+    this.baseSpeed = this.speed;
+    this.skidded = false;
+    this.spinT = 0;
+    this.spinAngle = 0;
+    this.merging = merging;
+    this.mergeEntry = mergeEntry;
+    this.mergeDur = mergeDur;
+    this.mergeT = 0;
+    this.phase = Math.random() * Math.PI * 2;
+    this.blink = Math.random() * 3;
+    this.onRoad = true;
+
+    if (merging) {
+      this.mergeTargetR = LANE_RADII[lane];
+      this.radius = this.mergeTargetR;
+      this.angle = mergeEntry + 0.08;
+      // Start at the entry mouth
+      this._pos.copy(polarXZ(this.angle, this.radius + 8, 0));
+      this.prevX = this._pos.x;
+      this.prevZ = this._pos.z;
+      this.yaw = this.angle + 0.25;
+    } else {
+      this.radius = radius ?? LANE_RADII[lane];
+      this._pos.copy(polarXZ(this.angle, this.radius, 0));
+      this.prevX = this._pos.x;
+      this.prevZ = this._pos.z;
+      this.yaw = tangentYaw(this.angle);
+    }
+    this.group.rotation.y = this.yaw;
+    this.group.position.copy(this._pos);
+    this.group.scale.setScalar(1);
+    return this;
+  }
+
+  /** When all lanes ahead get crowded, allow a car spawned far ahead to exit early. */
+  activate() {
+    this.active = true;
+    this.group.visible = true;
+  }
+
+  deactivate() {
+    this.active = false;
+    this.detach();
+  }
+
+  /** Banana peel: make the car spin out harmlessly. */
+  skid(dir = 1) {
+    if (!this.active || this.skidded) return;
+    this.skidded = true;
+    this.spinT = this.spinDur;
+    this.driftDir = dir;
+    this.spinSpeed = (5.2 + Math.random() * 2.5) * dir;
+  }
+
+  update(dt, elapsed, speedMul = 1) {
+    if (!this.active) return;
+    const prevX = this._pos.x;
+    const prevZ = this._pos.z;
+
+    if (this.skidded) {
+      this.spinT -= dt;
+      this.spinAngle += (this.spinSpeed || 6) * dt;
+      this.speed = damp(this.speed, 0.4, 2.0, dt);
+      this.radius += this.driftDir * 2.1 * dt;
+      this.angle += (this.speed / this.radius) * dt;
+      polarXZ(this.angle, this.radius, 0, this._pos);
+      // Frustrated little hop while spinning
+      const k = clamp(this.spinT / this.spinDur, 0, 1);
+      this._pos.y = Math.abs(Math.sin((1 - k) * Math.PI * 4)) * 0.22 * k;
+      const targetYaw = tangentYaw(this.angle) + this.spinAngle;
+      this.yaw = targetYaw;
+      this.group.position.copy(this._pos);
+      this.group.rotation.y = this.yaw;
+      this.group.rotation.z = Math.sin(this.spinAngle * 1.3) * 0.14 * k;
+      const sc = k > 0.12 ? 1 : k / 0.12;
+      this.group.scale.setScalar(Math.max(0.01, sc));
+      for (const w of this.wheels) w.rotation.x += 9 * dt;
+      if (this.spinT <= 0) {
+        this.active = false;
+        this.detach();
+      }
+      return;
+    }
+
+    if (this.merging) {
+      this.mergeT += dt / this.mergeDur;
+      const t = clamp(this.mergeT, 0, 1);
+      const e = t;
+      // Angular speed during the merge equals the ring cruise omega, so the
+      // relative angular pattern of all vehicles stays frozen after spawning.
+      this.angle = this.mergeEntry + 0.08 + this.mergeArc * e;
+      this.radius = this.mergeTargetR + 8 * Math.pow(1 - t, 1.7);
+      this.speed = (this.mergeArc / this.mergeDur) * this.radius;
+      polarXZ(this.angle, this.radius, 0, this._pos);
+      const vx = this._pos.x - prevX;
+      const vz = this._pos.z - prevZ;
+      if (vx * vx + vz * vz > 1e-8) {
+        const targetYaw = Math.atan2(vx, vz);
+        let diff = targetYaw - this.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.yaw += diff * Math.min(1, dt * 9);
+      }
+      this.group.position.copy(this._pos);
+      this.group.rotation.y = this.yaw;
+      this.group.rotation.z = 0.025; // slight lean in the turn
+      if (this.mergeT >= 1) {
+        this.merging = false;
+        this.radius = this.mergeTargetR;
+        this.angle = this.mergeEntry + 0.08 + this.mergeArc;
+        this.group.rotation.z = 0;
+      }
+    } else {
+      // Every ring vehicle shares the same angular speed ω, so linear speed
+      // scales naturally with lane radius while relative angular spacing between
+      // all vehicles stays constant (no drifting into three-lane walls).
+      this.omega = speedMul;
+      this.speed = this.omega * this.radius;
+      this.angle += this.omega * dt;
+      polarXZ(this.angle, this.radius, 0, this._pos);
+      // tiny idle bounce
+      this._pos.y = Math.sin(elapsed * 12 + this.phase) * 0.008;
+      this.yaw = tangentYaw(this.angle);
+      this.group.position.copy(this._pos);
+      this.group.rotation.y = this.yaw;
+      this.group.rotation.z = 0;
+    }
+
+    const spin = (this.speed * dt) / this.wheelRadius;
+    for (const w of this.wheels) w.rotation.x += spin;
+  }
+
+  /** 2D oriented-box vs circle collision in world XZ. Returns true on overlap. */
+  collidesCircle(px, pz, radius) {
+    if (!this.active || this.skidded) return false;
+    const x = this.group.position.x;
+    const z = this.group.position.z;
+    const dx = px - x;
+    const dz = pz - z;
+    const yaw = this.group.rotation.y;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    // local X (right axis) = (cos yaw, -sin yaw); local Z (forward) = (sin yaw, cos yaw)
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    const hw = this.halfWidth;
+    const hl = this.halfLength;
+    const cx = clamp(lx, -hw, hw);
+    const cz = clamp(lz, -hl, hl);
+    const ex = lx - cx;
+    const ez = lz - cz;
+    return ex * ex + ez * ez < radius * radius;
+  }
+}

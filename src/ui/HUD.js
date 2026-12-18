@@ -1,0 +1,336 @@
+import { iconSvg, hydrateIcons } from './icons.js';
+import { formatTime, clamp } from '../utils/math.js';
+
+const $ = (id) => document.getElementById(id);
+const MAX_LIVES = 3;
+const POWERUP_META = {
+  boost: { label: '冲刺', color: '#fb923c', icon: 'bolt' },
+  shield: { label: '护盾', color: '#38bdf8', icon: 'shield' },
+  magnet: { label: '磁铁', color: '#f43f5e', icon: 'magnet' },
+  banana: { label: '香蕉皮', color: '#facc15', icon: 'banana' },
+};
+
+const POWERUP_TEXT = {
+  boost: '冲刺中！',
+  shield: '护盾启动',
+  magnet: '磁铁吸鱼',
+  banana: '香蕉皮出击！',
+};
+
+export class HUD {
+  constructor({ audio, isTouch = false }) {
+    this.el = $('hud');
+    this.audio = audio;
+    this.isTouch = isTouch;
+    this.scoreEl = $('hud-score');
+    this.bestEl = $('hud-best');
+    this.livesEl = $('hud-lives');
+    this.lapsEl = $('hud-laps');
+    this.timeEl = $('hud-time');
+    this.speedEl = $('hud-speed');
+    this.speedFill = $('speed-fill');
+    this.phaseNameEl = $('phase-name');
+    this.phaseHintEl = $('phase-hint');
+    this.phaseFill = $('phase-fill');
+    this.phasePill = $('phase-pill');
+    this.lapRingFill = $('lap-ring-fill');
+    this.powerStack = $('powerup-stack');
+    this.toastLayer = $('toast-layer');
+    this.floaterLayer = $('floater-layer');
+    this.boostBtn = $('btn-boost');
+    this.boostRing = $('boost-ring');
+    this.boostLabel = $('boost-label');
+    this.viewTag = $('view-tag');
+    this.tipEl = $('hud-tip');
+    this.hitFx = $('hit-fx');
+    this.boostFx = $('boost-fx');
+
+    hydrateIcons(this.el);
+
+    // Lap ring circumference (r = 17)
+    this._ringLen = 2 * Math.PI * 17;
+    if (this.lapRingFill) {
+      this.lapRingFill.style.strokeDasharray = `${this._ringLen}`;
+      this.lapRingFill.style.strokeDashoffset = `${this._ringLen}`;
+    }
+
+    // Lives
+    this.hearts = [];
+    this._buildLives(MAX_LIVES);
+
+    // Cache to avoid unnecessary DOM writes
+    this._cache = {};
+    this._powerEls = new Map();
+    this._tipTimer = null;
+    this._hitTimer = null;
+    this._tipEl = this.tipEl;
+  }
+
+  _buildLives(n) {
+    this.livesEl.innerHTML = '';
+    this.hearts = [];
+    for (let i = 0; i < n; i++) {
+      const span = document.createElement('span');
+      span.className = 'heart';
+      span.innerHTML = iconSvg('heart');
+      this.livesEl.appendChild(span);
+      this.hearts.push(span);
+    }
+  }
+
+  setLives(lives, animateLoss = true) {
+    if (this._cache.lives === lives) return;
+    const prev = this._cache.lives ?? lives;
+    this._cache.lives = lives;
+    this.hearts.forEach((h, i) => {
+      const alive = i < lives;
+      h.classList.toggle('lost', !alive);
+      h.innerHTML = iconSvg(alive ? 'heart' : 'heartEmpty');
+      h.classList.remove('pop');
+      if (alive) {
+        // small pop ensures repaint
+        h.classList.add('pop');
+      }
+      if (animateLoss && !alive && i < prev) {
+        h.classList.remove('break');
+        void h.offsetWidth;
+        h.classList.add('break');
+      }
+    });
+  }
+
+  show({ best, lives = MAX_LIVES } = {}) {
+    this.el.classList.add('visible');
+    this.el.setAttribute('aria-hidden', 'false');
+    this._cache = {};
+    this.setLives(lives, false);
+    if (best !== undefined) this.setBest(best);
+    if (this._tipEl) {
+      this._tipEl.innerHTML = this.isTouch
+        ? '左右<span>滑动</span>屏幕切换车道，按住右下角按钮加速'
+        : '按 <b>A</b> / <b>D</b> 或 <b>←</b> / <b>→</b> 切换车道';
+      this._tipEl.classList.add('visible');
+      clearTimeout(this._tipTimer);
+      this._tipTimer = setTimeout(() => this._tipEl.classList.remove('visible'), 4800);
+    }
+    this.setBoostState({ ready: true, cdFrac: 0, cdRemaining: 0, active: false });
+  }
+
+  hide() {
+    this.el.classList.remove('visible');
+    this.el.setAttribute('aria-hidden', 'true');
+    this.el.classList.remove('boosting');
+    this.boostFx?.classList.remove('active');
+    clearTimeout(this._tipTimer);
+    this._tipEl?.classList.remove('visible');
+  }
+
+  setBest(best) {
+    if (this._cache.best === best) return;
+    this._cache.best = best;
+    this.bestEl.textContent = String(best);
+  }
+
+  setViewLabel(label) {
+    if (this.viewTag) this.viewTag.textContent = label;
+  }
+
+  /**
+   * Frame update with only changed DOM writes.
+   * state: { score, best, laps, lapProgress, time, speed, phaseName, phaseHint, phaseProgress,
+   *          lives, boostReady, boostCdFrac, boostCdRemaining, boostActive, powerups: [{type, remaining, duration}] }
+   */
+  update(state) {
+    const c = this._cache;
+    if (state.score !== c.score) {
+      c.score = state.score;
+      this.scoreEl.textContent = String(state.score);
+      this.scoreEl.classList.remove('bump');
+      void this.scoreEl.offsetWidth;
+      this.scoreEl.classList.add('bump');
+    }
+    if (state.best !== undefined && state.best !== c.best) {
+      c.best = state.best;
+      this.bestEl.textContent = String(state.best);
+    }
+    if (state.laps !== c.laps) {
+      c.laps = state.laps;
+      this.lapsEl.textContent = String(state.laps);
+      this.lapsEl.classList.remove('bump');
+      void this.lapsEl.offsetWidth;
+      this.lapsEl.classList.add('bump');
+    }
+    const lapP = Math.round(clamp(state.lapProgress, 0, 1) * 100) / 100;
+    if (lapP !== c.lapP) {
+      c.lapP = lapP;
+      this.lapRingFill.style.strokeDashoffset = `${this._ringLen * (1 - lapP)}`;
+    }
+    const t = formatTime(state.time);
+    if (t !== c.time) {
+      c.time = t;
+      this.timeEl.textContent = t;
+    }
+    const kmh = Math.round(state.speed * 3.6);
+    if (kmh !== c.kmh) {
+      c.kmh = kmh;
+      this.speedEl.textContent = String(kmh);
+    }
+    const speedP = Math.round(clamp(kmh / 64, 0, 1) * 50) / 50;
+    if (speedP !== c.speedP) {
+      c.speedP = speedP;
+      this.speedFill.style.width = `${speedP * 100}%`;
+    }
+    if (state.phaseName !== c.phaseName) {
+      c.phaseName = state.phaseName;
+      this.phaseNameEl.textContent = state.phaseName;
+      this.phasePill.classList.remove('flash');
+      void this.phasePill.offsetWidth;
+      this.phasePill.classList.add('flash');
+    }
+    if (state.phaseHint !== c.phaseHint) {
+      c.phaseHint = state.phaseHint;
+      this.phaseHintEl.textContent = state.phaseHint;
+    }
+    const pp = Math.round(clamp(state.phaseProgress, 0, 1) * 100);
+    if (pp !== c.phaseP) {
+      c.phaseP = pp;
+      this.phaseFill.style.width = `${pp}%`;
+    }
+    if (state.lives !== c.lives) this.setLives(state.lives, true);
+
+    this.setBoostState({
+      ready: state.boostReady,
+      cdFrac: state.boostCdFrac,
+      cdRemaining: state.boostCdRemaining,
+      active: state.boostActive,
+    });
+    this._updatePowerUps(state.powerups || []);
+
+    const boosting = Boolean(state.boostActive);
+    if (boosting !== c.boosting) {
+      c.boosting = boosting;
+      this.el.classList.toggle('boosting', boosting);
+      this.boostFx?.classList.toggle('active', boosting);
+    }
+  }
+
+  setBoostState({ ready, cdFrac, cdRemaining, active }) {
+    const c = this._cache;
+    const cdDeg = Math.round(clamp(cdFrac, 0, 1) * 360);
+    if (c.cdDeg !== cdDeg) {
+      c.cdDeg = cdDeg;
+      this.boostBtn.style.setProperty('--cd', `${cdDeg}deg`);
+    }
+    if (c.boostReady !== ready) {
+      c.boostReady = ready;
+      this.boostBtn.classList.toggle('ready', ready);
+      this.boostBtn.classList.toggle('cooling', !ready);
+      this.boostBtn.setAttribute('aria-disabled', ready ? 'false' : 'true');
+    }
+    if (c.boostActive !== active) {
+      c.boostActive = active;
+      this.boostBtn.classList.toggle('active', active);
+    }
+    const label = ready ? '冲刺' : `${Math.max(1, Math.ceil(cdRemaining))}s`;
+    if (c.boostLabel !== label) {
+      c.boostLabel = label;
+      this.boostLabel.textContent = label;
+    }
+  }
+
+  _updatePowerUps(list) {
+    const seen = new Set();
+    for (const p of list) {
+      seen.add(p.type);
+      let entry = this._powerEls.get(p.type);
+      if (!entry) {
+        const meta = POWERUP_META[p.type] || POWERUP_META.shield;
+        const el = document.createElement('div');
+        el.className = `pu-chip pu-${p.type}`;
+        el.style.setProperty('--pu-color', meta.color);
+        el.innerHTML = `<span class="pu-icon">${iconSvg(meta.icon)}</span><div class="pu-body"><span class="pu-name">${meta.label}</span><div class="pu-bar"><i></i></div></div><span class="pu-time"></span>`;
+        this.powerStack.appendChild(el);
+        el.classList.add('enter');
+        entry = { el, fill: el.querySelector('.pu-bar i'), time: el.querySelector('.pu-time'), lastFrac: -1, lastSec: -1 };
+        this._powerEls.set(p.type, entry);
+      }
+      const frac = clamp(p.remaining / p.duration, 0, 1);
+      const pct = Math.round(frac * 100);
+      if (pct !== entry.lastFrac) {
+        entry.lastFrac = pct;
+        entry.fill.style.width = `${pct}%`;
+      }
+      const sec = Math.ceil(p.remaining);
+      if (sec !== entry.lastSec) {
+        entry.lastSec = sec;
+        entry.time.textContent = `${sec}s`;
+      }
+      entry.el.classList.toggle('expiring', p.remaining < 2.5);
+    }
+    for (const [type, entry] of this._powerEls) {
+      if (!seen.has(type)) {
+        entry.el.classList.add('leave');
+        const el = entry.el;
+        setTimeout(() => el.remove(), 220);
+        this._powerEls.delete(type);
+      }
+    }
+  }
+
+  spawnFloater({ text, sub = '', x, y, variant = 'score' }) {
+    if (!this.floaterLayer) return;
+    const el = document.createElement('div');
+    el.className = `floater floater-${variant}`;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    el.innerHTML = `<span>${text}</span>${sub ? `<small>${sub}</small>` : ''}`;
+    this.floaterLayer.appendChild(el);
+    const remove = () => el.remove();
+    el.addEventListener('animationend', remove, { once: true });
+    setTimeout(remove, 1500);
+  }
+
+  toast({ title, sub = '', icon = 'info', variant = 'info', duration = 2300 }) {
+    if (!this.toastLayer) return;
+    while (this.toastLayer.children.length >= 3) this.toastLayer.firstElementChild?.remove();
+    const el = document.createElement('div');
+    el.className = `toast toast-${variant}`;
+    el.innerHTML = `<span class="toast-ico">${iconSvg(icon)}</span><div class="toast-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    this.toastLayer.appendChild(el);
+    const kill = () => {
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 320);
+    };
+    setTimeout(kill, duration);
+  }
+
+  powerUpToast(type) {
+    const meta = POWERUP_META[type] || POWERUP_META.shield;
+    const subMap = {
+      boost: '高速冲刺，撞开挡路的汽车！',
+      shield: '可以抵挡一次碰撞',
+      magnet: '附近的鱼儿都会被吸过来',
+      banana: '附近汽车原地打滑，不扣分！',
+    };
+   this.toast({ title: POWERUP_TEXT[type] || meta.label, sub: subMap[type] || '', icon: meta.icon, variant: type, duration: 2100 });
+  }
+
+  flashHit() {
+    if (!this.hitFx) return;
+    this.hitFx.classList.remove('flash');
+    void this.hitFx.offsetWidth;
+    this.hitFx.classList.add('flash');
+    clearTimeout(this._hitTimer);
+    this._hitTimer = setTimeout(() => this.hitFx.classList.remove('flash'), 560);
+  }
+
+  clearTransient() {
+    if (this.toastLayer) this.toastLayer.innerHTML = '';
+    if (this.floaterLayer) this.floaterLayer.innerHTML = '';
+    for (const entry of this._powerEls.values()) entry.el.remove();
+    this._powerEls.clear();
+    this.hitFx?.classList.remove('flash');
+    this.el.classList.remove('boosting');
+    this.boostFx?.classList.remove('active');
+  }
+}

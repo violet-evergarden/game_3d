@@ -1,0 +1,232 @@
+import { setCapsuleBetween, solveTwoBoneIK } from '../utils/three.js';
+import { clamp, damp, saturate, smoothstep } from '../utils/math.js';
+import { PELICAN_SCALE } from '../game/constants.js';
+
+const BODY_BASE_Y = 1.235;
+const HEAD_BASE = { y: 2.40, z: 0.08 };
+
+/**
+ * All procedural animation for the pelican + bicycle rig:
+ * wheel & crank drive, pedalling legs and gripping wings (two-bone IK), body bob,
+ * lean into corners, acceleration pitch, blinking, chomping, collision bounce,
+ * fluttering scarf and the shield bubble.
+ */
+export class PelicanAnimator {
+  constructor(pelican) {
+    this.ped = pelican;
+    this._lastPhi = 0;
+  }
+
+  update(dt, params = {}) {
+    const ped = this.ped;
+    const anim = ped.anim;
+    const bike = ped.bike;
+    const menuIdle = Boolean(params.menu);
+    const t = (anim.time += dt);
+
+    // ---------- Smoothed inputs ----------
+    const targetSteer = clamp(params.steer || 0, -1, 1); // +1 = right / outer lane
+    const targetAccel = clamp(params.accel || 0, -1, 1); // +1 = pedalling harder, -1 = braking
+    anim.steer = damp(anim.steer, targetSteer, 9, dt);
+    anim.accel = damp(anim.accel, targetAccel, 5.5, dt);
+    anim.boost = damp(anim.boost, params.boosting ? 1 : 0, 6, dt);
+
+    // ---------- Drive train ----------
+    const speed = params.speed ?? 8.6;
+    const modelSpeed = speed / PELICAN_SCALE;
+    const pedaling = clamp(1 - Math.max(0, -anim.accel) * 0.7, 0.25, 1);
+    bike.updateDrive(dt, modelSpeed, menuIdle ? 0.9 : pedaling);
+    const phi = bike.crankAngle;
+    const steerNoise = menuIdle ? Math.sin(t * 0.9) * 0.035 : Math.sin(phi) * 0.012 + Math.sin(t * 2.1) * 0.008;
+    bike.setSteer(-anim.steer * 0.24 + steerNoise);
+    bike.updateBell(dt);
+
+    // ---------- Timers ----------
+    anim.blinkTimer -= dt;
+    if (anim.blinkTimer <= 0 && anim.blinkT <= 0) {
+      anim.blinkT = 0.16;
+      anim.blinkTimer = 2.2 + Math.random() * 3.4;
+    }
+    let blink = 0;
+    if (anim.blinkT > 0) {
+      anim.blinkT = Math.max(0, anim.blinkT - dt);
+      const bp = 1 - anim.blinkT / 0.16;
+      blink = Math.sin(bp * Math.PI);
+    }
+    if (anim.chompT > 0) anim.chompT = Math.max(0, anim.chompT - dt);
+    if (anim.hitT > 0) anim.hitT = Math.max(0, anim.hitT - dt);
+    anim.shieldPulse = damp(anim.shieldPulse, 0, 6, dt);
+
+    const cp = anim.chompT > 0 ? 1 - anim.chompT / anim.chompDur : -1;
+    let chompOpen = 0;
+    let chompDip = 0;
+    let chompBulge = 0;
+    if (cp >= 0) {
+      const big = anim.chompBig ? 1.2 : 1;
+      chompOpen = smoothstep(0, 0.2, cp) * (1 - smoothstep(0.34, 0.52, cp)) * big;
+      chompDip = smoothstep(0, 0.26, cp) * (1 - smoothstep(0.42, 0.86, cp));
+      chompBulge = Math.sin(saturate((cp - 0.3) / 0.58) * Math.PI);
+    }
+
+    // ---------- Body pivot (bob, lean, sway) ----------
+    const bodyPivot = ped.bodyPivot;
+    const pedalPulse = Math.abs(Math.sin(phi));
+    const accelUp = Math.max(0, anim.accel);
+    const brakeDown = Math.max(0, -anim.accel);
+    const bob = (0.014 + 0.026 * anim.boost) * pedalPulse + 0.004 * Math.sin(t * 2.1);
+    bodyPivot.position.y = BODY_BASE_Y + bob - 0.02 * accelUp;
+
+    let hitP = -1;
+    let hitAmp = 1;
+    if (anim.hitT > 0) {
+      hitP = 1 - anim.hitT / anim.hitDur;
+      hitAmp = anim.hitDur < 0.6 ? 0.62 : 1.0;
+    }
+
+    const basePitch = 0.035 + accelUp * 0.1 - brakeDown * 0.06 + anim.boost * 0.16;
+    bodyPivot.rotation.x = basePitch - (hitP >= 0 ? Math.sin(hitP * Math.PI) * 0.22 * hitAmp : 0);
+    bodyPivot.rotation.z = anim.steer * 0.085 + Math.sin(phi) * 0.034 + Math.sin(t * 1.1) * 0.008;
+    bodyPivot.rotation.y = -anim.steer * 0.13 + Math.sin(phi) * 0.022;
+
+    // ---------- Head, eyes, beak, pouch ----------
+    const headPivot = ped.headPivot;
+    const idleLook = menuIdle ? Math.sin(t * 0.62) * 0.32 + Math.sin(t * 1.3) * 0.06 : 0;
+    headPivot.position.set(
+      Math.sin(phi) * 0.012,
+      HEAD_BASE.y - chompDip * 0.07 + anim.boost * 0.015 + bob * 0.35,
+      HEAD_BASE.z + chompDip * 0.115 + anim.boost * 0.055 + Math.sin(t * 1.6) * 0.012 + (menuIdle ? Math.sin(t * 0.8) * 0.03 : 0),
+    );
+    let headPitch =
+      -0.03 +
+      Math.sin(t * 1.7) * 0.03 +
+      Math.sin(phi * 2) * 0.022 +
+      accelUp * 0.05 +
+      anim.boost * 0.1 +
+      chompDip * 0.4;
+    let headYaw = -anim.steer * 0.3 + idleLook + chompDip * 0.06;
+    let headRoll = -anim.steer * 0.07 + Math.sin(t * 1.25) * 0.016;
+    if (hitP >= 0) {
+      headRoll += Math.sin(hitP * Math.PI * 6) * (1 - hitP) * 0.32 * hitAmp;
+      headPitch -= Math.sin(hitP * Math.PI) * 0.14 * hitAmp;
+    }
+    headPivot.rotation.set(headPitch, headYaw, headRoll);
+
+    const jawOpen = chompOpen * (anim.chompBig ? 0.52 : 0.44) + anim.boost * 0.07 + (menuIdle ? 0.02 + 0.018 * Math.sin(t * 2.2) : 0.012);
+    ped.jawPivot.rotation.x = jawOpen;
+    ped.jawPivot.scale.set(1 + chompBulge * 0.1, 1 + chompBulge * 0.22 + anim.boost * 0.03, 1 + chompBulge * 0.03);
+    ped.upperBeak.rotation.x = -chompOpen * 0.055;
+
+    // The little fish held in the beak shrinks as it is gulped down.
+    const fish = ped.chompFish;
+    if (fish.visible) {
+      if (cp >= 0) {
+        const gulp = smoothstep(0.26, 0.56, cp);
+        const sc = Math.max(0.001, (1 - gulp) * (anim.chompBig ? 1.3 : 1.0));
+        fish.scale.setScalar(sc);
+        fish.rotation.z = 0.25 + Math.sin(t * 26) * 0.15;
+        fish.position.y = 2.45 - 0.085 - gulp * 0.06;
+        if (gulp > 0.97) fish.visible = false;
+      } else {
+        fish.visible = false;
+      }
+    }
+
+    for (const eye of ped.eyes) {
+      eye.ball.scale.y = 1 - blink * 0.93;
+      eye.ball.position.y = -chompDip * 0.012;
+      const browLift = chompDip * 0.03 + (cp >= 0 ? 0.025 : 0) - anim.boost * 0.04 + (hitP >= 0 ? 0.035 : 0) + (menuIdle ? 0.01 * Math.sin(t * 1.4) : 0);
+      eye.brow.position.y = eye.baseBrowY + browLift;
+      eye.brow.rotation.z = eye.side * (-0.16 + anim.boost * 0.42 - chompDip * 0.16 + (hitP >= 0 ? -0.2 : 0));
+    }
+
+    // ---------- Scarf flutter ----------
+    const speedFactor = clamp(modelSpeed / 11, 0, 1.6);
+    for (let ti = 0; ti < ped.scarfTails.length; ti++) {
+      const tail = ped.scarfTails[ti];
+      const freq = 4.2 + speedFactor * 4.6 + anim.boost * 5.5;
+      for (let i = 0; i < tail.segs.length; i++) {
+        const seg = tail.segs[i];
+        const phase = t * freq - i * 0.85 + ti * 1.4;
+        const wave = Math.sin(phase);
+        const lift = 0.4 + speedFactor * 0.15 + anim.boost * 0.22 - (menuIdle ? 0.12 : 0);
+        seg.pivot.rotation.x = (i === 0 ? lift * 0.55 : i === 1 ? lift * 0.35 : 0.02) + wave * (0.14 + speedFactor * 0.08 + anim.boost * 0.06) - 0.03;
+        seg.pivot.rotation.y = -0.3 + Math.sin(phase * 0.83 + 1.1) * (0.16 + speedFactor * 0.09) + anim.steer * 0.1 + ti * 0.12;
+        seg.pivot.rotation.z = Math.cos(phase * 0.7) * 0.08;
+        seg.mesh.scale.x = 1 + wave * 0.06;
+      }
+    }
+
+    // ---------- Tilt (lean into the curve + lane change + hit bounce) ----------
+    let tiltZ = -0.085 + anim.steer * 0.285 + Math.sin(phi) * 0.012;
+    let tiltX = -anim.accel * 0.022 - anim.boost * 0.03;
+    let bounceY = 0;
+    if (hitP >= 0) {
+      bounceY += Math.sin(Math.min(1, hitP) * Math.PI) * 0.52 * hitAmp + Math.abs(Math.sin(hitP * Math.PI * 2)) * 0.16 * (1 - hitP) * hitAmp;
+      tiltZ += Math.sin(hitP * Math.PI * 4) * (1 - hitP) * 0.34 * hitAmp;
+      tiltX -= Math.sin(hitP * Math.PI) * 0.22 * hitAmp;
+      bodyPivot.position.y -= bounceY * 0.42;
+      bodyPivot.rotation.z += Math.sin(hitP * Math.PI * 5) * (1 - hitP) * 0.2 * hitAmp;
+    }
+    ped.tilt.position.y = bounceY;
+    ped.tilt.rotation.z = tiltZ;
+    ped.tilt.rotation.x = tiltX;
+
+    // ---------- Shield bubble ----------
+    const shieldTarget = params.shield ? 1 : 0;
+    anim.shieldVisible = damp(anim.shieldVisible, shieldTarget, 11, dt);
+    const sm = ped.shieldMesh;
+    if (anim.shieldVisible > 0.015) {
+      sm.visible = true;
+      const pulse = anim.shieldPulse;
+      const s = 1 + 0.018 * Math.sin(t * 5.2) + pulse * 0.16;
+      sm.scale.set(1.0 * s, 1.12 * s, 1.42 * s);
+      ped.shieldUniforms.uTime.value = t;
+      ped.shieldUniforms.uOpacity.value = anim.shieldVisible * (0.82 + pulse * 1.2);
+    } else {
+      sm.visible = false;
+    }
+
+    // ---------- IK limbs ----------
+    const tilt = ped.tilt;
+    tilt.updateMatrixWorld(true);
+    const V = ped._v;
+
+    for (const key of ['L', 'R']) {
+      const side = key === 'L' ? 1 : -1;
+
+      // --- Wing / arm reaching for the handlebar grip ---
+      const shoulderAnchor = key === 'L' ? ped.shoulderL : ped.shoulderR;
+      shoulderAnchor.getWorldPosition(V.a);
+      tilt.worldToLocal(V.a);
+      const gripObj = key === 'L' ? bike.gripL : bike.gripR;
+      gripObj.getWorldPosition(V.b);
+      tilt.worldToLocal(V.b);
+      V.pole.set(side * 1.0, -0.32, -0.55);
+      solveTwoBoneIK(V.a, V.b, 0.4, 0.44, V.pole, V.elbow);
+      setCapsuleBetween(ped.armUpper[key], V.a, V.elbow, 0.105);
+      setCapsuleBetween(ped.armFore[key], V.elbow, V.b, 0.084);
+      ped.elbow[key].position.copy(V.elbow);
+      const hand = ped.hands[key];
+      hand.position.set(V.b.x, V.b.y + 0.028, V.b.z + 0.015);
+      hand.rotation.set(0.12 + Math.sin(phi + (side > 0 ? 0 : Math.PI)) * 0.04, -anim.steer * 0.28, side * 0.2);
+
+      // --- Legs pedalling on the pedals ---
+      const hipAnchor = key === 'L' ? ped.hipL : ped.hipR;
+      hipAnchor.getWorldPosition(V.a);
+      tilt.worldToLocal(V.a);
+      const pedal = key === 'L' ? bike.pedals[0] : bike.pedals[1];
+      const pp = pedal.position;
+      const foot = ped.feet[key];
+      foot.position.set(pp.x + side * 0.012, pp.y + 0.058, pp.z + 0.02);
+      const crankPhase = phi + (side > 0 ? 0 : Math.PI);
+      foot.rotation.set(0.04 + Math.sin(crankPhase) * 0.15, side * -0.07, 0);
+      // Ankle sits above the heel of the webbed foot
+      V.b.set(foot.position.x - side * 0.008, foot.position.y + 0.075, foot.position.z - 0.05);
+      V.pole.set(side * 0.45, 0.32, 1.0);
+      solveTwoBoneIK(V.a, V.b, 0.57, 0.6, V.pole, V.knee);
+      setCapsuleBetween(ped.thigh[key], V.a, V.knee, 0.095);
+      setCapsuleBetween(ped.shin[key], V.knee, V.b, 0.046);
+      ped.knee[key].position.copy(V.knee);
+    }
+  }
+}

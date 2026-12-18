@@ -1,0 +1,592 @@
+/**
+ * Pelican Roundabout audio engine — 100% procedural Web Audio API.
+ * Includes synthesized SFX, an original bouncy background tune scheduled with
+ * a look-ahead clock, and speed-reactive bicycle ambience loops.
+ * The AudioContext is only created after the first user gesture.
+ */
+
+const BPM = 112;
+const STEP = 60 / BPM / 2; // eighth-note duration
+const TOTAL_STEPS = 64;
+
+const CHORDS = [
+  { root: 48, fifth: 55, notes: [60, 64, 67, 72] }, // C
+  { root: 45, fifth: 52, notes: [57, 60, 64, 69] }, // Am
+  { root: 41, fifth: 48, notes: [53, 57, 60, 65] }, // F
+  { root: 43, fifth: 50, notes: [55, 59, 62, 67] }, // G
+];
+
+// Original melody (MIDI notes, 0 = rest), 8 bars of 8 eighth-notes.
+const MELODY = [
+  // C
+  76, 0, 79, 81, 79, 76, 0, 74,
+  // Am
+  72, 0, 76, 79, 76, 74, 72, 0,
+  // F
+  72, 0, 77, 81, 79, 77, 76, 0,
+  // G
+  74, 0, 79, 77, 74, 76, 74, 71,
+  // C (variation)
+  76, 79, 81, 79, 76, 74, 76, 0,
+  // Am
+  72, 76, 79, 84, 81, 79, 76, 0,
+  // F
+  77, 0, 81, 84, 81, 79, 77, 76,
+  // G
+  74, 79, 81, 79, 77, 76, 74, 0,
+];
+
+const ARP_PATTERN = [0, -1, 1, 2, -1, 3, 2, 1];
+const BASS_PATTERN = [0, -1, -1, 0, 1, -1, 2, -1];
+
+const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+
+export class AudioManager {
+  constructor({ music = true, sfx = true } = {}) {
+    this.ctx = null;
+    this.musicOn = music;
+    this.sfxOn = sfx;
+    this.musicDuck = 0.85;
+    this.unlocked = false;
+    this._musicTimer = null;
+    this._musicStep = 0;
+    this._nextNoteTime = 0;
+    this._loops = null;
+    this._noiseBuffer = null;
+    this._lastHornTime = 0;
+  }
+
+  /** Must be called from a user gesture (click / keydown / touch). */
+  unlock() {
+    if (this.unlocked && this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      this.ctx = new AC();
+    } catch {
+      return;
+    }
+    this.unlocked = true;
+    const ctx = this.ctx;
+
+    // Master chain with a gentle limiter
+    this.master = ctx.createGain();
+    this.master.gain.value = 0.85;
+    this.compressor = ctx.createDynamicsCompressor();
+    this.compressor.threshold.value = -14;
+    this.compressor.knee.value = 22;
+    this.compressor.ratio.value = 6;
+    this.compressor.attack.value = 0.004;
+    this.compressor.release.value = 0.18;
+    this.master.connect(this.compressor);
+    this.compressor.connect(ctx.destination);
+
+    this.musicGain = ctx.createGain();
+    this.musicGain.gain.value = 0.0001;
+    this.musicGain.connect(this.master);
+    this.sfxGain = ctx.createGain();
+    this.sfxGain.gain.value = 0.0001;
+    this.sfxGain.connect(this.master);
+
+    // White-noise buffer reused by all noise voices
+    const len = Math.floor(ctx.sampleRate * 1.2);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    this._noiseBuffer = buf;
+
+    this._updateGains(true);
+    this._startLoops();
+    if (this.musicOn) this._startMusicScheduler();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  }
+
+  setMusicEnabled(on) {
+    this.musicOn = Boolean(on);
+    if (this.ctx) {
+      this._updateGains();
+      if (this.musicOn) this._startMusicScheduler();
+      else this._stopMusicScheduler();
+    }
+  }
+
+  setSfxEnabled(on) {
+    this.sfxOn = Boolean(on);
+    if (this.ctx) this._updateGains();
+  }
+
+  /** Duck music depending on game state: 'MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER'. */
+  setScene(state) {
+    switch (state) {
+      case 'MENU':
+        this.musicDuck = 0.8;
+        break;
+      case 'PLAYING':
+        this.musicDuck = 1.0;
+        break;
+      case 'PAUSED':
+        this.musicDuck = 0.32;
+        break;
+      case 'GAME_OVER':
+        this.musicDuck = 0.5;
+        break;
+      default:
+        this.musicDuck = 0.85;
+    }
+    if (this.ctx) this._updateGains();
+  }
+
+  _updateGains(immediate = false) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const mTarget = this.musicOn ? this.musicDuck * 0.52 : 0.0001;
+    const sTarget = this.sfxOn ? 0.85 : 0.0001;
+    if (immediate) {
+      this.musicGain.gain.setValueAtTime(Math.max(0.0001, mTarget), t);
+      this.sfxGain.gain.setValueAtTime(Math.max(0.0001, sTarget), t);
+    } else {
+      this.musicGain.gain.setTargetAtTime(Math.max(0.0001, mTarget), t, 0.12);
+      this.sfxGain.gain.setTargetAtTime(Math.max(0.0001, sTarget), t, 0.08);
+    }
+  }
+
+  suspend() {
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+
+  resume() {
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Low-level synth helpers                                              */
+  /* ------------------------------------------------------------------ */
+
+  _outWithPan(pan, dest) {
+    if (pan && this.ctx.createStereoPanner) {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = pan;
+      p.connect(dest || this.sfxGain);
+      return p;
+    }
+    return dest || this.sfxGain;
+  }
+
+  _tone({ freq, freqEnd = null, type = 'sine', t = 0, dur = 0.2, vol = 0.1, attack = 0.006, pan = 0, dest = null, filter = null, cutoff = 1200, cutoffEnd = null, q = 0.8, vib = 0, vibRate = 5.5, delay = 0 }) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const start = ctx.currentTime + t + delay;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, freq), start);
+    if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), start + dur);
+    if (vib > 0) {
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = vibRate;
+      const lg = ctx.createGain();
+      lg.gain.value = vib;
+      lfo.connect(lg);
+      lg.connect(osc.frequency);
+      lfo.start(start);
+      lfo.stop(start + dur + 0.05);
+    }
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(vol, start + Math.min(attack, dur * 0.5));
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    let node = osc;
+    if (filter) {
+      const f = ctx.createBiquadFilter();
+      f.type = filter;
+      f.frequency.setValueAtTime(Math.max(40, cutoff), start);
+      if (cutoffEnd) f.frequency.exponentialRampToValueAtTime(Math.max(40, cutoffEnd), start + dur);
+      f.Q.value = q;
+      node.connect(f);
+      node = f;
+    }
+    node.connect(g);
+    g.connect(this._outWithPan(pan, dest));
+    osc.start(start);
+    osc.stop(start + dur + 0.04);
+  }
+
+  _noise({ t = 0, dur = 0.15, vol = 0.1, type = 'highpass', freq = 4000, freqEnd = null, q = 0.8, attack = 0.004, pan = 0, dest = null, delay = 0 }) {
+    if (!this.ctx || !this._noiseBuffer) return;
+    const ctx = this.ctx;
+    const start = ctx.currentTime + t + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this._noiseBuffer;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(Math.max(40, freq), start);
+    if (freqEnd) f.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), start + dur);
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(vol, start + Math.min(attack, dur * 0.5));
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this._outWithPan(pan, dest));
+    src.start(start, Math.random() * 0.5);
+    src.stop(start + dur + 0.04);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Music scheduler                                                      */
+  /* ------------------------------------------------------------------ */
+
+  _startMusicScheduler() {
+    if (!this.ctx || !this.musicOn || this._musicTimer) return;
+    this._musicStep = 0;
+    this._nextNoteTime = this.ctx.currentTime + 0.14;
+    this._musicTimer = setInterval(() => this._scheduleMusic(), 28);
+  }
+
+  _stopMusicScheduler() {
+    if (this._musicTimer) {
+      clearInterval(this._musicTimer);
+      this._musicTimer = null;
+    }
+  }
+
+  _scheduleMusic() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    // If the tab was suspended (or the scheduler stalled) skip missed notes
+    // instead of firing a catch-up burst.
+    if (this._nextNoteTime < this.ctx.currentTime - 0.05) {
+      this._nextNoteTime = this.ctx.currentTime + 0.08;
+      this._musicStep = 0;
+    }
+    const horizon = this.ctx.currentTime + 0.18;
+    let guard = 0;
+    while (this._nextNoteTime < horizon && guard < 8) {
+      this._scheduleStep(this._musicStep, this._nextNoteTime);
+      this._nextNoteTime += STEP;
+      this._musicStep = (this._musicStep + 1) % TOTAL_STEPS;
+      guard++;
+    }
+  }
+
+  _scheduleStep(step, baseTime) {
+    const ctx = this.ctx;
+    const swing = step % 2 === 1 ? 0.04 : 0;
+    const t = baseTime + swing - ctx.currentTime; // relative delay for helpers
+    const bar = Math.floor(step / 8);
+    const inBar = step % 8;
+    const chordIdx = Math.floor(step / 8) % 4;
+    const chord = CHORDS[chordIdx];
+    const dest = this.musicGain;
+    const section = Math.floor(step / 16) % 2;
+
+    // --- Bass ---
+    const bp = BASS_PATTERN[inBar];
+    if (bp >= 0) {
+      const bassNotes = [chord.root, chord.fifth, chord.root + 12];
+      const f = mtof(bassNotes[bp]);
+      this._tone({ freq: f, type: 'triangle', t, dur: bp === 0 ? 0.42 : 0.24, vol: 0.15, attack: 0.012, filter: 'lowpass', cutoff: 560, q: 0.5, dest });
+      this._tone({ freq: f, type: 'sine', t, dur: bp === 0 ? 0.38 : 0.22, vol: 0.1, attack: 0.01, dest });
+    }
+
+    // --- Mallet chord arpeggio ---
+    const ap = ARP_PATTERN[inBar];
+    if (ap >= 0) {
+      const f = mtof(chord.notes[ap]);
+      this._mallet(f, t, 0.052, dest, ap % 2 === 0 ? -0.22 : 0.2);
+    }
+
+    // --- Melody ---
+    const mel = MELODY[step];
+    if (mel > 0) {
+      const f = mtof(mel);
+      // Warm triangle lead + soft square shimmer
+      this._tone({ freq: f, type: 'triangle', t, dur: 0.3, vol: 0.075, attack: 0.012, dest, pan: -0.05 });
+      this._tone({ freq: f * 2, type: 'sine', t, dur: 0.18, vol: 0.018, attack: 0.01, dest, pan: 0.15 });
+      if (section === 1) {
+        this._tone({ freq: f, type: 'square', t, dur: 0.16, vol: 0.014, attack: 0.012, dest, filter: 'lowpass', cutoff: 1600, q: 0.4, pan: 0.12 });
+      }
+    }
+
+    // --- Soft four-on-the-floor-ish groove ---
+    if (inBar === 0 || inBar === 4) {
+      // kick drum: pitch-dropping sine
+      this._tone({ freq: 118, freqEnd: 46, type: 'sine', t, dur: 0.19, vol: 0.17, attack: 0.004, dest });
+    }
+    if (inBar === 2 || inBar === 6) {
+      // brushed snare / snap
+      this._noise({ t, dur: 0.09, vol: 0.045, type: 'bandpass', freq: 1900, q: 0.9, dest });
+      this._tone({ freq: 190, freqEnd: 150, type: 'triangle', t, dur: 0.07, vol: 0.035, attack: 0.003, dest });
+    }
+    // Shaker on every eighth
+    this._noise({ t, dur: 0.035, vol: inBar % 2 === 1 ? 0.03 : 0.018, type: 'highpass', freq: 6800, q: 0.6, dest, pan: 0.22 });
+    // Playful woodblock on off-beats
+    if (inBar === 3 || inBar === 7) {
+      this._tone({ freq: 920, freqEnd: 760, type: 'sine', t, dur: 0.055, vol: 0.032, attack: 0.002, dest, pan: -0.25 });
+    }
+    // Section sparkle: tiny high tick at bar starts of the variation section
+    if (section === 1 && inBar === 0 && bar % 2 === 0) {
+      this._tone({ freq: mtof(96), type: 'sine', t, dur: 0.5, vol: 0.02, attack: 0.01, dest, pan: 0.3 });
+    }
+  }
+
+  _mallet(freq, t, vol, dest, pan = 0) {
+    // Marimba-ish voice: sine fundamental with quick decay + octave partial
+    this._tone({ freq, type: 'sine', t, dur: 0.34, vol, attack: 0.004, dest, pan });
+    this._tone({ freq: freq * 4, type: 'sine', t, dur: 0.07, vol: vol * 0.28, attack: 0.002, dest, pan });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Continuous bicycle / wind loops                                      */
+  /* ------------------------------------------------------------------ */
+
+  _startLoops() {
+    if (!this.ctx || this._loops) return;
+    const ctx = this.ctx;
+    // Rolling tyre noise
+    const rollSrc = ctx.createBufferSource();
+    rollSrc.buffer = this._noiseBuffer;
+    rollSrc.loop = true;
+    const rollFilter = ctx.createBiquadFilter();
+    rollFilter.type = 'bandpass';
+    rollFilter.frequency.value = 460;
+    rollFilter.Q.value = 0.9;
+    const rollGain = ctx.createGain();
+    rollGain.gain.value = 0.0001;
+    rollSrc.connect(rollFilter);
+    rollFilter.connect(rollGain);
+    rollGain.connect(this.sfxGain);
+    rollSrc.start();
+
+    // Boost jet noise
+    const boostSrc = ctx.createBufferSource();
+    boostSrc.buffer = this._noiseBuffer;
+    boostSrc.loop = true;
+    const boostFilter = ctx.createBiquadFilter();
+    boostFilter.type = 'bandpass';
+    boostFilter.frequency.value = 1400;
+    boostFilter.Q.value = 0.7;
+    const boostGain = ctx.createGain();
+    boostGain.gain.value = 0.0001;
+    boostSrc.connect(boostFilter);
+    boostFilter.connect(boostGain);
+    boostGain.connect(this.sfxGain);
+    boostSrc.start();
+
+    this._loops = { rollSrc, rollFilter, rollGain, boostSrc, boostFilter, boostGain };
+  }
+
+  /**
+   * Update cycling ambience. speed01 0..1, boost01 0..1, active = riding.
+   */
+  setRiding(active, speed01, boost01 = 0) {
+    if (!this._loops || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const roll = active && this.sfxOn ? 0.015 + 0.05 * speed01 : 0.0001;
+    const jet = active && this.sfxOn ? 0.11 * boost01 : 0.0001;
+    this._loops.rollGain.gain.setTargetAtTime(roll, t, 0.12);
+    this._loops.boostGain.gain.setTargetAtTime(jet, t, 0.08);
+    this._loops.rollFilter.frequency.setTargetAtTime(360 + speed01 * 760, t, 0.15);
+    this._loops.boostFilter.frequency.setTargetAtTime(900 + boost01 * 1700, t, 0.12);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Sound effects                                                        */
+  /* ------------------------------------------------------------------ */
+
+  _canSfx() {
+    return Boolean(this.ctx && this.sfxOn && this.ctx.state === 'running');
+  }
+
+  sfxClick() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 640, freqEnd: 900, type: 'sine', dur: 0.075, vol: 0.07, attack: 0.004 });
+    this._noise({ dur: 0.025, vol: 0.025, type: 'highpass', freq: 3500 });
+  }
+
+  sfxButton() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 540, freqEnd: 720, type: 'triangle', dur: 0.09, vol: 0.085, attack: 0.004 });
+    this._tone({ freq: 1080, type: 'sine', dur: 0.12, vol: 0.035, attack: 0.004, delay: 0.035 });
+  }
+
+  sfxBell() {
+    if (!this._canSfx()) return;
+    const ding = (delay) => {
+      const partials = [
+        [2093, 0.075, 0.55],
+        [3136, 0.045, 0.42],
+        [4186, 0.03, 0.32],
+        [1046, 0.04, 0.5],
+      ];
+      for (const [f, vol, dur] of partials) {
+        this._tone({ freq: f, type: 'sine', dur, vol, attack: 0.002, delay });
+        this._tone({ freq: f * 1.008, type: 'sine', dur: dur * 0.8, vol: vol * 0.45, attack: 0.002, delay, pan: 0.15 });
+      }
+    };
+    ding(0);
+    ding(0.13);
+  }
+
+  sfxCollect(type = 'small') {
+    if (!this._canSfx()) return;
+    if (type === 'small') {
+      const base = 880 + Math.random() * 70;
+      this._tone({ freq: base, freqEnd: base * 1.35, type: 'sine', dur: 0.11, vol: 0.11, attack: 0.004 });
+      this._tone({ freq: base * 1.5, freqEnd: base * 2.0, type: 'triangle', dur: 0.14, vol: 0.07, attack: 0.004, delay: 0.055 });
+      this._noise({ dur: 0.035, vol: 0.025, type: 'highpass', freq: 5000, delay: 0.02 });
+    } else if (type === 'golden') {
+      const notes = [1046.5, 1318.5, 1568, 2093];
+      notes.forEach((f, i) => {
+        this._tone({ freq: f, type: 'sine', dur: 0.28, vol: 0.095, attack: 0.004, delay: i * 0.055, pan: (i - 1.5) * 0.12 });
+        this._tone({ freq: f * 2, type: 'sine', dur: 0.16, vol: 0.03, attack: 0.003, delay: i * 0.055, pan: (i - 1.5) * 0.12 });
+      });
+      this._noise({ dur: 0.25, vol: 0.03, type: 'highpass', freq: 6500, delay: 0.05 });
+    } else {
+      const notes = [784, 988, 1175, 1568, 1976, 2349];
+      notes.forEach((f, i) => {
+        this._tone({ freq: f, type: 'triangle', dur: 0.34, vol: 0.095, attack: 0.004, delay: i * 0.06, pan: Math.sin(i) * 0.3 });
+        this._tone({ freq: f * 2, type: 'sine', dur: 0.28, vol: 0.05, attack: 0.003, delay: i * 0.06 + 0.01, pan: Math.sin(i) * 0.3 });
+      });
+      this._noise({ dur: 0.45, vol: 0.04, type: 'highpass', freq: 5200, delay: 0.08 });
+      this._tone({ freq: 2637, type: 'sine', dur: 0.75, vol: 0.055, attack: 0.006, delay: 0.38 });
+    }
+  }
+
+  sfxPowerUp(type = 'shield') {
+    if (!this._canSfx()) return;
+    if (type === 'shield') {
+      const notes = [523, 659, 784, 1046, 1318];
+      notes.forEach((f, i) => {
+        this._tone({ freq: f, type: 'sine', dur: 0.42, vol: 0.075, attack: 0.008, delay: i * 0.04 });
+        this._tone({ freq: f * 1.005, type: 'triangle', dur: 0.3, vol: 0.04, attack: 0.008, delay: i * 0.04 });
+      });
+      this._noise({ dur: 0.35, vol: 0.035, type: 'highpass', freq: 5000, freqEnd: 8000 });
+    } else if (type === 'magnet') {
+      for (let i = 0; i < 4; i++) {
+        this._tone({ freq: 420 + i * 130, freqEnd: 640 + i * 130, type: 'triangle', dur: 0.13, vol: 0.085, attack: 0.008, delay: i * 0.07, vib: 22, vibRate: 16 });
+      }
+      this._tone({ freq: 880, type: 'sine', dur: 0.35, vol: 0.05, attack: 0.01, delay: 0.32 });
+    } else if (type === 'boost') {
+      this.sfxBoost();
+    } else {
+      // banana peel: cheeky slide + splat
+      this._tone({ freq: 300, freqEnd: 760, type: 'triangle', dur: 0.16, vol: 0.09, attack: 0.01 });
+      this._tone({ freq: 760, freqEnd: 180, type: 'sawtooth', dur: 0.36, vol: 0.075, attack: 0.01, delay: 0.12, filter: 'lowpass', cutoff: 1500, cutoffEnd: 600 });
+      this._noise({ dur: 0.16, vol: 0.06, type: 'bandpass', freq: 720, q: 1.2, delay: 0.3 });
+    }
+  }
+
+  sfxBoost() {
+    if (!this._canSfx()) return;
+    this._noise({ dur: 0.65, vol: 0.16, type: 'bandpass', freq: 300, freqEnd: 2400, q: 0.9, attack: 0.08 });
+    this._tone({ freq: 170, freqEnd: 760, type: 'sawtooth', dur: 0.5, vol: 0.07, attack: 0.04, filter: 'lowpass', cutoff: 320, cutoffEnd: 1700 });
+    this._tone({ freq: 520, freqEnd: 1560, type: 'square', dur: 0.38, vol: 0.035, attack: 0.03, filter: 'lowpass', cutoff: 700, cutoffEnd: 2600, delay: 0.06 });
+    this._tone({ freq: 1568, type: 'sine', dur: 0.35, vol: 0.05, attack: 0.005, delay: 0.38 });
+  }
+
+  sfxHorn(duration = 0.28, low = false, pan = 0, force = false) {
+    if (!this.ctx || !this.sfxOn) return;
+    if (this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (!force && now - this._lastHornTime < 0.55) return;
+    this._lastHornTime = now;
+    const f1 = low ? 233 : 392;
+    const f2 = low ? 294 : 494;
+    for (const f of [f1, f2]) {
+      this._tone({ freq: f, type: 'sawtooth', dur: duration, vol: 0.065, attack: 0.015, pan, filter: 'lowpass', cutoff: 1700, q: 0.7 });
+      this._tone({ freq: f * 1.004, type: 'square', dur: duration, vol: 0.028, attack: 0.02, pan, filter: 'lowpass', cutoff: 1200, q: 0.6 });
+    }
+  }
+
+  sfxCrash() {
+    if (!this._canSfx()) return;
+    // Thump
+    this._tone({ freq: 150, freqEnd: 38, type: 'sine', dur: 0.34, vol: 0.36, attack: 0.004 });
+    // Noise crunch
+    this._noise({ dur: 0.42, vol: 0.3, type: 'lowpass', freq: 2400, freqEnd: 260, q: 0.6, attack: 0.004 });
+    this._noise({ dur: 0.16, vol: 0.16, type: 'bandpass', freq: 1400, q: 0.8 });
+    // Metallic clank + comic boing
+    this._tone({ freq: 780, freqEnd: 420, type: 'triangle', dur: 0.28, vol: 0.1, attack: 0.003, vib: 34, vibRate: 19 });
+    this._tone({ freq: 1320, freqEnd: 960, type: 'square', dur: 0.14, vol: 0.04, attack: 0.002, delay: 0.02, filter: 'lowpass', cutoff: 2000 });
+  }
+
+  sfxShieldBlock() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 620, freqEnd: 1860, type: 'sine', dur: 0.22, vol: 0.16, attack: 0.003 });
+    this._tone({ freq: 1860, freqEnd: 2480, type: 'triangle', dur: 0.36, vol: 0.09, attack: 0.003, delay: 0.04 });
+    this._noise({ dur: 0.3, vol: 0.1, type: 'highpass', freq: 3200, freqEnd: 6200 });
+    this._tone({ freq: 110, freqEnd: 55, type: 'sine', dur: 0.2, vol: 0.2, attack: 0.004 });
+  }
+
+  sfxBananaSkid() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 980, freqEnd: 260, type: 'sine', dur: 0.55, vol: 0.09, attack: 0.02, vib: 28, vibRate: 7 });
+    this._noise({ dur: 0.5, vol: 0.07, type: 'bandpass', freq: 1900, freqEnd: 700, q: 1.3, attack: 0.03 });
+  }
+
+  sfxLap() {
+    if (!this._canSfx()) return;
+    const notes = [1046.5, 1318.5, 1568, 2093];
+    notes.forEach((f, i) => {
+      this._tone({ freq: f, type: 'triangle', dur: 0.36, vol: 0.085, attack: 0.006, delay: i * 0.075, pan: (i - 1.5) * 0.15 });
+      this._tone({ freq: f, type: 'sine', dur: 0.5, vol: 0.05, attack: 0.006, delay: i * 0.075 });
+    });
+  }
+
+  sfxStart() {
+    if (!this._canSfx()) return;
+    const seq = [
+      [523.25, 0.0, 0.16],
+      [659.25, 0.11, 0.16],
+      [783.99, 0.22, 0.18],
+      [1046.5, 0.34, 0.5],
+    ];
+    seq.forEach(([f, d, dur], i) => {
+      this._tone({ freq: f, type: 'triangle', dur, vol: 0.11, attack: 0.008, delay: d });
+      this._tone({ freq: f, type: 'square', dur: dur * 0.7, vol: 0.03, attack: 0.008, delay: d, filter: 'lowpass', cutoff: 2200 });
+      if (i === seq.length - 1) {
+        this._tone({ freq: f * 1.5, type: 'sine', dur: 0.6, vol: 0.055, attack: 0.006, delay: d + 0.03 });
+        this._tone({ freq: f * 2, type: 'sine', dur: 0.45, vol: 0.035, attack: 0.006, delay: d + 0.03 });
+      }
+    });
+    this._noise({ dur: 0.4, vol: 0.035, type: 'highpass', freq: 6200, delay: 0.34 });
+  }
+
+  sfxGameOver() {
+    if (!this._canSfx()) return;
+    // Comic descending "wah-wah-wah-waaah"
+    const seq = [
+      [392, 0.0, 0.22],
+      [349.2, 0.22, 0.22],
+      [311.1, 0.44, 0.24],
+      [261.6, 0.68, 0.62],
+    ];
+    seq.forEach(([f, d, dur], i) => {
+      const vib = i === 3 ? 14 : 0;
+      this._tone({ freq: f, type: 'sawtooth', dur, vol: 0.095, attack: 0.02, delay: d, filter: 'lowpass', cutoff: i === 3 ? 900 : 1300, q: 1.4, vib, vibRate: 6.5 });
+      this._tone({ freq: f, type: 'triangle', dur, vol: 0.075, attack: 0.02, delay: d });
+    });
+    this._noise({ dur: 0.5, vol: 0.05, type: 'lowpass', freq: 700, freqEnd: 200, delay: 0.68 });
+  }
+
+  sfxNewRecord() {
+    if (!this._canSfx()) return;
+    const notes = [784, 988, 1175, 1568, 1976, 2349];
+    notes.forEach((f, i) => {
+      this._tone({ freq: f, type: 'triangle', dur: 0.42, vol: 0.085, attack: 0.005, delay: i * 0.065 });
+      this._tone({ freq: f, type: 'sine', dur: 0.5, vol: 0.045, attack: 0.005, delay: i * 0.065 });
+    });
+    this._noise({ dur: 0.6, vol: 0.035, type: 'highpass', freq: 6000, delay: 0.1 });
+  }
+
+  sfxHazardHit() {
+    if (!this._canSfx()) return;
+    this._noise({ dur: 0.3, vol: 0.24, type: 'bandpass', freq: 1600, freqEnd: 420, q: 1.0 });
+    this._tone({ freq: 240, freqEnd: 70, type: 'square', dur: 0.22, vol: 0.1, attack: 0.004, filter: 'lowpass', cutoff: 900 });
+    this._tone({ freq: 880, freqEnd: 520, type: 'triangle', dur: 0.2, vol: 0.07, attack: 0.003, vib: 30, vibRate: 22 });
+  }
+}

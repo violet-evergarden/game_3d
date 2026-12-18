@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#62c6f4" />
+    <meta name="description" content="环岛鹈鹕 Pelican Roundabout：一只骑着自行车的可爱鹈鹕在城市环岛上躲避汽车、收集鱼儿的 3D 休闲小游戏。" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>环岛鹈鹕 · Pelican Roundabout</title>
+  </head>
+  <body>
+    <div id="app" class="state-boot">
+      <canvas id="game-canvas" aria-label="环岛鹈鹕 3D 游戏画面"></canvas>
+      <div class="scene-vignette" aria-hidden="true"></div>
+      <div class="boost-fx" id="boost-fx" aria-hidden="true"><div class="speed-lines"></div></div>
+      <div class="hit-fx" id="hit-fx" aria-hidden="true"></div>
+
+      <!-- Boot / loading -->
+      <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+        <div class="boot-card">
+          <div class="boot-logo" data-icon="logoPelican"></div>
+          <div class="boot-title">环岛鹈鹕</div>
+          <div class="boot-sub" id="boot-text">正在搭建环岛…</div>
+          <div class="boot-bar"><span></span></div>
+        </div>
+      </div>
+      <div id="webgl-error" class="webgl-error" hidden>
+        <div class="modal-card">
+          <div class="boot-logo" data-icon="logoPelican"></div>
+          <h2>咦，3D 场景没有启动成功</h2>
+          <p>请使用支持 WebGL 的现代浏览器（Chrome / Edge / Safari / Firefox），并确认已开启硬件加速后刷新页面。</p>
+        </div>
+      </div>
+
+      <!-- ============================== HOME MENU ============================== -->
+      <section id="menu-screen" class="screen menu-screen" aria-label="主菜单" aria-hidden="true">
+        <header class="menu-top">
+          <div class="brand-chip">
+            <span class="brand-mini" data-icon="logoPelican"></span>
+            <span class="brand-text">PELICAN ROUNDABOUT</span>
+          </div>
+          <div class="menu-top-actions no-swipe">
+            <button class="round-btn" id="menu-music" type="button" aria-label="背景音乐开关" title="背景音乐">
+              <span data-icon="music"></span>
+            </button>
+            <button class="round-btn" id="menu-sfx" type="button" aria-label="音效开关" title="音效">
+              <span data-icon="sound"></span>
+            </button>
+            <button class="round-btn" id="menu-settings" type="button" aria-label="设置" title="设置">
+              <span data-icon="settings"></span>
+            </button>
+          </div>
+        </header>
+
+        <div class="menu-hero">
+          <div class="logo-kicker"><span class="kicker-dot"></span> 3D 环岛骑行大冒险</div>
+          <h1 class="game-logo" aria-label="环岛鹈鹕">
+            <span class="logo-cn"><span class="l1">环岛</span><span class="l2">鹈鹕</span></span>
+            <span class="logo-sticker" aria-hidden="true">3D 休闲</span>
+          </h1>
+          <div class="logo-en"><span>PELICAN</span><i></i><span>ROUNDABOUT</span></div>
+          <p class="menu-tagline">叼着小鱼，蹬着单车，<br />在热闹的城市环岛上转出<span class="nowrap">最高分！</span></p>
+
+          <div class="menu-cta">
+            <button id="btn-start" class="btn btn-primary btn-xl" type="button">
+              <span class="btn-ico" data-icon="play"></span>
+              <span>开始游戏</span>
+              <span class="btn-key">Enter</span>
+            </button>
+            <button id="btn-howto" class="btn btn-cream" type="button">
+              <span class="btn-ico" data-icon="help"></span>
+              <span>玩法说明</span>
+            </button>
+          </div>
+
+          <div class="menu-meta">
+            <div class="best-banner">
+              <span class="best-ico" data-icon="trophy"></span>
+              <div>
+                <small>历史最高分</small>
+                <strong id="menu-best">0</strong>
+              </div>
+            </div>
+            <div class="menu-chips">
+              <span class="chip desktop-chip"><b>A</b><b>D</b> 变道</span>
+              <span class="chip desktop-chip"><b>W</b><b>S</b> 加减速</span>
+              <span class="chip desktop-chip"><b class="wide">空格</b> 冲刺</span>
+              <span class="chip touch-chip"><span class="chip-ico" data-icon="touch"></span> 左右滑动变道</span>
+              <span class="chip touch-chip"><span class="chip-ico" data-icon="bolt"></span> 按钮冲刺</span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="menu-footer">
+          <span><i class="foot-dot"></i>原创 Three.js 3D 休闲游戏</span>
+          <span>无需登录 · 免费畅玩 · 支持手机与电脑</span>
+        </footer>
+      </section>
+
+      <!-- ============================== HUD ============================== -->
+      <section id="hud" class="hud" aria-label="游戏状态" aria-hidden="true">
+        <div class="hud-top">
+          <div class="hud-left">
+            <div class="hud-card score-card">
+              <div class="score-badge"><span data-icon="fish"></span></div>
+              <div class="score-main">
+                <div class="hud-label">分数</div>
+                <div id="hud-score" class="score-value">0</div>
+              </div>
+              <div class="score-side">
+                <div class="best-inline"><span data-icon="trophy"></span><span>最高</span><b id="hud-best">0</b></div>
+                <div class="lives" id="hud-lives" aria-label="剩余生命"></div>
+              </div>
+            </div>
+            <div class="powerup-stack" id="powerup-stack"></div>
+          </div>
+
+          <div class="hud-center">
+            <div class="phase-pill" id="phase-pill">
+              <span class="phase-ico" data-icon="flag"></span>
+              <div class="phase-text">
+                <b id="phase-name">入门阶段</b>
+                <small id="phase-hint">先熟悉一下环岛吧</small>
+              </div>
+            </div>
+            <div class="phase-meter"><span id="phase-fill"></span></div>
+          </div>
+
+          <div class="hud-right">
+            <div class="hud-actions">
+              <button id="btn-camera" class="icon-btn" type="button" aria-label="切换视角" title="切换俯视视角 (C)">
+                <span data-icon="camera"></span>
+                <span class="view-tag" id="view-tag">追尾</span>
+              </button>
+              <button id="btn-pause" class="icon-btn" type="button" aria-label="暂停游戏" title="暂停 (Esc)">
+                <span data-icon="pause"></span>
+              </button>
+            </div>
+            <div class="stat-strip">
+              <div class="stat-chip lap-chip">
+                <svg class="lap-ring" viewBox="0 0 44 44" aria-hidden="true">
+                  <circle cx="22" cy="22" r="17" class="lap-track"></circle>
+                  <circle cx="22" cy="22" r="17" class="lap-fill" id="lap-ring-fill"></circle>
+                </svg>
+                <div class="stat-body"><span class="hud-label">圈数</span><b id="hud-laps">0</b></div>
+              </div>
+              <div class="stat-chip">
+                <span class="stat-ico" data-icon="clock"></span>
+                <div class="stat-body"><span class="hud-label">用时</span><b id="hud-time">00:00</b></div>
+              </div>
+              <div class="stat-chip speed-chip">
+                <span class="stat-ico" data-icon="gauge"></span>
+                <div class="stat-body"><span class="hud-label">速度</span><b><span id="hud-speed">31</span><small>km/h</small></b></div>
+                <div class="speed-bar"><span id="speed-fill"></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-toast-layer" id="toast-layer" aria-live="polite"></div>
+        <div class="floater-layer" id="floater-layer" aria-hidden="true"></div>
+        <div class="hud-tip" id="hud-tip">按 <b>A</b> / <b>D</b> 切换车道</div>
+
+        <div class="dock" id="control-dock">
+          <div class="dock-cluster dock-left">
+            <button class="ctrl-btn lane-btn" id="btn-left" type="button" aria-label="向左变道">
+              <span class="ctrl-ico" data-icon="arrowLeft"></span>
+              <span class="ctrl-label">左移</span>
+              <span class="ctrl-key">A / ←</span>
+            </button>
+            <button class="ctrl-btn lane-btn" id="btn-right" type="button" aria-label="向右变道">
+              <span class="ctrl-ico" data-icon="arrowRight"></span>
+              <span class="ctrl-label">右移</span>
+              <span class="ctrl-key">D / →</span>
+            </button>
+            <button class="ctrl-btn brake-btn" id="btn-brake" type="button" aria-label="减速">
+              <span class="ctrl-ico" data-icon="arrowDown"></span>
+              <span class="ctrl-label">减速</span>
+              <span class="ctrl-key">S / ↓</span>
+            </button>
+          </div>
+          <div class="dock-cluster dock-right">
+            <button class="ctrl-btn boost-btn" id="btn-boost" type="button" aria-label="冲刺">
+              <span class="boost-ring" id="boost-ring"></span>
+              <span class="ctrl-ico" data-icon="bolt"></span>
+              <span class="ctrl-label" id="boost-label">冲刺</span>
+              <span class="ctrl-key">空格</span>
+            </button>
+            <button class="ctrl-btn accel-btn" id="btn-accel" type="button" aria-label="加速">
+              <span class="ctrl-ico" data-icon="arrowUp"></span>
+              <span class="ctrl-label">加速</span>
+              <span class="ctrl-key">W / ↑</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== PAUSE ============================== -->
+      <div id="pause-screen" class="overlay pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-hidden="true">
+        <div class="modal-card pause-card">
+          <div class="card-ribbon">暂停中</div>
+          <div class="pause-head">
+            <div class="card-mascot" data-icon="logoPelican"></div>
+            <div>
+              <h2 id="pause-title">休息一下～</h2>
+              <p>环岛上的时间已经帮你停住啦</p>
+            </div>
+          </div>
+          <div class="pause-stats">
+            <div><small>当前分数</small><b id="pause-score">0</b></div>
+            <div><small>完成圈数</small><b id="pause-laps">0</b></div>
+            <div><small>已用时间</small><b id="pause-time">00:00</b></div>
+          </div>
+          <div class="pause-actions">
+            <button id="btn-resume" class="btn btn-primary btn-lg" type="button">
+              <span class="btn-ico" data-icon="play"></span><span>继续游戏</span>
+            </button>
+            <div class="pause-row">
+              <button id="btn-restart" class="btn btn-cream" type="button">
+                <span class="btn-ico" data-icon="restart"></span><span>重新开始</span>
+              </button>
+              <button id="btn-home" class="btn btn-cream" type="button">
+                <span class="btn-ico" data-icon="home"></span><span>返回首页</span>
+              </button>
+            </div>
+          </div>
+          <div class="pause-sound">
+            <button class="sound-toggle" id="pause-music" type="button" aria-pressed="true">
+              <span class="sound-ico" data-icon="music"></span><span>背景音乐</span><b>开</b>
+            </button>
+            <button class="sound-toggle" id="pause-sfx" type="button" aria-pressed="true">
+              <span class="sound-ico" data-icon="sound"></span><span>游戏音效</span><b>开</b>
+            </button>
+            <button class="sound-toggle more" id="pause-settings" type="button">
+              <span class="sound-ico" data-icon="settings"></span><span>更多设置</span><span class="chev" data-icon="chevronRight"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================== GAME OVER ============================== -->
+      <div id="gameover-screen" class="overlay gameover-overlay" role="dialog" aria-modal="true" aria-labelledby="go-title" aria-hidden="true">
+        <div class="modal-card gameover-card" id="gameover-card">
+          <div class="record-burst" id="record-burst" aria-hidden="true"></div>
+          <div class="card-ribbon" id="go-ribbon">骑行结束</div>
+          <div class="go-head">
+            <div class="go-badge" id="go-badge" data-icon="medal"></div>
+            <div>
+              <h2 id="go-title">哎呀，撞车啦！</h2>
+              <p id="go-subtitle">没关系，鹈鹕已经准备好再战一圈！</p>
+            </div>
+          </div>
+          <div class="go-score-box">
+            <small>本次得分</small>
+            <div class="go-score"><span id="go-score">0</span><em>分</em></div>
+            <div class="new-record" id="go-record"><span data-icon="sparkles"></span> 新纪录诞生！ <span data-icon="sparkles"></span></div>
+          </div>
+          <div class="go-stats">
+            <div class="go-stat"><span class="go-stat-ico fish"><span data-icon="fish"></span></span><small>收集鱼数量</small><b id="go-fish">0</b></div>
+            <div class="go-stat"><span class="go-stat-ico flag"><span data-icon="flag"></span></span><small>完成圈数</small><b id="go-laps">0</b></div>
+            <div class="go-stat"><span class="go-stat-ico trophy"><span data-icon="trophy"></span></span><small>历史最高分</small><b id="go-best">0</b></div>
+            <div class="go-stat"><span class="go-stat-ico clock"><span data-icon="clock"></span></span><small>坚持时间</small><b id="go-time">00:00</b></div>
+          </div>
+          <div class="go-actions">
+            <button id="btn-retry" class="btn btn-primary btn-lg" type="button">
+              <span class="btn-ico" data-icon="restart"></span><span>再玩一次</span><span class="btn-key">Enter</span>
+            </button>
+            <button id="btn-go-home" class="btn btn-cream btn-lg" type="button">
+              <span class="btn-ico" data-icon="home"></span><span>返回首页</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================== SETTINGS MODAL ============================== -->
+      <div id="settings-modal" class="overlay modal-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden="true">
+        <div class="modal-card settings-card">
+          <button class="modal-close" data-close="settings" type="button" aria-label="关闭设置"><span data-icon="close"></span></button>
+          <div class="modal-head">
+            <span class="modal-head-ico" data-icon="settings"></span>
+            <div><h2 id="settings-title">游戏设置</h2><p>调成你最舒服的骑行方式</p></div>
+          </div>
+          <div class="settings-list">
+            <div class="setting-row">
+              <div><b>背景音乐</b><small>轻松活泼的原创环岛小调</small></div>
+              <button class="switch" id="set-music" role="switch" aria-checked="true" type="button"><span></span></button>
+            </div>
+            <div class="setting-row">
+              <div><b>游戏音效</b><small>车铃、小鱼、碰撞与冲刺声</small></div>
+              <button class="switch" id="set-sfx" role="switch" aria-checked="true" type="button"><span></span></button>
+            </div>
+            <div class="setting-row">
+              <div><b>左手操作</b><small>把加减速与变道按钮左右对调</small></div>
+              <button class="switch" id="set-lefty" role="switch" aria-checked="false" type="button"><span></span></button>
+            </div>
+            <div class="setting-row column">
+              <div><b>画面质量</b><small>手机会自动降低分辨率，卡顿时可手动调低</small></div>
+              <div class="segmented" id="set-quality" role="group" aria-label="画面质量">
+                <button type="button" data-quality="auto">自动</button>
+                <button type="button" data-quality="high">精致</button>
+                <button type="button" data-quality="medium">均衡</button>
+                <button type="button" data-quality="low">流畅</button>
+              </div>
+            </div>
+          </div>
+          <div class="settings-foot">
+            <button class="btn btn-cream btn-sm" id="btn-reset-record" type="button">清除最高分记录</button>
+            <span>最高分与设置只保存在本机浏览器中</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================== HELP MODAL ============================== -->
+      <div id="help-modal" class="overlay modal-overlay" role="dialog" aria-modal="true" aria-labelledby="help-title" aria-hidden="true">
+        <div class="modal-card help-card">
+          <button class="modal-close" data-close="help" type="button" aria-label="关闭玩法说明"><span data-icon="close"></span></button>
+          <div class="modal-head">
+            <span class="modal-head-ico" data-icon="book"></span>
+            <div><h2 id="help-title">玩法说明</h2><p>一分钟学会在环岛上快乐骑行</p></div>
+          </div>
+          <div class="help-grid">
+            <div class="help-block">
+              <h3><span data-icon="keyboard"></span> 怎么操作</h3>
+              <ul class="key-list">
+                <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>向左 / 向右切换车道</em></li>
+                <li><span><kbd>W</kbd><kbd>↑</kbd> / <kbd>S</kbd><kbd>↓</kbd></span><em>加速 / 减速</em></li>
+                <li><span><kbd class="wide">空格</kbd></span><em>冲刺（撞开汽车不扣血，有冷却）</em></li>
+                <li><span><kbd>C</kbd> / <kbd>Esc</kbd></span><em>切换俯视视角 / 暂停</em></li>
+                <li class="touch-line"><span><span class="inline-ico" data-icon="touch"></span></span><em>手机：左右滑动变道，按住按钮加减速，点冲刺</em></li>
+              </ul>
+            </div>
+            <div class="help-block">
+              <h3><span data-icon="fish"></span> 得分规则</h3>
+              <div class="score-rules">
+                <div class="rule fish-small"><span class="rule-ico" data-icon="fish"></span><div><b>小鱼</b><small>道路上最常见的美味</small></div><em>+10</em></div>
+                <div class="rule fish-gold"><span class="rule-ico" data-icon="fish"></span><div><b>金鱼</b><small>闪闪发光，别错过</small></div><em>+30</em></div>
+                <div class="rule fish-special"><span class="rule-ico" data-icon="fish"></span><div><b>鱼王</b><small>戴着皇冠的稀有鱼</small></div><em>+100</em></div>
+                <div class="rule fish-lap"><span class="rule-ico" data-icon="flag"></span><div><b>完成一圈</b><small>每绕环岛一圈的奖励</small></div><em>+100</em></div>
+              </div>
+            </div>
+            <div class="help-block">
+              <h3><span data-icon="sparkles"></span> 特殊道具</h3>
+              <div class="powerup-rules">
+                <div><span class="pu-ico boost" data-icon="bolt"></span><p><b>冲刺</b>短时间高速前进，还能撞开汽车</p></div>
+                <div><span class="pu-ico shield" data-icon="shield"></span><p><b>护盾</b>抵挡一次碰撞，持续 10 秒</p></div>
+                <div><span class="pu-ico magnet" data-icon="magnet"></span><p><b>磁铁</b>把附近的鱼儿吸过来</p></div>
+                <div><span class="pu-ico banana" data-icon="banana"></span><p><b>香蕉皮</b>让附近的汽车原地打滑</p></div>
+              </div>
+            </div>
+            <div class="help-block tips-block">
+              <h3><span data-icon="info"></span> 骑行小贴士</h3>
+              <ul class="tips-list">
+                <li>你有 <b>3 颗爱心</b>，撞到汽车或路障会掉一颗。</li>
+                <li>难度会随时间升级：车流变多、车速加快，120 秒后出现移动的施工路障车。</li>
+                <li>车流之间总留有安全通路，提前观察、果断变道。</li>
+                <li>冲刺有冷却时间，留到最拥挤的时候用最划算！</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
