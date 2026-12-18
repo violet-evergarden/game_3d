@@ -50,6 +50,32 @@ export class HUD {
     this.actionIco = $('action-ico');
     this.attackBtn = $('btn-attack');
     this.wantedEl = $('wanted');
+    this.coinEl = $('hud-coins');
+    this.coinChip = $('coin-chip');
+    this.envIco = $('env-ico');
+    this.envTime = $('env-time');
+    this.envLabel = $('env-label');
+    this.missionEl = $('mission-tracker');
+    this.mtCat = $('mt-cat');
+    this.mtTitle = $('mt-title');
+    this.mtReward = $('mt-reward');
+    this.mtStep = $('mt-step');
+    this.mtFill = $('mt-fill');
+    this.mtProg = $('mt-prog');
+    this.mtTimer = $('mt-timer');
+    this.mtDist = $('mt-dist');
+    this.speedoEl = $('speedo');
+    this.speedoArc = $('speedo-arc');
+    this.speedoVal = $('speedo-val');
+    this.speedoName = $('speedo-name');
+    this.speedoFuelBar = $('speedo-fuel-bar');
+    this.speedoFuel = $('speedo-fuel');
+    this.speedoHp = $('speedo-hp');
+    this._speedoLen = 2 * Math.PI * 50 * 0.75;
+    if (this.speedoArc) {
+      this.speedoArc.style.strokeDasharray = `${this._speedoLen}`;
+      this.speedoArc.style.strokeDashoffset = `${this._speedoLen}`;
+    }
     this._mode = 'foot';
     this._wanted = 0;
     if (this.wantedEl) {
@@ -269,26 +295,115 @@ export class HUD {
       this.boostFx?.classList.toggle('active', boosting);
     }
 
-    // GTA-style context action button: "抢车" near a bike / car, "下车" while riding or driving
+    // GTA-style context action button: steal / enter / exit / refuel / repair
     if (this.actionBtn) {
       const mode = state.mode || 'bike';
       const ride = mode !== 'foot';
-      const show = mode === 'foot' ? Boolean(state.canSteal) : true;
-      const label = ride ? '下车' : '抢车';
-      const highlight = mode === 'foot' && Boolean(state.canSteal);
-      const icon = ride ? (mode === 'car' ? 'car' : 'bike') : (state.stealKind === 'car' ? 'car' : 'bike');
+      const service = state.service || null;
+      const show = service ? true : (ride ? true : Boolean(state.canSteal));
+      let label = ride ? '下车' : '抢车';
+      let highlight = Boolean(service) || (mode === 'foot' && Boolean(state.canSteal));
+      let icon = ride ? (mode === 'car' ? 'car' : 'bike') : (state.stealKind === 'car' ? 'car' : 'bike');
+      if (service) { label = service; icon = state.serviceKind === 'fuel' ? 'fuel' : 'wrench'; }
+      else if (state.stealKind === 'door') { label = '进入'; icon = 'door'; }
       if (c.aShow !== show) { c.aShow = show; this.actionBtn.classList.toggle('visible', show); }
       if (c.aRide !== ride) { c.aRide = ride; this.actionBtn.classList.toggle('ride', ride); this.actionKey.textContent = 'F'; }
       if (c.aHi !== highlight) { c.aHi = highlight; this.actionBtn.classList.toggle('highlight', highlight); }
       if (c.aLabel !== label) {
         c.aLabel = label;
         this.actionText.textContent = label;
-        this.actionBtn.setAttribute('aria-label', ride ? '下车' : '抢车');
+        this.actionBtn.setAttribute('aria-label', label);
       }
       if (c.aIcon !== icon && this.actionIco) {
         c.aIcon = icon;
         this.actionIco.dataset.icon = icon;
         this.actionIco.innerHTML = iconSvg(icon);
+      }
+    }
+    // ---- coins & environment chip ----
+    if (state.coins !== undefined && state.coins !== c.coins) {
+      const prev = c.coins;
+      c.coins = state.coins;
+      if (this.coinEl) this.coinEl.textContent = String(state.coins);
+      if (this.coinChip && prev !== undefined && state.coins > prev) {
+        this.coinChip.classList.remove('bump');
+        void this.coinChip.offsetWidth;
+        this.coinChip.classList.add('bump');
+      }
+    }
+    if (state.clock && state.clock !== c.clock) {
+      c.clock = state.clock;
+      if (this.envTime) this.envTime.textContent = state.clock;
+    }
+    if (state.weatherLabel && state.weatherLabel !== c.weatherLabel) {
+      c.weatherLabel = state.weatherLabel;
+      if (this.envLabel) this.envLabel.textContent = state.weatherLabel;
+      if (this.envIco) this.envIco.textContent = state.weatherIcon || '☀';
+    }
+    if (state.phaseLabel && state.phaseLabel !== c.phaseLabel) {
+      c.phaseLabel = state.phaseLabel;
+      if (this.envIco) {
+        const t = state.clock01 || 0;
+        const night = t < 0.24 || t > 0.8;
+        this.envIco.textContent = (state.weather === 'rain' || state.weather === 'storm') ? '🌧' : state.weather === 'fog' ? '🌫' : state.weather === 'cloudy' ? '☁' : night ? '🌙' : '☀';
+      }
+    }
+    // ---- mission tracker ----
+    if (this.missionEl) {
+      const m = state.mission;
+      if (m) {
+        if (c.missionId !== m.id) {
+          c.missionId = m.id;
+          this.missionEl.classList.add('visible');
+          this.missionEl.style.setProperty('--mt-color', m.color || '#ffd447');
+          this.mtCat.textContent = m.cat || '任务';
+          this.mtTitle.textContent = m.title || '';
+          this.mtReward.textContent = `+¥${m.reward || 0}`;
+          this.mtStep.textContent = m.step || '';
+        } else if (c.mtStep !== m.step) {
+          c.mtStep = m.step;
+          this.mtStep.textContent = m.step || '';
+        }
+        if (c.mtProg !== m.progressText) { c.mtProg = m.progressText; this.mtProg.textContent = m.progressText || ''; }
+        const pct = Math.round(Math.max(0, Math.min(1, m.progress01 || 0)) * 100);
+        if (c.mtPct !== pct) { c.mtPct = pct; this.mtFill.style.width = `${pct}%`; }
+        const timerTxt = m.timeLeft != null ? `⏱ ${m.timeLeft.toFixed(0)}s` : '';
+        if (c.mtTimer !== timerTxt) { c.mtTimer = timerTxt; this.mtTimer.textContent = timerTxt; this.mtTimer.classList.toggle('warn', m.timeLeft != null && m.timeLeft < 15); }
+        const distTxt = m.dist != null ? `📍 ${m.dist < 100 ? Math.round(m.dist) + 'm' : (m.dist / 1000).toFixed(1) + 'km'}` : '';
+        const distKey = distTxt + (m.needMode || '');
+        if (c.mtDist !== distKey) { c.mtDist = distKey; this.mtDist.textContent = distTxt + (m.needMode === 'car' && (state.mode || 'foot') !== 'car' ? ' · 需开车' : m.needMode === 'bike' && state.mode !== 'bike' ? ' · 需骑车' : ''); }
+      } else if (c.missionId !== null) {
+        c.missionId = null;
+        this.missionEl.classList.remove('visible');
+      }
+    }
+    // ---- speedometer ----
+    if (this.speedoEl) {
+      const mode = state.mode || 'foot';
+      const activeSpeedo = mode === 'car' || mode === 'bike';
+      if (c.speedoActive !== activeSpeedo) {
+        c.speedoActive = activeSpeedo;
+        this.speedoEl.classList.toggle('visible', activeSpeedo);
+        this.speedoEl.classList.toggle('car', mode === 'car');
+      }
+      if (activeSpeedo) {
+        const kmh = Math.round(state.speedKmh || 0);
+        if (c.speedoKmh !== kmh) {
+          c.speedoKmh = kmh;
+          this.speedoVal.textContent = String(kmh);
+        }
+        const maxK = mode === 'car' && state.maxSpeedKmh ? state.maxSpeedKmh : 50;
+        const frac = Math.max(0, Math.min(1, (state.speedKmh || 0) / maxK));
+        const off = (this._speedoLen * (1 - frac)).toFixed(1);
+        if (c.speedoOff !== off) { c.speedoOff = off; this.speedoArc.style.strokeDashoffset = off; }
+        const name = mode === 'car' ? (state.carName || '汽车') : '自行车';
+        if (c.speedoName !== name) { c.speedoName = name; this.speedoName.textContent = name; }
+        if (mode === 'car') {
+          const fuelPct = Math.round(Math.max(0, Math.min(1, state.fuel ?? 1)) * 100);
+          const hpPct = Math.round(Math.max(0, Math.min(1, state.vehicleHp ?? 1)) * 100);
+          if (c.fuelPct !== fuelPct) { c.fuelPct = fuelPct; this.speedoFuel.style.width = `${fuelPct}%`; this.speedoFuelBar.classList.toggle('low', fuelPct < 22); }
+          if (c.hpPct !== hpPct) { c.hpPct = hpPct; this.speedoHp.style.width = `${hpPct}%`; this.speedoHp.classList.toggle('low', hpPct < 30); }
+        }
       }
     }
     // Melee "出拳" button while walking
@@ -421,7 +536,9 @@ export class HUD {
     this.boostFx?.classList.remove('active');
     this._cache.aShow = undefined;
     this._cache.punch = undefined;
+    this._cache.missionId = undefined;
     this.actionBtn?.classList.remove('visible', 'highlight');
     this.attackBtn?.classList.remove('visible');
+    this.missionEl?.classList.remove('visible');
   }
 }

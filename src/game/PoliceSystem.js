@@ -1,14 +1,20 @@
 import * as THREE from 'three';
 import { GridCar } from '../entities/GridCar.js';
 import { clamp } from '../utils/math.js';
+import { GeometryBatch } from '../utils/three.js';
+import { groundHeightAt } from './walkArea.js';
 
 const MAX_LIGHT_CARS = 12;
 
 /**
- * Wanted-level police response: police cruisers spawn near the player and
- * chase them along the road graph (greedy road routing toward the player),
- * ramming them on contact. Red/blue roof lights flash via a single InstancedMesh
- * and a wailing siren loop fades in with proximity.
+ * Wanted-level police response with a proper behaviour loop:
+ *  - patrol cruisers roam the streets even at 0 stars;
+ *  - on a wanted level, nearby patrols convert to chasers + backup spawns
+ *    (up to 4 cars, faster & bolder at higher stars);
+ *  - greedy lane routing (with U-turns near the player) and ramming contact;
+ *  - when the pelican hides indoors the cruisers search the last known spot;
+ *  - roadblocks are set up ahead of the player at 3+ stars;
+ *  - changing vehicles while wanted briefly fools them (disguise).
  */
 export class PoliceSystem {
   constructor(scene, spawnSystem, game) {
@@ -22,6 +28,12 @@ export class PoliceSystem {
     this.pool = [];
     this.spawnTimer = 0;
     this.nearest = Infinity;
+    this.lastSeen = { x: 0, z: 0 };
+    this._target = { x: 0, z: 0 };
+    this.blockades = [];
+    this.blockadeTimer = 0;
+    this.searching = false;
+    this._wasHidden = false;
 
     const geo = new THREE.BoxGeometry(0.36, 0.15, 0.27);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
@@ -38,6 +50,10 @@ export class PoliceSystem {
     this.cars.length = 0;
     this.spawnTimer = 0;
     this.nearest = Infinity;
+    this.searching = false;
+    for (const b of this.blockades) this._removeBlockade(b);
+    this.blockades.length = 0;
+    this.blockadeTimer = 0;
     this._updateLights(0);
     this.game.audio.setSiren(false, 0);
   }
@@ -45,46 +61,64 @@ export class PoliceSystem {
   _retire(c) {
     const i = this.cars.indexOf(c);
     if (i >= 0) this.cars.splice(i, 1);
+    c.chooser = null;
     c.deactivate();
     this.pool.push(c);
   }
 
-  _spawn(player, stars) {
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const pt = this.graph.pickPointNear(player.x, player.z, 28, 54, Math.random, (e, x, z) => {
+  _spawn(player, stars, patrol = false) {
+    const far = this.game._disguiseT > 0;
+    const rMin = patrol ? 34 : far ? 48 : 28;
+    const rMax = patrol ? 74 : far ? 82 : 54;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const pt = this.graph.pickPointNear(player.x, player.z, rMin, rMax, Math.random, (e, x, z) => {
         const d = Math.hypot(x - player.x, z - player.z);
         if (d < 26) return false;
-        // spawn on lanes whose direction of travel actually leads toward the player
-        const to = e.toNode;
-        if (!to || Math.hypot(to.x - player.x, to.z - player.z) > d - 4) return false;
+        if (!patrol) {
+          // see the target (last seen spot when hidden) — spawn on lanes heading toward them
+          const tx = this._target.x, tz = this._target.z;
+          const to = e.toNode;
+          if (!to || Math.hypot(to.x - tx, to.z - tz) > d - 4) return false;
+        }
         if (this.spawn.parkedCars && this.spawn.parkedCars.hitTest(x, z, 6)) return false;
         return true;
       }, 4.5, 5);
       if (!pt) continue;
-      if (this.cars.some((c) => c.active && Math.hypot(c.x - pt.x, c.z - pt.z) < 11)) continue;
+      if (this.cars.some((c) => c.active && Math.hypot(c.x - pt.x, c.z - pt.z) < 10)) continue;
       const car = this.pool.pop() || new GridCar();
       car.configure({
-        type: 'police', variant: 0, edge: pt.edge, s: pt.s, speed: 7, graph: this.graph,
-        chooser: (e) => this._chooseEdge(e, player),
+        type: 'police', variant: 0, edge: pt.edge, s: pt.s, speed: patrol ? 5.6 : 7, graph: this.graph,
+        chooser: patrol ? null : (e) => this._chooseEdge(e, this._target),
       });
+      car.patrol = patrol;
       car.spent = false;
       car.leaveT = 0;
-      car.baseSpeed = 6.9 + 0.5 * stars;
+      car.baseSpeed = patrol ? 5.4 : 6.9 + 0.5 * stars;
+      car.searchT = 0;
       this.group.add(car.group);
       this.cars.push(car);
-      return true;
+      return car;
     }
-    return false;
+    return null;
+  }
+
+  /** Make sure a car is driven by the chasing brain (used when converting patrols). */
+  _setChaser(car) {
+    if (!car.chooser) {
+      car.chooser = (e) => this._chooseEdge(e, this._target);
+      car.patrol = false;
+      car.spent = false;
+      car.leaveT = 0;
+    }
   }
 
   /** Greedy routing: at every node pick the outgoing lane that gets closest to the target. */
   _chooseEdge(edge, target) {
     const outs = edge.toNode.out;
-    // When close to the target, cruisers may swing around (U-turn) at an
-    // intersection so they can come back on the correct lane instead of
-    // endlessly orbiting the block on the opposite side of the street.
     const here = Math.hypot(edge.x1 - target.x, edge.z1 - target.z);
     const allowUturn = edge.kind === 'grid' && here < 36;
+    // While searching (player hidden) the cruising speed drops; also jitter the pick now and then
+    if (this.searching && here < 12 && Math.random() < 0.28) return this.graph.pickNext(edge);
     let best = null;
     let bd = Infinity;
     for (let i = 0; i < outs.length; i++) {
@@ -104,59 +138,225 @@ export class PoliceSystem {
         ez = -Math.sin(am) * o.r;
       }
       let d = Math.hypot(ex - target.x, ez - target.z);
-      if (uTurn) d += 2.5; // prefer a normal turn when it is about as good
-      d += (o.id.length % 4) * 0.15; // tiny deterministic tie-break
+      if (uTurn) d += 2.5;
+      d += (o.id.length % 4) * 0.15;
       if (d < bd) { bd = d; best = o; }
     }
     return best || this.graph.pickNext(edge);
   }
 
-  update(dt, elapsed, player, stars) {
-    const target = stars > 0 ? Math.min(4, stars) : 0;
-    let active = 0;
-    for (const c of this.cars) if (c.active && !c.spent) active++;
-    this.spawnTimer -= dt;
-    if (target > 0 && active < target && this.spawnTimer <= 0) {
-      if (this._spawn(player, stars)) this.spawnTimer = 1.15;
-      else this.spawnTimer = 0.45;
+  /* ------------------------------ roadblocks ------------------------------ */
+  _makeBlockadeMesh(yaw) {
+    const g = new THREE.Group();
+    const b = new GeometryBatch();
+    const orange = new THREE.MeshStandardMaterial({ color: 0xff8a2a, roughness: 0.6 });
+    const white = new THREE.MeshStandardMaterial({ color: 0xfff6e8, roughness: 0.6 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b3445, roughness: 0.6 });
+    for (let i = 0; i < 8; i++) {
+      b.addBox(0.82, 0.62, 0.16, i % 2 ? white : orange, { pos: [-2.87 + i * 0.82, 0.95, 0] });
+      b.addBox(0.82, 0.26, 0.14, i % 2 ? orange : white, { pos: [-2.87 + i * 0.82, 0.46, 0] });
     }
+    for (const sx of [-3.2, 0, 3.2]) b.addBox(0.16, 1.25, 0.16, dark, { pos: [sx, 0.64, 0] });
+    const body = b.build({ castShadow: true, receiveShadow: false, name: 'Blockade' });
+    g.add(body);
+    // traffic cones
+    const cones = new GeometryBatch();
+    for (const sx of [-4.2, -2.2, 2.2, 4.2]) {
+      cones.addCylinder(0.05, 0.3, 0.72, orange, { pos: [sx, 0.38, 0.5], segments: 10 });
+      cones.addCylinder(0.13, 0.19, 0.2, white, { pos: [sx, 0.42, 0.5], segments: 10 });
+      cones.addBox(0.56, 0.06, 0.56, dark, { pos: [sx, 0.05, 0.5] });
+    }
+    g.add(cones.build({ castShadow: true, receiveShadow: false, name: 'BlockadeCones' }));
+    // warning beacons
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffb020, toneMapped: false });
+    for (const sx of [-3.2, 3.2]) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), beaconMat);
+      lamp.position.set(sx, 1.45, 0);
+      g.add(lamp);
+    }
+    g.rotation.y = yaw;
+    return g;
+  }
+
+  _spawnBlockade() {
+    if (this.blockades.length >= 2) return;
+    const p = this.game.player;
+    const tx = this._target.x, tz = this._target.z;
+    const pt = this.graph.pickPointNear(tx, tz, 34, 58, Math.random, (e, x, z) => {
+      if (!e.linear) return false;
+      if (Math.hypot(x - p.x, z - p.z) < 26) return false;
+      if (this.cars.some((c) => c.active && Math.hypot(c.x - x, c.z - z) < 8)) return false;
+      for (const b of this.blockades) if (Math.hypot(b.x - x, b.z - z) < 20) return false;
+      return true;
+    }, 4, 6);
+    if (!pt) return;
+    const pose = this.graph.posOnEdge(pt.edge, pt.s, { x: 0, z: 0, yaw: 0 });
+    const yaw = pose.yaw + Math.PI / 2;
+    const mesh = this._makeBlockadeMesh(yaw);
+    const gy = groundHeightAt(pose.x, pose.z);
+    mesh.position.set(pose.x, gy + 0.02, pose.z);
+    this.group.add(mesh);
+    const b = { x: pose.x, z: pose.z, yaw, mesh, age: 0 };
+    this.blockades.push(b);
+    this.game.hud.toast({ title: '前方设有路障！', sub: '警察在前面的路口设了卡——绕路或冲过去', icon: 'warn', variant: 'wanted', duration: 2200 });
+  }
+
+  _removeBlockade(b) {
+    if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
+    const i = this.blockades.indexOf(b);
+    if (i >= 0) this.blockades.splice(i, 1);
+  }
+
+  _updateBlockades(dt, hidden) {
+    const p = this.game.player;
+    const v = this.game.vehicle;
+    for (let i = this.blockades.length - 1; i >= 0; i--) {
+      const b = this.blockades[i];
+      b.age += dt;
+      if (b.age > 24 || this.game.wantedStars === 0) { this._removeBlockade(b); continue; }
+      if (hidden) continue;
+      // collision with the player
+      const dx = p.x - b.x, dz = p.z - b.z;
+      const cs = Math.cos(b.yaw), sn = Math.sin(b.yaw);
+      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+      const halfW = 4.6, halfD = 0.6;
+      const ex = Math.max(Math.abs(lx) - halfW, 0), ez = Math.max(Math.abs(lz) - halfD, 0);
+      if (Math.hypot(ex, ez) < 0.95) {
+        if (p.mode === 'car' && v) {
+          if (Math.abs(v.speed) > 3 && this.game.elapsed - (this.game._carHitCd.get('blockade') || -9) > 1.2) {
+            this.game._carHitCd.set('blockade', this.game.elapsed);
+            const dmg = 12 + Math.min(18, Math.abs(v.speed) * 1.2);
+            v.speed *= -0.35;
+            v.velYaw = v.yaw;
+            v.shakeT = 0.6;
+            this.game.cameraCtrl.addShake(0.8);
+            this.game.audio.sfxCrash();
+            this.game.effects.crash(new THREE.Vector3(b.x, 0.9, b.z));
+            this.game._damageVehicle(dmg);
+            this.game._floaterWorld({ text: '撞上路障！', variant: 'danger', world: new THREE.Vector3(b.x, 1.3, b.z), lift: 1.2 });
+            this._removeBlockade(b);
+          }
+        } else if (p.invulnerable <= 0 && this.game.elapsed - (this.game._carHitCd.get('blockade') || -9) > 1.2) {
+          this.game._carHitCd.set('blockade', this.game.elapsed);
+          this.game._onPoliceHitPlayer({ x: b.x - dx * 1.4, z: b.z - dz * 1.4, yaw: Math.atan2(dx, dz) });
+        }
+      }
+    }
+  }
+
+  update(dt, elapsed, player, stars) {
+    const hidden = Boolean(player.inside);
+    const disguised = (this.game._disguiseT || 0) > 0;
+    if (!hidden) { this.lastSeen.x = player.x; this.lastSeen.z = player.z; }
+    if (hidden && !this._wasHidden && stars > 0) {
+      this.searching = true;
+    }
+    this._wasHidden = hidden;
+    this._target.x = hidden ? this.lastSeen.x : player.x;
+    this._target.z = hidden ? this.lastSeen.z : player.z;
+
+    let target = stars > 0 ? Math.min(4, stars) : 0;
+    if (disguised && target > 1) target -= 1;
+    const patrolTarget = 2;
+
+    // count chasers & total active
+    let chasers = 0, active = 0;
+    for (const c of this.cars) {
+      if (!c.active) continue;
+      active++;
+      if (!c.spent && c.chooser) chasers++;
+    }
+    // convert nearby patrol cruisers into chasers first
+    if (chasers < target) {
+      const cands = this.cars.filter((c) => c.active && !c.spent && !c.chooser)
+        .sort((a, b) => Math.hypot(a.x - this._target.x, a.z - this._target.z) - Math.hypot(b.x - this._target.x, b.z - this._target.z));
+      for (const c of cands) {
+        if (chasers >= target) break;
+        if (Math.hypot(c.x - this._target.x, c.z - this._target.z) < 90) {
+          this._setChaser(c);
+          chasers++;
+          this.game.audio.sfxWanted?.();
+        }
+      }
+    }
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0) {
+      if (chasers < target) {
+        if (this._spawn(player, stars, false)) { this.spawnTimer = target >= 3 ? 0.9 : 1.15; chasers++; active++; }
+        else this.spawnTimer = 0.45;
+      } else if (target === 0 && active < patrolTarget) {
+        if (this._spawn(player, 0, true)) { this.spawnTimer = 2.4; active++; }
+        else this.spawnTimer = 1.2;
+      } else this.spawnTimer = 0.6;
+    }
+    // roadblocks at 3+ stars
+    if (stars >= 3 && !hidden) {
+      this.blockadeTimer -= dt;
+      if (this.blockadeTimer <= 0) {
+        this.blockadeTimer = 12 + Math.random() * 6;
+        this._spawnBlockade();
+      }
+    }
+    this._updateBlockades(dt, hidden);
 
     let nearest = Infinity;
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       if (!c.active) { this.cars.splice(i, 1); this.pool.push(c); continue; }
-      const dist = Math.hypot(c.x - player.x, c.z - player.z);
-      if (!c.spent) {
-        if (dist < nearest) nearest = dist;
-        // Urgency: faster when close, faster with higher wanted level, slower against a getaway car
-        c.baseSpeed = (6.8 + 0.55 * stars) * (dist < 24 ? 1.1 : 1) * (player.mode === 'car' ? 0.9 : 1);
-        c.update(dt, elapsed, 1);
-        // Contact with the player
-        if (c.active && !c.skidded) {
-          const hitPlayer = dist < 3.0 && c.collidesCircle(player.x, player.z, 1.35);
-          const rammedByPlayer = player.mode === 'car' && this.game.vehicle && Math.abs(this.game.vehicle.speed) > 4.5 && dist < 3.2;
-          if (hitPlayer || rammedByPlayer) {
-            if (rammedByPlayer && !hitPlayer) this.game._onPlayerRamsPolice(c);
-            else this.game._onPoliceHitPlayer(c);
-            c.skid();
-            c.spent = true;
+      const dist = Math.hypot(c.x - this._target.x, c.z - this._target.z);
+      if (c.chooser) {
+        // chaser
+        if (!c.spent) {
+          if (dist < nearest) nearest = dist;
+          const urgency = hidden ? 0.58 : (stars >= 4 ? 1.14 : dist < 24 ? 1.1 : 1.0);
+          c.baseSpeed = (6.8 + 0.55 * stars) * urgency * (player.mode === 'car' ? 0.9 : 1);
+          c.update(dt, elapsed, 1);
+          if (c.active && !c.skidded && !hidden && !disguised) {
+            const realDist = Math.hypot(c.x - player.x, c.z - player.z);
+            const hitPlayer = realDist < 3.0 && c.collidesCircle(player.x, player.z, 1.35);
+            const rammedByPlayer = player.mode === 'car' && this.game.vehicle && Math.abs(this.game.vehicle.speed) > 4.5 && realDist < 3.2;
+            if (hitPlayer || rammedByPlayer) {
+              if (rammedByPlayer && !hitPlayer) this.game._onPlayerRamsPolice(c);
+              else this.game._onPoliceHitPlayer(c);
+              c.skid();
+              c.spent = true;
+              continue;
+            }
+          } else if (c.active && !c.skidded && disguised && !hidden) {
+            // disguised: only collide if very close (they haven't recognised you yet)
+            const realDist = Math.hypot(c.x - player.x, c.z - player.z);
+            if (realDist < 1.8 && c.collidesCircle(player.x, player.z, 1.2)) {
+              this.game._onPoliceHitPlayer(c);
+              c.skid();
+              c.spent = true;
+              continue;
+            }
+          }
+          if (stars === 0) {
+            c.leaveT += dt;
+            if (dist > 46 || c.leaveT > 9) { this._retire(c); continue; }
+          } else if (dist > 150) {
+            this._retire(c);
             continue;
           }
-        }
-        if (stars === 0) {
-          c.leaveT += dt;
-          if (dist > 42 || c.leaveT > 9) { this._retire(c); continue; }
-        } else if (dist > 140) {
-          this._retire(c);
-          continue;
+        } else {
+          c.update(dt, elapsed, 1);
+          if (!c.active) { this.cars.splice(i, 1); this.pool.push(c); }
         }
       } else {
+        // patrol cruiser
         c.update(dt, elapsed, 1);
+        // Give up patrol duty when the player is far away or interior
+        if (dist > 120 || hidden) {
+          c.leaveT = (c.leaveT || 0) + dt;
+          if (c.leaveT > 6) { this._retire(c); continue; }
+        } else c.leaveT = 0;
       }
     }
     this.nearest = nearest;
     this._updateLights(elapsed);
-    this.game.audio.setSiren(target > 0 && nearest < 80, clamp(1 - nearest / 60, 0, 1));
+    const sirenOn = stars > 0 && nearest < 85;
+    this.game.audio.setSiren(sirenOn, clamp(1 - nearest / 60, 0, 1));
   }
 
   _updateLights(elapsed) {

@@ -199,8 +199,9 @@ export class CameraController {
     const jumpY = state.jumpY || 0;
     // Tall screens (phones / tablets in portrait) need a longer lens distance on foot so the pelican stays framed nicely
     const tall = aspect < 0.9;
-    const footDist = (tall ? 6.7 : 5.3) + sp * 0.9;
-    const footH = (tall ? 3.85 : 3.05) + sp * 0.4;
+    const inside = Boolean(state.inside);
+    const footDist = inside ? 3.8 + sp * 0.4 : (tall ? 6.7 : 5.3) + sp * 0.9;
+    const footH = inside ? 2.5 + sp * 0.15 : (tall ? 3.85 : 3.05) + sp * 0.4;
     const carDist = 8.6 + sp * 1.8;
     const carH = 4.35 + sp * 0.8;
     const dist = (inCar ? carDist : foot ? footDist : 7.9 + sp * 1.9) * this.zoom;
@@ -220,13 +221,21 @@ export class CameraController {
       (inCar ? 1.9 + sp * 0.3 : foot ? 1.45 + sp * 0.12 : 1.7 + sp * 0.3) + jumpY * 0.3 + groundY,
       this.fz + fZ * ahead + rZ * this.steerVis * lookSide,
     );
+    if (inside && state.camBounds) {
+      const cb = state.camBounds;
+      _chasePos.x = clamp(_chasePos.x, cb.minX, cb.maxX);
+      _chasePos.z = clamp(_chasePos.z, cb.minZ, cb.maxZ);
+      _chasePos.y = Math.min(_chasePos.y, cb.ceil);
+    }
     // Keep the camera out of buildings (pull in) and tree canopies (slide around them)
-    for (let i = 0; i < 6; i++) {
-      if (camBlocked(_chasePos.x, _chasePos.z)) {
-        _chasePos.x = lerp(_chasePos.x, this.fx, 0.26);
-        _chasePos.z = lerp(_chasePos.z, this.fz, 0.26);
-      } else if (!pushOutOfCanopy(_chasePos)) {
-        break;
+    if (!inside) {
+      for (let i = 0; i < 6; i++) {
+        if (camBlocked(_chasePos.x, _chasePos.z)) {
+          _chasePos.x = lerp(_chasePos.x, this.fx, 0.26);
+          _chasePos.z = lerp(_chasePos.z, this.fz, 0.26);
+        } else if (!pushOutOfCanopy(_chasePos)) {
+          break;
+        }
       }
     }
 

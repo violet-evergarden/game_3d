@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { SceneManager } from '../scene/SceneManager.js';
 import { Lighting } from '../scene/Lighting.js';
 import { Environment } from '../scene/Environment.js';
+import { OuterWorld } from '../scene/OuterWorld.js';
+import { SkySystem } from '../scene/SkySystem.js';
+import { WeatherFx } from '../scene/WeatherFx.js';
+import { NightLights } from '../scene/NightLights.js';
+import { Interiors, INTERIOR_BY_ID, INTERIOR_Y } from '../scene/Interiors.js';
+import { Economy } from './Economy.js';
+import { MissionSystem } from './Missions.js';
+import { GameMenus } from '../ui/GameMenus.js';
 import { CityGrid } from '../scene/CityGrid.js';
 import { Pedestrians } from '../scene/Pedestrians.js';
 import { Effects } from '../scene/Effects.js';
@@ -83,16 +91,23 @@ export class Game {
     this.palette = createPalette();
     this.env = new Environment(this.sm.scene, { quality });
     this.cityGrid = new CityGrid(this.sm.scene, this.palette, { quality });
+    this.outerWorld = new OuterWorld(this.sm.scene, this.palette, { quality });
+    this.weatherFx = new WeatherFx(this.sm.scene, { quality });
+    this.sky = new SkySystem(this.sm.scene, this.lighting, this.env, { quality });
+    this.sky.onThunder = (seed) => this.audio.sfxThunder?.(seed);
+    this.nightLights = new NightLights(this.sm.scene, this.cityGrid, this.palette, this.outerWorld);
     this.pedestrians = new Pedestrians(this.sm.scene, { quality });
     this.effects = new Effects(this.sm.scene);
 
     this.pelican = new Pelican();
     this.sm.scene.add(this.pelican.root);
     this.cameraCtrl = new CameraController(this.sm.camera);
+    this.interiors = new Interiors(this.sm.scene);
 
     // ---------- Gameplay systems ----------
     this.difficulty = new DifficultySystem();
     this.score = new ScoreSystem();
+    this.economy = new Economy();
     this.spawn = new SpawnSystem(this.sm.scene, this.difficulty, {});
     this.spawn.group.visible = false;
     this.collision = new CollisionSystem(this.spawn);
@@ -107,6 +122,11 @@ export class Game {
     this.stealMarker.name = 'StealMarker';
     this.sm.scene.add(this.stealMarker);
     this._nearBike = null;
+    this._interiorPrompt = null;
+    this._servicePrompt = null;
+    this._hiddenT = 0;
+    this._disguiseT = 0;
+    this._wantedVehicleKey = null;
     this._frameCount = 0;
     this.parkedCars = new ParkedCars(this.sm.scene);
     this.thugs = new Thugs(this.sm.scene);
@@ -121,6 +141,8 @@ export class Game {
     this.lastHitCause = 'crash';
     this._carHitCd = new Map();
     this._lastHeatToastT = -9;
+    this.lastAttackT = -9;
+    this.lastHappyT = -9;
     this.stats = loadStats();
 
     // ---------- State ----------
@@ -177,7 +199,10 @@ export class Game {
       onHome: () => this.goHome(),
       audio: this.audio,
     });
+    this.missions = new MissionSystem(this, this.economy);
+    this.menus = new GameMenus(this);
     hydrateIcons(this.app);
+    this._applyOutfit();
     this.menu.sync(this.settings, this.score.best);
     this._applyLeftHanded();
 
@@ -185,6 +210,10 @@ export class Game {
       this.audio.unlock();
       this.audio.sfxClick();
       this.pauseRun();
+    });
+    $('btn-missions')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.onMissionsKey();
     });
     $('btn-camera').addEventListener('click', () => {
       this.audio.unlock();
@@ -210,7 +239,7 @@ export class Game {
     this.keyboard = new KeyboardControls({
       onAnyInput: () => this.audio.unlock(),
       shouldCapture: (action) => {
-        if (this.modals.isOpen()) return false;
+        if (this.modals.isOpen() || this.menus?.isOpen()) return false;
         if (this.state === GameState.PLAYING) return true;
         return action === 'enter';
       },
@@ -224,6 +253,7 @@ export class Game {
       onBoost: () => this.tryBoost(),
       onInteract: () => this.tryInteract(),
       onAttack: () => this.tryAttack(),
+      onMissions: () => this.onMissionsKey(),
       onPause: () => this.onPauseKey(),
       onCamera: () => { if (this.state === GameState.PLAYING) this.toggleCamera(); },
       onEnter: () => this.onEnterKey(),
@@ -306,6 +336,7 @@ export class Game {
       jumpY: 0, jumpVel: 0, grounded: true, boosting: false,
       visited: new Set(), curbCooldown: 0, seenRing: false,
       knockVx: 0, knockVz: 0, currentBike: null, actionCooldown: 0, attackCooldown: 0,
+      inside: null, emotion: 'neutral',
     };
   }
 
@@ -522,6 +553,12 @@ export class Game {
     p.knockVz = 0;
     p.currentBike = null;
     p.actionCooldown = 0;
+    p.inside = null;
+    this.interiors.leave();
+    this.menus.close();
+    this.missions.abandon(true);
+    this._interiorPrompt = null;
+    this._servicePrompt = null;
     this._jumpOver.clear();
     this._floaterSide = 0;
     this._nearBike = null;
@@ -563,6 +600,8 @@ export class Game {
     this.audio.setScene('PLAYING');
     this.audio.sfxStart();
     this.audio.setRiding(false, 0, 0);
+    this.audio.setEngine(false, 'car', 0, 0);
+    this._applyOutfit();
     this.hud.toast({ title: '步行出发！', sub: '走近自行车或汽车按 F 抢车 · 按 J 出拳（手机点下方按钮）', icon: 'bike', variant: 'lap', duration: 3000 });
   }
 
@@ -604,7 +643,22 @@ export class Game {
     this._enterMenu(false);
   }
 
+  onMissionsKey() {
+    if (this.menus.isOpen()) return;
+    if (this.state === GameState.PLAYING && this.modals.isOpen()) return;
+    if (this.state !== GameState.PLAYING) return;
+    this.audio.unlock();
+    this.audio.sfxButton();
+    this._resetInputs();
+    this.menus.openMissions();
+  }
+
   onPauseKey() {
+    if (this.menus.isOpen()) {
+      this.audio.sfxClick();
+      this.menus.close();
+      return;
+    }
     if (this.modals.isOpen()) {
       this.audio.sfxClick();
       this.modals.close();
@@ -627,6 +681,7 @@ export class Game {
   }
 
   toggleCamera() {
+    if (this.player?.inside) return;
     if (this.state !== GameState.PLAYING) return;
     const overhead = this.cameraCtrl.toggleView();
     this.hud.setViewLabel(overhead ? '俯视' : '追尾');
@@ -672,6 +727,17 @@ export class Game {
     this.stats.totalDiscover = (this.stats.totalDiscover || 0) + this.score.discoverCount;
     saveStats(this.stats);
 
+    // Police bust: if the pelican can afford bail, offer the jail / bail dialog instead.
+    if (this.lastHitCause === 'police' && !isRecord) {
+      const fine = Math.min(600, 120 + 80 * Math.max(1, this.wantedStars));
+      if (this.economy.canAfford(fine)) {
+        this.hud.hide();
+        this.audio.sfxGameOver();
+        this.menus.openBail({ fine, stars: Math.max(1, this.wantedStars) });
+        this._syncSettingsUI();
+        return;
+      }
+    }
     this.hud.hide();
     this.gameOverUI.show({
       score: this.score.score,
@@ -695,13 +761,20 @@ export class Game {
     const p = this.player;
     if (p.mode === 'car') {
       // Space in a car: friendly horn!
-      this.audio.sfxHorn(0.3, p.vehicle?.type === 'bus' || p.vehicle?.type === 'delivery', 0, true);
+      this.audio.sfxHorn(0.3, ['bus', 'delivery', 'truck', 'firetruck', 'ambulance'].includes(p.vehicle?.type), 0, true, p.vehicle?.engineType);
       return false;
     }
     if (!p.grounded) return false;
-    p.grounded = false;
     const foot = p.mode === 'foot';
-    p.jumpVel = foot ? FOOT_JUMP_VELOCITY : JUMP_VELOCITY;
+    if (foot && p.swimming) return false;
+    p.grounded = false;
+    if (foot && !p.inside && Math.abs(p.speed) > 1.6) {
+      // running jump → forward somersault vault (clears low obstacles & benches)
+      p.jumpVel = 6.6;
+      this.pelican.triggerVault();
+    } else {
+      p.jumpVel = foot ? FOOT_JUMP_VELOCITY : JUMP_VELOCITY;
+    }
     if (!foot) this._jumpOver.clear();
     this.audio.sfxJump();
     this.effects.jumpDust(this._v.hit.set(p.x, (p.groundY || 0) + 0.05, p.z), foot ? 5 : 8, foot ? 0.7 : 0.9);
@@ -780,6 +853,8 @@ export class Game {
     vs.aspect = this.sm.aspect;
     vs.mode = p.mode;
     vs.groundY = p.groundY || 0;
+    vs.inside = p.inside || null;
+    vs.camBounds = p.inside ? this.interiors.camBounds() : null;
     return vs;
   }
 
@@ -787,17 +862,38 @@ export class Game {
   /* Main frame                                                           */
   /* ------------------------------------------------------------------ */
 
+  /** Emotion for the pelican's facial animation (eyes, brows, beak). */
+  _emotionNow() {
+    const p = this.player;
+    if (this.dying || this.pelican.anim.hitT > 0) return 'hurt';
+    if (this.elapsed - this.lastHappyT < 1.8) return 'happy';
+    if (this.elapsed - this.lastAttackT < 0.6) return 'angry';
+    if (this.wantedStars > 0 && this.police.nearest < 26) return 'scared';
+    if (p.swimming) return 'happy';
+    if (this.sky && this.sky.night > 0.7 && p.mode === 'foot' && Math.abs(p.speed) < 0.2) return 'sleepy';
+    return 'neutral';
+  }
+
   _frame(dt) {
     this.time += dt;
     this.env.update(dt, this.time, this.cameraCtrl.overheadBlend);
     this.cityGrid.update(dt, this.time);
-    this.pedestrians.update(dt, this.time, this.player);
+    this.pedestrians.update(dt, this.time, this.player, { game: this, rain: this.sky.rain, night: this.sky.night, wanted: this.wantedStars, cars: this.spawn.cars });
     this.lighting.follow(this.player.x, this.player.z);
+    this.sky.update(dt, this.time);
+    this.nightLights.update(dt, this.sky, this.time);
+    this.outerWorld.setEnvironment(this.sky.out);
+    this.outerWorld.update(dt, this.time);
+    const indoors = Boolean(this.player.inside);
+    this.weatherFx.update(dt, this.time, this.sm.camera, {
+      rain: indoors ? 0 : this.sky.rain, wetness: indoors ? 0 : this.sky.wetness, wind: this.sky.wind, storm: this.sky.storm,
+    });
 
+    this.interiors.update(dt, this.time, this.sky.night);
     if (this.state === GameState.MENU) this._updateMenu(dt);
-    else if (this.state === GameState.PLAYING) this._updatePlaying(dt);
+    else if (this.state === GameState.PLAYING && !this.menus.isOpen()) this._updatePlaying(dt);
     else {
-      if (this.state === GameState.PAUSED) this.pelican.update(dt, { speed: 0, menu: false, grounded: true, onFoot: this.player.mode !== 'bike', driving: this.player.mode === 'car' });
+      if (this.state === GameState.PAUSED || this.menus.isOpen()) this.pelican.update(dt, { speed: 0, menu: false, grounded: true, onFoot: this.player.mode !== 'bike', driving: this.player.mode === 'car' });
       this.cameraCtrl.update(dt, this._viewState(0, 0));
     }
     if (this.state === GameState.PLAYING) {
@@ -808,6 +904,8 @@ export class Game {
           x: pl.x, z: pl.z, yaw: pl.yaw, mode: pl.mode,
           range: pl.mode === 'car' ? 80 : undefined,
           bikes: this.bikes.list, cars: this.spawn.cars, police: this.police.cars, thugs: this.thugs.list, elapsed: this.elapsed,
+          mission: this.missions ? this.missions.radarInfo() : null,
+          inside: pl.inside || null,
         });
       }
     }
@@ -817,8 +915,8 @@ export class Game {
     const fog = this.sm.scene.fog;
     if (fog) {
       const camY = this.sm.camera.position.y;
-      fog.near = Math.max(118, camY * 1.12);
-      fog.far = Math.max(330, camY * 2.75);
+      fog.near = Math.max(this.sky.fogNearBase || 118, camY * 1.12);
+      fog.far = Math.max(this.sky.fogFarBase || 330, camY * 2.75);
     }
 
     this.effects.update(dt, this.sm.camera, this.sm.renderer);
@@ -826,7 +924,7 @@ export class Game {
       this._shadowFrame = (this._shadowFrame + 1) % 2;
       this.sm.renderer.shadowMap.needsUpdate = this._shadowFrame === 0;
     }
-    this.sm.render();
+    this.sm.render(dt);
   }
 
   _updateMenu(dt) {
@@ -1011,11 +1109,31 @@ export class Game {
       }
     }
 
+    // ---- sea swimming (east beach coast): slower paddling, splashes, no jumping ----
+    const inSea = !inCar && !p.inside && p.mode === 'foot' && p.x > 299.0 && p.z > 60 && p.z < 240;
+    if (inSea) {
+      p.speed = Math.min(p.speed, 2.9);
+      if (!p.swimming) {
+        this.audio.sfxSplash?.(0.6);
+        this.effects.ring(this._v.hit.set(p.x, -0.35, p.z), [0xd7f2ff, 0xffffff], 1.6, 10);
+      }
+      p._splashAcc = (p._splashAcc || 0) + dt;
+      if (p._splashAcc > 0.22 && Math.abs(p.speed) > 0.4) {
+        p._splashAcc = 0;
+        this.effects.burst(this._v.hit.set(p.x + rand(-0.35, 0.35), -0.22, p.z + rand(-0.35, 0.35)), { count: 3, colors: [0xffffff, 0xbfeaff], speed: [0.6, 1.6], up: 1.8, size: [0.1, 0.2], life: [0.25, 0.45], gravity: 5, radius: 0.2 });
+      }
+    } else if (p.swimming) {
+      this.audio.sfxSplash?.(0.3);
+    }
+    p.swimming = inSea;
+
     // Ground height (sidewalk / park slabs are raised 0.2 m above the asphalt)
-    if (!inCar) p.groundY = damp(p.groundY || 0, groundHeightAt(p.x, p.z), 16, dt);
-    else p.groundY = this.vehicle ? this.vehicle.y : p.groundY;
+    if (inCar) p.groundY = this.vehicle ? this.vehicle.y : p.groundY;
+    else if (p.inside) p.groundY = INTERIOR_Y;
+    else p.groundY = damp(p.groundY || 0, groundHeightAt(p.x, p.z, p.groundY || 0), 16, dt);
 
     // ---------- Pelican ----------
+    const emo = this._emotionNow();
     if (inCar && this.vehicle) {
       const v = this.vehicle;
       this.pelican.root.position.set(v.x, v.y, v.z);
@@ -1024,6 +1142,7 @@ export class Game {
         onFoot: true, driving: true,
         speed: 0, steer: p.steerVis, accel: v.accelVis,
         boosting: p.boosting, shield: p.shieldT > 0, crashed: this.dying, grounded: true, jumpVel: 0,
+        emotion: emo, swimming: false, tumble: false,
       });
       this.pelican.root.visible = true;
     } else {
@@ -1041,6 +1160,9 @@ export class Game {
         grounded: p.grounded,
         jumpVel: p.jumpVel,
         menu: false,
+        emotion: emo,
+        swimming: foot && Boolean(p.swimming),
+        tumble: foot && !p.grounded && Math.hypot(p.knockVx, p.knockVz) > 2,
       });
       if (p.invulnerable > 0 && this.elapsed > 1.15 && !this.dying && !p.boosting) {
         this.pelican.root.visible = Math.floor(this.elapsed * 15) % 2 === 0;
@@ -1111,6 +1233,9 @@ export class Game {
     if (p.boostT > 0) powerups.push({ type: 'boost', remaining: p.boostT, duration: BOOST_DURATION });
     if (p.shieldT > 0) powerups.push({ type: 'shield', remaining: p.shieldT, duration: SHIELD_DURATION });
     if (p.magnetT > 0) powerups.push({ type: 'magnet', remaining: p.magnetT, duration: MAGNET_DURATION });
+    this._updateServicePrompt();
+    const ev = p.mode === 'car' ? this.vehicle : null;
+    const curSpd = ev ? Math.abs(ev.speed) : Math.abs(p.speed);
     this.hud.update({
       score: this.score.score,
       best: Math.max(this.score.best, this.score.score),
@@ -1128,14 +1253,35 @@ export class Game {
       boostActive: p.boosting,
       powerups,
       mode: p.mode,
-      canSteal: Boolean(this._interactTarget),
-      stealKind: this._interactTarget ? (this._interactTarget.kind === 'bike' ? 'bike' : 'car') : 'bike',
+      canSteal: Boolean(this._interactTarget) || Boolean(this._interiorPrompt),
+      stealKind: this._interiorPrompt ? 'door' : (this._interactTarget ? (this._interactTarget.kind === 'bike' ? 'bike' : 'car') : 'bike'),
+      service: this._servicePrompt ? this._servicePrompt.label : null,
+      serviceKind: this._servicePrompt ? this._servicePrompt.kind : null,
+      fuel: ev ? ev.fuel / Math.max(1, ev.maxFuel) : null,
+      speedKmh: curSpd * 3.6,
+      maxSpeedKmh: inCar && this.vehicle ? (VEHICLE_STATS[this.vehicle.type]?.max || 14) * 3.6 : 0,
+      carName: ev ? (CAR_LABELS[ev.type] || '汽车') : null,
+      vehicleHp: ev ? ev.hp / ev.maxHp : null,
+      drift: ev ? clamp(ev.driftTime * 2, 0, 1) : 0,
+      coins: this.economy ? this.economy.coins : 0,
+      inside: this.player.inside || null,
+      mission: this.missions ? this.missions.hudInfo() : null,
+      clock: this.sky.hourLabel,
+      clock01: this.sky.clock01,
+      phaseLabel: this.sky.phaseLabel,
+      weather: this.sky.weatherDef,
+      weatherLabel: this.sky.weatherDef.label,
+      weatherIcon: this.sky.weatherDef.icon,
+      wanted: this.wantedStars,
     });
 
     // ---------- Audio ambience ----------
-    const spd = inCar && this.vehicle ? Math.abs(this.vehicle.speed) : Math.abs(p.speed);
-    const speed01 = clamp(spd / (inCar ? 17.5 : foot ? FOOT_BOOST_SPEED : BOOST_SPEED - 1), 0, 1);
-    this.audio.setRiding(!this.dying && !foot && spd > 0.4, speed01, p.boosting && !foot ? 1 : 0);
+    const spd = curSpd;
+    const speed01 = clamp(spd / (inCar ? 19 : foot ? FOOT_BOOST_SPEED : BOOST_SPEED - 1), 0, 1);
+    this.audio.setRiding(!this.dying && p.mode === 'bike' && spd > 0.4, speed01, p.boosting && !foot ? 1 : 0);
+    this.audio.setEngine(Boolean(ev) && !this.dying && ev.fuel > 0 && (ev.speed > 0.2 || ev.throttle > 0.05), ev?.engineType || 'car', ev ? clamp(Math.abs(ev.speed) / 19, 0, 1) : 0, ev ? clamp(ev.throttle, 0, 1) : 0);
+    this.audio.setAmbient(dt, this.sky, p.mode === 'car' ? (ev ? clamp(Math.abs(ev.speed) / 19, 0, 1) : 0) : 0);
+    this.missions.update(simDt, this.elapsed);
 
     if (this.dying) {
       this.deathTimer -= dt;
@@ -1149,10 +1295,20 @@ export class Game {
 
   /** Slide along buildings / kerbs when the direct step is blocked. */
   _moveConstrained(p, dx, dz, foot) {
+    if (p.inside) {
+      const can = (x, z) => this.interiors.canWalk(x, z, 0.36);
+      const nx = p.x + dx, nz = p.z + dz;
+      if (can(nx, nz)) { p.x = nx; p.z = nz; return 'ok'; }
+      let moved = false;
+      if (Math.abs(dx) > 1e-6 && can(nx, p.z)) { p.x = nx; moved = true; }
+      if (Math.abs(dz) > 1e-6 && can(p.x, nz)) { p.z = nz; moved = true; }
+      return moved ? 'slide' : 'blocked';
+    }
     const parked = this.parkedCars;
+    const refY = p.groundY || 0;
     const can = foot
-      ? (x, z) => isCityWalkable(x, z, 0.42) && !parked.hitTest(x, z, 0.38)
-      : (x, z) => (isRoad(x, z, 0.62) || isCityWalkable(x, z, 0.5)) && !parked.hitTest(x, z, 0.42);
+      ? (x, z) => (isCityWalkable(x, z, 0.42, refY) || isRoad(x, z, 0.3)) && !parked.hitTest(x, z, 0.38)
+      : (x, z) => (isRoad(x, z, 0.62) || isCityWalkable(x, z, 0.5, refY)) && !parked.hitTest(x, z, 0.42);
     const nx = p.x + dx;
     const nz = p.z + dz;
     if (can(nx, nz)) { p.x = nx; p.z = nz; return 'ok'; }
@@ -1189,6 +1345,13 @@ export class Game {
   /** Find the nearest stealable thing (bike / parked car / live traffic car) & move the 3D marker. */
   _updateInteraction(dt) {
     const p = this.player;
+    this._interiorPrompt = null;
+    if (p.inside) {
+      this._interactTarget = null;
+      this._nearBike = null;
+      this.stealMarker.visible = false;
+      return;
+    }
     if (p.mode !== 'foot' || this.dying) {
       this._interactTarget = null;
       this._nearBike = null;
@@ -1217,6 +1380,19 @@ export class Game {
     }
     this._interactTarget = target;
     this._nearBike = target && target.kind === 'bike' ? target.bike : null;
+    // Street doors to enterable interiors (when nothing closer to steal)
+    if (!target) {
+      const door = this.interiors.doorNear(px, pz, 2.5);
+      if (door) {
+        this._interiorPrompt = { kind: 'enter', id: door.id, name: door.name };
+        const fx = Math.sin(door.door.yaw), fz = Math.cos(door.door.yaw);
+        this.stealMarker.visible = true;
+        this.stealMarker.position.set(door.door.x + fx * 0.9, 4.1 + Math.sin(this.time * 3.6) * 0.1, door.door.z + fz * 0.9);
+        this.stealMarker.rotation.y += dt * 2.0;
+        this.stealMarker.scale.setScalar(0.85);
+        return;
+      }
+    }
 
     // 3D marker above the target (lure toward the nearest bike if nothing is in reach yet)
     let mark = target;
@@ -1243,6 +1419,12 @@ export class Game {
     const p = this.player;
     if (p.actionCooldown > 0) return;
     if (p.mode === 'foot') {
+      if (p.inside) {
+        const pad = this.interiors.nearestPad(p.x, p.z, 1.75);
+        if (pad) this._useInteriorPad(pad);
+        return;
+      }
+      if (this._interiorPrompt) { this._enterInterior(this._interiorPrompt.id); return; }
       const t = this._interactTarget;
       if (!t) return;
       if (t.kind === 'bike') this._mountBike(t.bike);
@@ -1251,7 +1433,263 @@ export class Game {
     } else if (p.mode === 'bike') {
       this._dismountBike();
     } else if (p.mode === 'car') {
+      if (this._servicePrompt) { this._doService(); return; }
       this._exitCar();
+    }
+  }
+
+  _enterInterior(id) {
+    const p = this.player;
+    const spot = this.interiors.enter(id);
+    if (!spot) return;
+    const def = INTERIOR_BY_ID[id];
+    p.actionCooldown = 0.35;
+    p.inside = id;
+    p.mode = 'foot';
+    p.x = spot.x;
+    p.z = spot.z;
+    p.yaw = spot.yaw;
+    p.speed = 0;
+    p.steerVis = 0;
+    p.jumpY = 0;
+    p.jumpVel = 0;
+    p.grounded = true;
+    p.knockVx = 0;
+    p.knockVz = 0;
+    p.groundY = spot.y ?? INTERIOR_Y;
+    p.emotion = 'neutral';
+    this.stealMarker.visible = false;
+    this._interactTarget = null;
+    this._nearBike = null;
+    this._interiorPrompt = null;
+    this.pelican.setOnFoot(true);
+    this.pelican.root.scale.setScalar(PELICAN_SCALE);
+    this.pelican.root.position.set(p.x, p.groundY, p.z);
+    this.pelican.root.rotation.y = p.yaw;
+    this.audio.sfxDoor();
+    this.cameraCtrl.resetChase(this._viewState(0, 0), true);
+    this.hud.toast({ title: `进入 ${def.name}`, sub: '走到发光圆环上按 F 互动 · 门口可离开', icon: 'flag', variant: 'phase', duration: 2200 });
+    if (this.wantedStars > 0) this.hud.toast({ title: '躲起来了…', sub: '警察暂时找不到你，藏 4 秒后通缉会开始降温', icon: 'info', variant: 'phase', duration: 2400 });
+  }
+
+  _exitInterior() {
+    const p = this.player;
+    const id = p.inside;
+    if (!id) return;
+    const def = INTERIOR_BY_ID[id];
+    const d = def.door;
+    this.interiors.leave();
+    p.inside = null;
+    p.actionCooldown = 0.35;
+    p.mode = 'foot';
+    p.x = d.x + Math.sin(d.yaw) * 1.9;
+    p.z = d.z + Math.cos(d.yaw) * 1.9;
+    p.yaw = d.yaw;
+    p.speed = 0;
+    p.groundY = groundHeightAt(p.x, p.z);
+    p.jumpY = 0;
+    p.jumpVel = 0;
+    p.grounded = true;
+    p.knockVx = 0;
+    p.knockVz = 0;
+    this.pelican.root.position.set(p.x, p.groundY, p.z);
+    this.pelican.root.rotation.y = p.yaw;
+    this.audio.sfxDoor();
+    this.cameraCtrl.resetChase(this._viewState(0, 0), true);
+  }
+
+  _useInteriorPad(pad) {
+    const p = this.player;
+    const eco = this.economy;
+    const cost = pad.cost || 0;
+    p.actionCooldown = 0.35;
+    const pay = () => {
+      if (cost <= 0) return true;
+      if (!eco.spend(cost)) {
+        this.audio.sfxClick();
+        this.hud.toast({ title: '金币不足', sub: `需要 ¥${cost}`, icon: 'coin', variant: 'banana', duration: 1500 });
+        return false;
+      }
+      return true;
+    };
+    switch (pad.action) {
+      case 'exit':
+        this._exitInterior();
+        return;
+      case 'buySnack':
+        if (p.lives >= MAX_LIVES) { this.hud.toast({ title: '爱心已经满满的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+        if (!pay()) return;
+        p.lives = Math.min(MAX_LIVES, p.lives + 1);
+        this.hud.setLives(p.lives, false);
+        this.audio.sfxEat();
+        this.hud.toast({ title: '鱼干便当真香！', sub: `+1 ❤ · -¥${cost}`, icon: 'heart', variant: 'shield', duration: 1700 });
+        return;
+      case 'luckySnack': {
+        if (!pay()) return;
+        const pick = ['shield', 'magnet', 'boost'][Math.floor(Math.random() * 3)];
+        if (pick === 'shield') p.shieldT = SHIELD_DURATION;
+        else if (pick === 'magnet') p.magnetT = MAGNET_DURATION;
+        else this.tryBoost(true);
+        this.audio.sfxPowerUp(pick);
+        this.hud.powerUpToast(pick);
+        this.hud.toast({ title: '幸运鱼干！', sub: `随机道具：${pick === 'shield' ? '护盾' : pick === 'magnet' ? '磁铁' : '冲刺'} · -¥${cost}`, icon: 'sparkles', variant: 'combo', duration: 1700 });
+        return;
+      }
+      case 'buyMeal':
+        if (p.lives >= MAX_LIVES) { this.hud.toast({ title: '已经吃得饱饱的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+        if (!pay()) return;
+        p.lives = MAX_LIVES;
+        this.hud.setLives(p.lives, false);
+        this.audio.sfxEat();
+        this.hud.toast({ title: '海鲜大餐！', sub: `爱心回满 · -¥${cost}`, icon: 'heart', variant: 'combo', duration: 1900 });
+        return;
+      case 'rest':
+        if (p.lives >= MAX_LIVES) { this.hud.toast({ title: '精神满满，不用休息', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+        if (!pay()) return;
+        p.lives = Math.min(MAX_LIVES, p.lives + 1);
+        this.hud.setLives(p.lives, false);
+        this.audio.sfxClick();
+        this.hud.toast({ title: '在沙发上打了个盹', sub: `+1 ❤ · -¥${cost}`, icon: 'heart', variant: 'shield', duration: 1600 });
+        return;
+      case 'openOutfits':
+        this.audio.sfxButton();
+        this.menus.openOutfits();
+        return;
+      case 'openGarage':
+        this.audio.sfxButton();
+        this.menus.openGarage();
+        return;
+      case 'arcade':
+        this.menus.openArcade();
+        return;
+      default:
+        return;
+    }
+  }
+
+  _applyOutfit() {
+    const def = this.economy.activeOutfit();
+    if (this.pelican?.setOutfit) this.pelican.setOutfit(def);
+  }
+
+  /** Take an owned vehicle out of the garage: exit the garage and hop right in. */
+  _takeOwnedVehicle(id) {
+    const rec = this.economy.ownedById(id);
+    if (!rec) return;
+    const p = this.player;
+    if (p.inside) this._exitInterior();
+    const maxHp = this.economy.ownedMaxHp(rec);
+    const spots = [[256, -18, 0], [250, -18, 0], [262, -18, 0]];
+    const occupied = (x, z) => this.parkedCars.list.some((c) => !c.taken && Math.abs(c.x - x) < 4 && Math.abs(c.z - z) < 5);
+    const sp = spots.find(([x, z]) => !occupied(x, z)) || spots[0];
+    const prec = this.parkedCars.add(rec.type, rec.variant ?? 0, sp[0], sp[1], sp[2], {
+      owned: true, hp: maxHp, maxHp, upgrades: rec.upgrades, fuel: undefined,
+    });
+    // Teleport the pelican beside the car (usually already at the garage door)
+    p.x = sp[0] + 2.4;
+    p.z = sp[1] + 1.6;
+    p.yaw = Math.PI;
+    p.groundY = groundHeightAt(p.x, p.z);
+    p.actionCooldown = 0;
+    this._enterCar(prec, 'parked');
+    this.audio.sfxCash();
+  }
+
+  _bailOut(fine) {
+    const p = this.player;
+    if (!this.economy.spend(fine)) return;
+    this.economy.bump('arrests', 1);
+    this.economy.data.records.bailPaid = (this.economy.data.records.bailPaid || 0) + fine;
+    this.economy.save();
+    this.dying = false;
+    this.deathTimer = 0;
+    this.lastHitCause = 'crash';
+    this.police.reset();
+    this._resetWanted();
+    if (this.vehicle) { this._explodeVehicleQuiet?.(); }
+    this.vehicle = null;
+    this.spawn.playerVehicle = null;
+    if (p.currentBike) {
+      this.bikes.drop(p.currentBike, p.x, p.z, 0);
+      p.currentBike = null;
+    }
+    p.mode = 'foot';
+    p.inside = null;
+    this.interiors.leave();
+    p.x = 85;
+    p.z = -2.0;
+    p.yaw = Math.PI;
+    p.speed = 0;
+    p.groundY = groundHeightAt(p.x, p.z);
+    p.jumpY = 0;
+    p.jumpVel = 0;
+    p.grounded = true;
+    p.knockVx = 0;
+    p.knockVz = 0;
+    p.lives = MAX_LIVES;
+    p.invulnerable = 2.6;
+    p.boosting = false;
+    p.boostT = 0;
+    p.shieldT = 0;
+    this.pelican.setOnFoot(true);
+    this.pelican.root.scale.setScalar(PELICAN_SCALE);
+    this.pelican.root.visible = true;
+    this.pelican.root.position.set(p.x, p.groundY, p.z);
+    this.pelican.root.rotation.y = p.yaw;
+    this.state = GameState.PLAYING;
+    this._setAppState(GameState.PLAYING);
+    this.hud.show({ best: this.score.best, lives: MAX_LIVES, mode: 'foot' });
+    this.hud.setWanted(0);
+    this.hud.setLives(MAX_LIVES, false);
+    this.hud.clearTransient();
+    this._resetInputs();
+    this.cameraCtrl.resetChase(this._viewState(0, 0), true);
+    this.audio.setScene('PLAYING');
+    this.audio.sfxCash();
+    this.sky.setTimeOfDay((this.sky.hour + 1) % 24);
+    this.hud.toast({ title: '保释出狱！', sub: `缴纳保释金 ¥${fine} · 下次别被逮住啦`, icon: 'check', variant: 'combo', duration: 2600 });
+  }
+
+  _updateServicePrompt() {
+    const p = this.player;
+    this._servicePrompt = null;
+    if (p.mode !== 'car' || this.dying || !this.vehicle) return;
+    const v = this.vehicle;
+    // harbor gas station forecourt
+    if (Math.abs(v.x - 216) < 10.5 && v.z > 132 && v.z < 153) {
+      const missing = Math.max(0, v.maxFuel - v.fuel);
+      const cost = Math.ceil(missing * 0.5);
+      this._servicePrompt = { kind: 'fuel', label: missing > 0.5 ? `加油 ¥${cost}` : '油箱已满', cost, missing };
+      return;
+    }
+    // repair bay in front of the garage
+    if (Math.abs(v.x - 256) < 10.5 && v.z > -27 && v.z < -5) {
+      const missing = Math.max(0, v.maxHp - v.hp);
+      const cost = Math.ceil(missing * 0.8);
+      this._servicePrompt = { kind: 'repair', label: missing > 1 ? `修车 ¥${cost}` : '车况良好', cost, missing };
+    }
+  }
+
+  _doService() {
+    const sp = this._servicePrompt;
+    const v = this.vehicle;
+    if (!sp || !v) return;
+    if (sp.kind === 'fuel') {
+      if (sp.missing <= 0.5) { this.hud.toast({ title: '油箱已经满满的啦', icon: 'fuel', variant: 'info', duration: 1300 }); return; }
+      if (!this.economy || !this.economy.spend(sp.cost)) { this.hud.toast({ title: '金币不足', sub: `加油需要 ¥${sp.cost}`, icon: 'coin', variant: 'banana', duration: 1600 }); return; }
+      v.fuel = v.maxFuel;
+      v.lowFuelWarned = false;
+      this.audio.sfxRefuel?.();
+      this.hud.toast({ title: '加满油啦！', sub: `-¥${sp.cost} · 油箱 ${Math.round(v.maxFuel)} L`, icon: 'fuel', variant: 'boost', duration: 1800 });
+      this._floaterWorld({ text: `-¥${sp.cost}`, variant: 'golden', world: new THREE.Vector3(v.x, v.y + 1.8, v.z), lift: 1.1 });
+    } else if (sp.kind === 'repair') {
+      if (sp.missing <= 1) { this.hud.toast({ title: '车况良好，不用修', icon: 'wrench', variant: 'info', duration: 1300 }); return; }
+      if (!this.economy || !this.economy.spend(sp.cost)) { this.hud.toast({ title: '金币不足', sub: `修车需要 ¥${sp.cost}`, icon: 'coin', variant: 'banana', duration: 1600 }); return; }
+      v.hp = v.maxHp;
+      v.warnedLow = false;
+      this.audio.sfxRepair?.();
+      this.hud.toast({ title: '修好了，焕然一新！', sub: `-¥${sp.cost} · 耐久 ${v.maxHp}/${v.maxHp}`, icon: 'wrench', variant: 'boost', duration: 1800 });
+      this.effects.ring(this._v.hit.set(v.x, v.y + 0.9, v.z), [0x7be8ff, 0xffffff], 2.2, 14);
     }
   }
 
@@ -1330,7 +1768,9 @@ export class Game {
       const rec = this.parkedCars.take(source);
       dc = new DriveCar(rec.type, rec.variant, rec.x, rec.z, rec.yaw, {
         group: rec.mesh, proto: getCarPrototype(rec.type, rec.variant), parkedId: rec.id, hp: rec.hp,
+        maxHp: rec.maxHp, fuel: rec.fuel, upgrades: rec.upgrades || null,
       });
+      dc.velYaw = rec.yaw;
       dc.group.visible = true;
       if (rec.owned) newlyStolen = false;
     } else {
@@ -1364,22 +1804,35 @@ export class Game {
     this.pelican.root.scale.setScalar(CAR_PELICAN_SCALE);
     this.pelican.root.position.set(dc.x, dc.y, dc.z);
     this.pelican.root.rotation.y = dc.yaw;
-    this.audio.sfxHorn(0.28, dc.type === 'bus' || dc.type === 'delivery', 0, true);
+    this.audio.sfxHorn(0.28, ['bus', 'delivery', 'truck', 'firetruck', 'ambulance'].includes(dc.type), 0, true, dc.engineType);
     this.audio.sfxBell();
     this.cameraCtrl.addShake(0.12);
     const isPolice = dc.type === 'police';
+    const isOwned = kind === 'parked' && Boolean(source.owned);
     this.hud.toast({
-      title: isPolice ? '抢到警车！' : '抢到汽车！',
-      sub: `${CAR_LABELS[dc.type] || '汽车'}到手 · W 加速 · S 刹车/倒车 · 空格 鸣笛 · F 下车`,
+      title: isOwned ? '发动座驾！' : isPolice ? '抢到警车！' : '抢到汽车！',
+      sub: `${CAR_LABELS[dc.type] || '汽车'} · W 加速 · S 刹车/倒车 · A/D 转向 · 空格 鸣笛 · F 下车`,
       icon: 'car', variant: isPolice ? 'wanted' : 'boost', duration: 2400,
     });
     this.hud.setMode('car');
-    this._floaterWorld({ text: '抢车成功！', variant: 'golden', world: new THREE.Vector3(dc.x, dc.y + 1.7, dc.z), lift: 1.2 });
-    if (newlyStolen) {
+    this._floaterWorld({ text: isOwned ? '出发！' : '抢车成功！', variant: 'golden', world: new THREE.Vector3(dc.x, dc.y + 1.7, dc.z), lift: 1.2 });
+    // Changed vehicle while wanted → brief disguise (police lose track faster)
+    if (this.wantedStars > 0 && this._wantedVehicleKey) {
+      const key = `${dc.parkedId}:${dc.type}:${dc.variant}`;
+      if (key !== this._wantedVehicleKey && this._disguiseT <= 0) {
+        this._disguiseT = 14;
+        this._wantedEngaged = true;
+        this._policePressureT = this.elapsed - 5.5;
+        this.hud.toast({ title: '换车伪装！', sub: '警察暂时没认出你——保持低调 4 秒就会开始降温', icon: 'car', variant: 'phase', duration: 2200 });
+      }
+    }
+    if (p.inside) { p.inside = null; this.interiors.leave(); }
+    if (newlyStolen && !isOwned) {
       if (isPolice) this._addHeat(2, '当街抢走警车！');
       else if (kind === 'traffic') this._addHeat(1, '当街抢车！');
       else this._addHeat(1, '抢走汽车！');
     }
+    if (this.missions) this.missions.notify('carEnter', 1);
     this.cameraCtrl.resetChase(this._viewState(0, 0), true);
   }
 
@@ -1417,7 +1870,7 @@ export class Game {
     p.z = spot.z;
     p.yaw = v.yaw;
     p.speed = 0;
-    p.groundY = groundHeightAt(spot.x, spot.z);
+    p.groundY = groundHeightAt(spot.x, spot.z, v.y || 0);
     p.jumpY = 0;
     p.jumpVel = 0;
     p.grounded = true;
@@ -1432,6 +1885,7 @@ export class Game {
     this.pelican.root.rotation.y = p.yaw;
     this.audio.sfxClick();
     this.audio.sfxLand();
+    this.audio.setEngine(false, 'car', 0, 0);
     this.effects.jumpDust(this._v.hit.set(p.x, p.groundY + 0.05, p.z), 7, 0.9);
     this.hud.setMode('foot');
   }
@@ -1462,7 +1916,7 @@ export class Game {
   }
 
   _moveCarConstrained(v, dx, dz) {
-    const can = (x, z, yaw) => (isRoad(x, z, 1.0) || isCityWalkable(x, z, 1.0)) && !this._carOverlapsParked(v, x, z, yaw);
+    const can = (x, z, yaw) => (isRoad(x, z, 1.0) || isCityWalkable(x, z, 1.0, v.y || 0, false)) && !this._carOverlapsParked(v, x, z, yaw);
     const nx = v.x + dx;
     const nz = v.z + dz;
     if (can(nx, nz, v.yaw)) { v.x = nx; v.z = nz; return 'ok'; }
@@ -1476,7 +1930,14 @@ export class Game {
     const p = this.player;
     const v = this.vehicle;
     const st = VEHICLE_STATS[v.type] || VEHICLE_STATS.sedan;
-    const maxF = p.boosting ? st.max * 1.24 : st.max;
+    const up = v.upgrades || {};
+    const engLv = up.engine || 0;
+    const hLv = up.handling || 0;
+    const maxF = (p.boosting ? st.max * 1.24 : st.max) * (1 + 0.07 * engLv);
+    const accelMul = 1 + 0.1 * engLv;
+    const turnMul = 1 + 0.06 * hLv;
+    const grip = Math.max(0.55, st.grip * (1 + 0.07 * hLv));
+    const noFuel = v.fuel <= 0 && !this.dying;
     let target = 0;
     let accelIn = 0;
     if (this.dying) {
@@ -1484,42 +1945,97 @@ export class Game {
       accelIn = -0.6;
     } else if (this.keys.brake && !this.keys.accel) {
       if (v.speed > 0.5) { target = 0; accelIn = -1; }
-      else { target = -st.reverse; accelIn = -0.6; }
-    } else if (this.keys.accel && !this.keys.brake) {
+      else { target = -st.reverse * (1 + 0.05 * engLv); accelIn = -0.6; }
+    } else if (this.keys.accel && !this.keys.brake && !noFuel) {
       target = maxF;
       accelIn = 1;
     } else {
       accelIn = v.speed > 0.4 ? 0.1 : 0;
     }
-    const rate = target === 0 ? 2.4 : v.speed * target < 0 ? 9.5 : p.boosting ? st.accel * 1.5 : st.accel;
-    v.speed = damp(v.speed, target, rate, simDt);
+    const baseRate = target === 0 ? (this.keys.brake ? 4.8 : 2.7) : v.speed * target < 0 ? 10 : p.boosting ? st.accel * 1.5 : st.accel;
+    v.speed = damp(v.speed, target, baseRate * (target > 0.5 ? accelMul : 1), simDt);
     if (Math.abs(v.speed) < 0.04) v.speed = 0;
+    v.braking = (this.keys.brake && v.speed > 0.02) || (target === 0 && v.speed > 0.5 && accelIn < 0);
+    v.reversing = v.speed < -0.3;
+    // fuel consumption
+    if (!this.dying && v.fuel > 0) {
+      const burn = (0.14 + Math.abs(v.accelVis) * 0.85 + Math.abs(v.speed) * 0.022 + (p.boosting ? 0.6 : 0)) * simDt;
+      v.fuel = Math.max(0, v.fuel - burn);
+      if (!v.lowFuelWarned && v.fuel < v.maxFuel * 0.2) {
+        v.lowFuelWarned = true;
+        this.hud.toast({ title: '油量不足！', sub: '开到海港加油站按 F 加油 · 点击画面可打开导航任务', icon: 'fuel', variant: 'banana', duration: 2600 });
+      }
+      if (v.fuel <= 0) {
+        this.hud.toast({ title: '没油了！', sub: '车辆熄火——按 F 下车，加油站就在工业区北侧', icon: 'fuel', variant: 'banana', duration: 2600 });
+        this.audio.sfxClick();
+      }
+    }
     v.accelVis = damp(v.accelVis, accelIn, 6, dt);
-    v.steerVis = p.steerVis;
+    v.throttle = clamp(v.accelVis, 0, 1);
     p.accelVisual = v.accelVis;
+    v.steerVis = p.steerVis;
 
     // steering: speed sensitive, inverted when reversing
-    const spdK = clamp(Math.abs(v.speed) / 4.5, 0, 1) * (Math.abs(v.speed) > maxF * 0.82 ? 0.82 : 1);
-    v.yaw -= p.steerVis * st.turn * spdK * (v.speed < -0.25 ? -1 : 1) * simDt;
+    const spdK = clamp(Math.abs(v.speed) / 4.2, 0, 1) * (Math.abs(v.speed) > maxF * 0.84 ? 0.8 : 1);
+    const dirSign = v.speed < -0.25 ? -1 : 1;
+    v.yaw -= p.steerVis * st.turn * turnMul * spdK * dirSign * simDt;
 
-    const fx = Math.sin(v.yaw);
-    const fz = Math.cos(v.yaw);
+    // travel direction lags behind heading → drift when grip is low
+    const gripK = clamp(2.2 + grip * 5.2, 2, 10);
+    const slipErr = wrapAngle(v.yaw - v.velYaw);
+    v.velYaw += slipErr * (1 - Math.exp(-gripK * simDt));
+    if (Math.abs(v.speed) < 0.5) v.velYaw = v.yaw;
+    v.slip = wrapAngle(v.yaw - v.velYaw);
+    const spdNow = Math.abs(v.speed);
+    v.drifting = spdNow > 6.5 && Math.abs(v.slip) > 0.13;
+    if (v.drifting) {
+      v.driftTime += dt;
+      const pts = Math.abs(v.slip) * spdNow * dt * 3.2;
+      v.driftScore += pts;
+      v._driftAcc = (v._driftAcc || 0) + dt;
+      if (v._driftAcc > 0.045) {
+        v._driftAcc = 0;
+        const fx0 = Math.sin(v.yaw), fz0 = Math.cos(v.yaw);
+        const bx = v.x - fx0 * v.halfLength * 0.62;
+        const bz = v.z - fz0 * v.halfLength * 0.62;
+        const cs = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+        for (const side of [-1, 1]) {
+          const wx = bx + cs * side * v.halfWidth * 0.72;
+          const wz = bz - sn * side * v.halfWidth * 0.72;
+          this.effects.smoke(this._v.hit.set(wx, v.y + 0.28, wz), 0xd6dae0, 0.44);
+          this.effects.skidMark(wx, wz, v.yaw, v.halfWidth * 0.5);
+        }
+      }
+      if (this.elapsed - (this._carHitCd.get('screech') || -9) > 0.45) {
+        this._carHitCd.set('screech', this.elapsed);
+        this.audio.sfxSkid?.(0.32);
+      }
+      this.missions?.notify('drift', pts);
+    } else {
+      v.driftTime = Math.max(0, v.driftTime - dt * 2);
+    }
+
+    const fx = Math.sin(v.velYaw);
+    const fz = Math.cos(v.velYaw);
     const step = v.speed * simDt;
     if (Math.abs(step) > 0.0005) {
       const res = this._moveCarConstrained(v, fx * step, fz * step);
       if (res === 'blocked') {
         const impact = Math.abs(v.speed);
-        v.speed *= -0.16;
+        v.speed *= -0.2;
+        v.velYaw = v.yaw;
+        v.shakeT = Math.max(v.shakeT, Math.min(0.5, impact * 0.05));
         if (impact > 4.2) {
           this.cameraCtrl.addShake(Math.min(0.8, impact * 0.055));
           this.audio.sfxCrash();
-          this.effects.burst(this._v.hit.set(v.x + fx * (v.halfLength * 0.8), v.y + 0.7, v.z + fz * (v.halfLength * 0.8)), { count: 8, colors: [0xffd23f, 0xffffff, 0x9aa4b2], speed: [2, 5], up: 3, size: [0.14, 0.28], life: [0.25, 0.45], gravity: 7, radius: 0.3 });
+          this.effects.burst(this._v.hit.set(v.x + fx * (v.halfLength * 0.8), v.y + 0.7, v.z + fz * (v.halfLength * 0.8)), { count: 10, colors: [0xffd23f, 0xffffff, 0x9aa4b2, 0xff7a1a], speed: [2, 6], up: 3, size: [0.14, 0.3], life: [0.25, 0.5], gravity: 7, radius: 0.3 });
           this._damageVehicle(impact > 9 ? 14 : 6);
         }
       } else if (res === 'slide') {
+        v.velYaw += wrapAngle(v.yaw - v.velYaw) * Math.min(1, dt * 8);
         if (Math.abs(v.speed) > 5 && this.elapsed - (this._carHitCd.get('scrapeT') || -9) > 0.25) {
           this._carHitCd.set('scrapeT', this.elapsed);
-          this.effects.burst(this._v.hit.set(v.x + fx * (v.halfLength * 0.7), v.y + 0.5, v.z + fz * (v.halfLength * 0.7)), { count: 4, colors: [0xffd23f, 0xffffff], speed: [1, 3], up: 2.2, size: [0.1, 0.2], life: [0.2, 0.35], gravity: 8, radius: 0.2 });
+          this.effects.burst(this._v.hit.set(v.x + fx * (v.halfLength * 0.7), v.y + 0.5, v.z + fz * (v.halfLength * 0.7)), { count: 5, colors: [0xffd23f, 0xffffff, 0xff8a3c], speed: [1.5, 3.5], up: 2.4, size: [0.1, 0.22], life: [0.2, 0.4], gravity: 8, radius: 0.2 });
           this._damageVehicle(1.5);
         }
         v.speed *= Math.max(0, 1 - 1.25 * dt);
@@ -1527,16 +2043,38 @@ export class Game {
     }
 
     v.spin += (v.speed * simDt) / (v.wheelRadius || 0.33);
-    v.y = damp(v.y, groundHeightAt(v.x, v.z), 14, dt);
-    v.group.position.set(v.x, v.y + 0.03, v.z);
-    v.group.rotation.set(0, v.yaw, -p.steerVis * spdK * 0.028);
+    v.y = damp(v.y, groundHeightAt(v.x, v.z, v.y || 0), 14, dt);
 
-    // damage smoke
+    // suspension: body roll from cornering, pitch from acceleration / braking, collision shake
+    const lean = p.steerVis * spdK * (0.05 + 0.022 * clamp(spdNow / 16, 0, 1)) * (1.4 - Math.min(1.1, grip) * 0.45) + clamp(v.slip, -0.5, 0.5) * 0.2;
+    v.roll = damp(v.roll, lean, 8, dt);
+    const targetPitch = -v.accelVis * 0.034 + (v.braking ? 0.045 : 0);
+    v.pitch = damp(v.pitch, targetPitch, 7, dt);
+    let shR = 0, shP = 0;
+    if (v.shakeT > 0) {
+      v.shakeT = Math.max(0, v.shakeT - dt);
+      shR = Math.sin(this.elapsed * 62) * v.shakeT * 0.2;
+      shP = Math.cos(this.elapsed * 55) * v.shakeT * 0.12;
+    }
+    v.group.position.set(v.x, v.y + 0.03, v.z);
+    v.group.rotation.set(v.pitch + shP, v.yaw, v.roll + shR);
+    // working lights
+    v.setNight(Math.max(this.sky.night, this.sky.storm * 0.55));
+    v.updateLights(dt, p.steerVis, v.braking, v.reversing);
+
+    // damage smoke & fire
     if (v.hp < 50) {
       v.smokeAcc += dt * (v.hp < 22 ? 13 : 6.5);
       while (v.smokeAcc >= 1) {
         v.smokeAcc -= 1;
-        this.effects.smoke(this._v.hit.set(v.x + fx * (v.halfLength * 0.72) + rand(-0.25, 0.25), v.y + 1.0, v.z + fz * (v.halfLength * 0.72) + rand(-0.25, 0.25)), v.hp < 22 ? 0x4b5563 : 0x9ca3af, 0.55);
+        this.effects.smoke(this._v.hit.set(v.x + Math.sin(v.yaw) * (v.halfLength * 0.72) + rand(-0.25, 0.25), v.y + 1.0, v.z + Math.cos(v.yaw) * (v.halfLength * 0.72) + rand(-0.25, 0.25)), v.hp < 22 ? 0x4b5563 : 0x9ca3af, 0.55);
+      }
+    }
+    if (v.hp < 20) {
+      v.fireAcc += dt * 13;
+      while (v.fireAcc >= 1) {
+        v.fireAcc -= 1;
+        this.effects.flame(this._v.hit.set(v.x + Math.sin(v.yaw) * (v.halfLength * 0.62) + rand(-0.2, 0.2), v.y + 1.05, v.z + Math.cos(v.yaw) * (v.halfLength * 0.62) + rand(-0.2, 0.2)));
       }
     }
 
@@ -1736,6 +2274,7 @@ export class Game {
     if (p.mode !== 'foot' || p.attackCooldown > 0) return;
     p.attackCooldown = 0.34;
     this.pelican.triggerPunch();
+    this.lastAttackT = this.elapsed;
     const fx = Math.sin(p.yaw);
     const fz = Math.cos(p.yaw);
 
@@ -1753,6 +2292,8 @@ export class Game {
         this.audio.sfxHorn(0.2, false, 0, true);
         this.pedestrians.alarm(thug.x, thug.z, 9);
         this._addHeat(0.6, '街头斗殴！');
+        this.economy.bump('ko', 1);
+        this.missions?.notify('ko', 1);
       } else {
         // stay staggered briefly (hit-stun + knockback from hitByPlayer) before chasing again
         this.pedestrians.alarm(thug.x, thug.z, 7);
@@ -1814,6 +2355,12 @@ export class Game {
     const prevStars = this.wantedStars;
     this.heat = Math.min(5, this.heat + amount);
     this.lastCrimeT = this.elapsed;
+    if (prevStars === 0) {
+      const v = this.vehicle;
+      this._wantedVehicleKey = v ? `${v.parkedId}:${v.type}:${v.variant}` : 'foot';
+      this._disguiseT = 0;
+      this._hiddenT = 0;
+    }
     const stars = Math.min(5, Math.max(prevStars, Math.floor(this.heat + 1e-4)));
     if (stars > prevStars) {
       this.wantedStars = stars;
@@ -1834,12 +2381,40 @@ export class Game {
     this._lastHeatToastT = -9;
     this._wantedEngaged = false;
     this._policePressureT = -99;
+    this._hiddenT = 0;
+    this._disguiseT = 0;
+    this._wantedVehicleKey = null;
     this.hud.setWanted(0);
     this.audio.setSiren(false, 0);
   }
 
   _updateWanted(dt) {
     if (this.wantedStars <= 0 && this.heat <= 0) return;
+    if (this._disguiseT > 0) this._disguiseT = Math.max(0, this._disguiseT - dt);
+    const hidden = Boolean(this.player.inside);
+    const decay = (rate) => {
+      this.heat = Math.max(0, this.heat - dt * rate);
+      const stars = Math.min(this.wantedStars, Math.floor(this.heat + 1e-4));
+      if (stars !== this.wantedStars) {
+        const prev = this.wantedStars;
+        this.wantedStars = stars;
+        this.hud.setWanted(stars, false);
+        if (stars === 0 && prev > 0) {
+          this.hud.toast({ title: '通缉解除！', sub: '风声过去了，继续在城市里自由行动吧', icon: 'check', variant: 'combo', duration: 2000 });
+          this.audio.sfxClick();
+        }
+      }
+    };
+    // Hiding indoors: the police lose sight of you; after 4s out of view the heat cools fast.
+    if (hidden) {
+      this._wantedEngaged = true;
+      this._hiddenT += dt;
+      if (this._hiddenT > 4 && this.elapsed - this.lastCrimeT > 3) {
+        decay(0.2);
+      }
+      return;
+    }
+    this._hiddenT = 0;
     const nearest = this.police.nearest;
     // Police pressure: while a cruiser is closing in (or already on you) the
     // escape timer is frozen, so a wanted level never cools down before the
@@ -1856,19 +2431,11 @@ export class Game {
       this._wantedEngaged = true;
     }
     // Both the crime timer and the police-pressure timer must have been quiet for 7s
+    // (a successful vehicle swap / disguise shortens this to 4s and keeps cruisers further away).
     const calm = Math.min(this.elapsed - this.lastCrimeT, this.elapsed - this._policePressureT);
-    if (calm > 7 && nearest > 16) {
-      this.heat = Math.max(0, this.heat - dt * (this.player.mode === 'car' ? 0.09 : 0.13));
-      const stars = Math.min(this.wantedStars, Math.floor(this.heat + 1e-4));
-      if (stars !== this.wantedStars) {
-        const prev = this.wantedStars;
-        this.wantedStars = stars;
-        this.hud.setWanted(stars, false);
-        if (stars === 0 && prev > 0) {
-          this.hud.toast({ title: '通缉解除！', sub: '风声过去了，继续在城市里自由行动吧', icon: 'check', variant: 'combo', duration: 2000 });
-          this.audio.sfxClick();
-        }
-      }
+    const need = this._disguiseT > 0 ? 4 : 7;
+    if (calm > need && nearest > (this._disguiseT > 0 ? 12 : 16)) {
+      decay(this.player.mode === 'car' ? 0.09 : 0.13);
     }
   }
 
@@ -1917,6 +2484,9 @@ export class Game {
   _onPoliceHitPlayer(cop) {
     const p = this.player;
     if (this.dying) return;
+    // Contact always counts as the police catching up with you
+    this._wantedEngaged = true;
+    this._policePressureT = this.elapsed;
     const hitPos = new THREE.Vector3(cop.x, (p.groundY || 0) + 0.9, cop.z);
     this.audio.sfxHorn(0.3, false, 0, true);
     this.audio.sfxCrash();
@@ -2015,6 +2585,7 @@ export class Game {
       if (dx * dx + dz * dz > it.r * it.r) continue;
       p.visited.add(i);
       const bonus = this.score.addDiscover(20);
+      this.missions?.notify('discover', 1);
       const wp = this._v.hit.set(it.x, 0.9, it.z);
       this.effects.ring(wp, [0xffe066, 0x7be8ff, 0xffffff], 2.2, 12);
       this.effects.burst(wp, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.2], up: 3.2, size: [0.16, 0.3], life: [0.4, 0.65], gravity: 5, radius: 0.5 });
@@ -2043,6 +2614,8 @@ export class Game {
       fish.beginCollect();
       const def = FISH_TYPES[fish.type] || FISH_TYPES.small;
       const pts = this.score.addFish(fish.type);
+      this.economy.bump('fish', 1);
+      this.missions?.notify('fish', 1);
       const pos = new THREE.Vector3(fish.x, fish.y || 1, fish.z);
       this.effects.collectFish(pos, fish.type);
       this.audio.sfxCollect(fish.type);
@@ -2110,6 +2683,7 @@ export class Game {
     if (this._jumpOver.has(key)) return;
     this._jumpOver.add(key);
     const bonus = this.score.addStunt(JUMP_STUNT_BONUS);
+    this.missions?.notify('flyover', 1);
     this.effects.burst(hitPos, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.6], up: 3.4, size: [0.16, 0.32], life: [0.4, 0.65], gravity: 5, radius: 0.45 });
     this.effects.ring(hitPos, [0xffe066, 0xffffff], 1.7, 8);
     this.audio.sfxStunt();

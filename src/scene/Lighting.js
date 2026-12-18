@@ -19,6 +19,9 @@ export class Lighting {
     this.ambient = new THREE.AmbientLight(0xfff2df, 0.22);
     scene.add(this.ambient);
 
+    this.activeDir = SUN_DIRECTION.clone();
+    this._sx = 0;
+    this._sz = 0;
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.55);
     this.sun.position.copy(SUN_DIRECTION).multiplyScalar(95);
     this.sun.target.position.set(0, 0, 0);
@@ -74,9 +77,22 @@ export class Lighting {
     if (sx === this._followX && sz === this._followZ) return;
     this._followX = sx;
     this._followZ = sz;
+    this._sx = sx;
+    this._sz = sz;
     this.sun.target.position.set(sx, 0, sz);
-    this.sun.position.set(sx + SUN_DIRECTION.x * 95, SUN_DIRECTION.y * 95, sz + SUN_DIRECTION.z * 95);
+    this._placeSun();
     this.sun.target.updateMatrixWorld();
+  }
+
+  _placeSun() {
+    const d = this.activeDir;
+    this.sun.position.set(this._sx + d.x * 95, Math.max(9, d.y * 95), this._sz + d.z * 95);
+  }
+
+  /** Day/night system drives the sun (or moon) direction here. */
+  setSunDirection(dir) {
+    this.activeDir.copy(dir);
+    this._placeSun();
   }
 
   applyQuality(quality) {

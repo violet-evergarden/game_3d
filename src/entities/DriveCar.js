@@ -1,18 +1,38 @@
 import * as THREE from 'three';
 import { getCarPrototype } from './TrafficCar.js';
 import { groundHeightAt } from '../game/walkArea.js';
+import { clamp, damp } from '../utils/math.js';
 
-/** Handling & durability per vehicle type (for the player-driven cars). */
+/**
+ * Handling, durability & economy stats for every drivable vehicle type.
+ * max / reverse in m/s, accel / turn as responsiveness, mass scales collision
+ * feel & push, grip > 1 sticks to the road, < 1 slides (drifting).
+ */
 export const VEHICLE_STATS = {
-  sedan: { max: 13.8, reverse: 5.0, accel: 5.2, turn: 2.0, hp: 100 },
-  taxi: { max: 13.8, reverse: 5.0, accel: 5.2, turn: 2.0, hp: 100 },
-  sport: { max: 17.4, reverse: 5.4, accel: 6.6, turn: 2.1, hp: 85 },
-  delivery: { max: 12.4, reverse: 4.6, accel: 4.8, turn: 1.75, hp: 125 },
-  bus: { max: 11.2, reverse: 4.0, accel: 4.0, turn: 1.45, hp: 180 },
-  police: { max: 15.4, reverse: 5.2, accel: 5.8, turn: 2.05, hp: 120 },
+  sedan: { max: 13.8, reverse: 5.0, accel: 5.2, turn: 2.0, hp: 100, mass: 1.0, grip: 1.05, fuel: 45, engine: 'car' },
+  taxi: { max: 13.8, reverse: 5.0, accel: 5.2, turn: 2.0, hp: 100, mass: 1.0, grip: 1.05, fuel: 45, engine: 'car' },
+  sport: { max: 17.6, reverse: 5.4, accel: 6.7, turn: 2.15, hp: 85, mass: 0.85, grip: 0.8, fuel: 50, engine: 'sport' },
+  suv: { max: 14.2, reverse: 5.0, accel: 4.9, turn: 1.8, hp: 135, mass: 1.4, grip: 1.22, fuel: 60, engine: 'truck' },
+  moto: { max: 19.2, reverse: 3.6, accel: 8.6, turn: 2.75, hp: 55, mass: 0.45, grip: 0.9, fuel: 22, engine: 'moto' },
+  delivery: { max: 12.4, reverse: 4.6, accel: 4.8, turn: 1.75, hp: 125, mass: 1.25, grip: 1.0, fuel: 50, engine: 'van' },
+  truck: { max: 11.0, reverse: 4.0, accel: 3.8, turn: 1.45, hp: 185, mass: 2.1, grip: 1.05, fuel: 80, engine: 'truck' },
+  bus: { max: 11.2, reverse: 4.0, accel: 4.0, turn: 1.45, hp: 180, mass: 2.1, grip: 1.05, fuel: 85, engine: 'bus' },
+  police: { max: 15.4, reverse: 5.2, accel: 5.8, turn: 2.05, hp: 120, mass: 1.1, grip: 1.08, fuel: 55, engine: 'car' },
+  ambulance: { max: 13.4, reverse: 4.7, accel: 4.9, turn: 1.72, hp: 150, mass: 1.6, grip: 1.02, fuel: 65, engine: 'van' },
+  firetruck: { max: 11.8, reverse: 4.2, accel: 4.2, turn: 1.35, hp: 220, mass: 2.8, grip: 1.05, fuel: 90, engine: 'bus' },
 };
 
-export const CAR_LABELS = { sedan: '轿车', taxi: '出租车', sport: '跑车', delivery: '快递车', bus: '公交车', police: '警车' };
+export const CAR_LABELS = {
+  sedan: '轿车', taxi: '出租车', sport: '跑车', suv: '越野车', moto: '摩托车', delivery: '快递车',
+  truck: '货车', bus: '公交车', police: '警车', ambulance: '救护车', firetruck: '消防车',
+};
+
+/** Showroom prices (coins) for the garage / car shop. */
+export const CAR_PRICES = {
+  sedan: 600, taxi: 750, sport: 1800, suv: 1100, moto: 850, delivery: 1000,
+  truck: 1500, bus: 1600, ambulance: 1900, firetruck: 2600, police: 3200,
+};
+export const CAR_SHOP_ORDER = ['moto', 'sedan', 'taxi', 'suv', 'delivery', 'sport', 'truck', 'ambulance', 'bus', 'firetruck', 'police'];
 
 /** Build a fresh drivable car body from the shared prototypes. */
 export function makeCarMesh(type, variant = 0) {
@@ -52,17 +72,23 @@ export class ParkedCars {
       { type: 'sedan', variant: 1, x: 10.2, z: 34 - O, yaw: -Math.PI / 2 },
       // Central park north curb (street z = 0)
       { type: 'sport', variant: 0, x: 13.2, z: O, yaw: Math.PI / 2 },
+      { type: 'moto', variant: 0, x: 30.0, z: O, yaw: Math.PI / 2 },
       { type: 'delivery', variant: 0, x: -10.5, z: O, yaw: Math.PI / 2 },
       // West district / street court
       { type: 'sport', variant: 1, x: -85.0, z: O, yaw: Math.PI / 2 },
       { type: 'sedan', variant: 4, x: -85.0, z: -34 + O, yaw: Math.PI / 2 },
+      { type: 'suv', variant: 0, x: -51.0, z: 34 - O, yaw: -Math.PI / 2 },
+      { type: 'truck', variant: 1, x: -51.0, z: -34 + O, yaw: Math.PI / 2 },
       // East district
       { type: 'sedan', variant: 0, x: -24.0, z: -34 + O, yaw: Math.PI / 2 },
       { type: 'sedan', variant: 2, x: 51.0, z: -34 + O, yaw: Math.PI / 2 },
+      { type: 'ambulance', variant: 0, x: 51.0, z: 34 - O, yaw: -Math.PI / 2 },
       // Outside the police station (police cruiser — stealing it is extra naughty)
       { type: 'police', variant: 0, x: 85.0, z: -O, yaw: -Math.PI / 2 },
       // South-east side street
       { type: 'delivery', variant: 1, x: 68 + O, z: 51.0, yaw: Math.PI },
+      // Outer harbor district: fire engine parked by the z=60 road
+      { type: 'firetruck', variant: 0, x: 256.0, z: 55.82, yaw: -Math.PI / 2 },
     ];
     for (const s of spots) this.add(s.type, s.variant, s.x, s.z, s.yaw, { home: { ...s } });
   }
@@ -78,6 +104,8 @@ export class ParkedCars {
       taken: false,
       hp: VEHICLE_STATS[type]?.hp ?? 100,
       maxHp: VEHICLE_STATS[type]?.hp ?? 100,
+      fuel: undefined,
+      temp: false,
       ...shape,
       group,
       mesh: group,
@@ -96,7 +124,7 @@ export class ParkedCars {
   park(vehicle) {
     let car = this.list.find((c) => c.taken && c.id === vehicle.parkedId);
     if (!car) {
-      car = { id: this._nextId++, home: null, taken: true };
+      car = { id: this._nextId++, home: null, taken: true, temp: true };
       this.list.push(car);
     }
     if (vehicle.group.parent !== this.group) this.group.add(vehicle.group);
@@ -115,8 +143,11 @@ export class ParkedCars {
     car.y = groundHeightAt(vehicle.x, vehicle.z);
     car.hp = Math.max(10, vehicle.hp);
     car.maxHp = vehicle.maxHp;
-    car.taken = false;
+    car.fuel = vehicle.fuel;
     car.spin = 0;
+    car.taken = false;
+    // wipe active-light materials back to an idle look
+    vehicle.setParked?.();
     car.mesh.visible = true;
     car.mesh.position.set(car.x, car.y + 0.03, car.z);
     car.mesh.rotation.set(0, car.yaw, 0);
@@ -130,6 +161,7 @@ export class ParkedCars {
     let bd = maxDist;
     for (const c of this.list) {
       if (c.taken) continue;
+      if (c.x < x - maxDist - 4 || c.x > x + maxDist + 4 || c.z < z - maxDist - 4 || c.z > z + maxDist + 4) continue;
       const dx = x - c.x;
       const dz = z - c.z;
       const cs = Math.cos(c.yaw);
@@ -148,7 +180,7 @@ export class ParkedCars {
   hitTest(cx, cz, r, skipId = -1) {
     for (const c of this.list) {
       if (c.taken || c.id === skipId) continue;
-      if (c.x < cx - r - 3.2 || c.x > cx + r + 3.2 || c.z < cz - r - 3.2 || c.z > cz + r + 3.2) continue;
+      if (c.x < cx - r - 5 || c.x > cx + r + 5 || c.z < cz - r - 5 || c.z > cz + r + 5) continue;
       const dx = cx - c.x;
       const dz = cz - c.z;
       const cs = Math.cos(c.yaw);
@@ -182,8 +214,9 @@ export class ParkedCars {
       c.mesh.visible = true;
       c.taken = false;
       c.owned = false;
-      c.hp = c.maxHp;
       c.maxHp = VEHICLE_STATS[c.type]?.hp ?? 100;
+      c.hp = c.maxHp;
+      c.fuel = undefined;
       c.y = groundHeightAt(c.x, c.z);
       c.mesh.position.set(c.x, c.y + 0.03, c.z);
       c.mesh.rotation.set(0, c.yaw, 0);
@@ -193,7 +226,8 @@ export class ParkedCars {
 
 /**
  * The car currently driven by the player. Wraps a prototype mesh + the same
- * wheel/shadow hooks SpawnSystem uses for traffic cars.
+ * wheel/shadow hooks SpawnSystem uses, plus working tail/brake/turn lights, a
+ * headlight, steering wheel, suspension tilt, drift state and fuel.
  */
 export class DriveCar {
   constructor(type, variant, x, z, yaw, opts = {}) {
@@ -203,11 +237,17 @@ export class DriveCar {
     this.variant = variant;
     this.parkedId = opts.parkedId ?? -1;
     Object.assign(this, shape);
+    const st = (this.stats = VEHICLE_STATS[type] || VEHICLE_STATS.sedan);
+    this.mass = st.mass;
+    this.grip = st.grip;
+    this.engineType = st.engine;
+    this.upgrades = opts.upgrades || null;
     this.group = group;
+    this.group.rotation.order = 'YXZ';
     this.group.position.set(x, 0.03, z);
     this.group.rotation.set(0, yaw, 0);
     this.group.visible = true;
-    this.group.traverse((c) => { if (c.isMesh) c.castShadow = true; c.receiveShadow = false; });
+    this.group.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = false; } });
     this.x = x;
     this.z = z;
     this.yaw = yaw;
@@ -215,12 +255,133 @@ export class DriveCar {
     this.speed = 0;
     this.steerVis = 0;
     this.spin = 0;
-    this.hp = opts.hp ?? VEHICLE_STATS[type]?.hp ?? 100;
-    this.maxHp = VEHICLE_STATS[type]?.hp ?? 100;
+    this.hp = opts.hp ?? st.hp;
+    this.maxHp = opts.maxHp ?? st.hp;
+    this.fuel = opts.fuel ?? st.fuel;
+    this.maxFuel = st.fuel;
     this.accelVis = 0;
     this.crashCooldown = 0;
     this.warnedLow = false;
+    this.lowFuelWarned = false;
     this.smokeAcc = 0;
+    this.fireAcc = 0;
     this.active = true;
+    // dynamics
+    this.velYaw = yaw;
+    this.slip = 0;
+    this.drifting = false;
+    this.driftScore = 0;
+    this.driftTime = 0;
+    this.roll = 0;
+    this.pitch = 0;
+    this.shakeT = 0;
+    this.braking = false;
+    this.reversing = false;
+    this.throttle = 0;
+    this.steerSpeed = 0;
+    this._night = 0;
+    this._blink = 0;
+    this._buildRig(type);
+  }
+
+  /** Working lights, headlight beam, steering wheel and turn signals. */
+  _buildRig(type) {
+    const g = this.group;
+    const hw = this.halfWidth;
+    const hl = this.halfLength;
+    const isMoto = type === 'moto';
+    const rig = new THREE.Group();
+    rig.name = 'DriveRig';
+    const box = (w, h, d, mat, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      rig.add(m);
+      return m;
+    };
+    // own materials so every car lights up independently
+    this.brakeMat = new THREE.MeshBasicMaterial({ color: 0x9c1a12, toneMapped: false });
+    this.indLMat = new THREE.MeshBasicMaterial({ color: 0x3a2408, toneMapped: false });
+    this.indRMat = new THREE.MeshBasicMaterial({ color: 0x3a2408, toneMapped: false });
+    this.revMat = new THREE.MeshBasicMaterial({ color: 0x33383f, toneMapped: false });
+    this.headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.2, 1.7), toneMapped: false });
+    const tailY = isMoto ? 0.98 : Math.min(0.95, this.height * 0.52);
+    if (isMoto) {
+      box(0.16, 0.08, 0.05, this.brakeMat, 0, tailY, -hl - 0.02);
+      box(0.11, 0.1, 0.05, this.headMat, 0, 1.08, hl + 0.02);
+      box(0.06, 0.06, 0.05, this.indLMat, 0.16, 0.96, -hl + 0.04);
+      box(0.06, 0.06, 0.05, this.indRMat, -0.16, 0.96, -hl + 0.04);
+    } else {
+      const sx = hw * 0.6;
+      box(0.34, 0.13, 0.05, this.brakeMat, sx, tailY, -hl - 0.02);
+      box(0.34, 0.13, 0.05, this.brakeMat, -sx, tailY, -hl - 0.02);
+      box(0.1, 0.11, 0.05, this.indLMat, hw * 0.86, tailY + 0.02, -hl - 0.005);
+      box(0.1, 0.11, 0.05, this.indRMat, -hw * 0.86, tailY + 0.02, -hl - 0.005);
+      box(0.2, 0.09, 0.05, this.revMat, hw * 0.34, tailY - 0.13, -hl - 0.02);
+      box(0.2, 0.09, 0.05, this.revMat, -hw * 0.34, tailY - 0.13, -hl - 0.02);
+      box(0.3, 0.15, 0.05, this.headMat, sx, 0.8, hl + 0.015);
+      box(0.3, 0.15, 0.05, this.headMat, -sx, 0.8, hl + 0.015);
+    }
+    rig.traverse((c) => { if (c.isMesh) c.castShadow = false; });
+    g.add(rig);
+
+    // headlight beam (night / bad weather)
+    const spot = new THREE.SpotLight(0xfff1c9, 0, 46, 0.56, 0.65, 1.1);
+    spot.position.set(0, 1.05, hl * 0.6);
+    spot.target.position.set(0, 0.2, hl + 15);
+    spot.castShadow = false;
+    g.add(spot);
+    g.add(spot.target);
+    this.headSpot = spot;
+
+    // steering wheel in front of the pelican driver (not for motorcycle)
+    if (!isMoto) {
+      const pivot = new THREE.Group();
+      pivot.position.set(0, Math.min(1.16, this.height * 0.56), hl * 0.13);
+      pivot.rotation.x = -0.5;
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.028, 7, 18), new THREE.MeshStandardMaterial({ color: 0x2b3340, roughness: 0.6 }));
+      wheel.castShadow = false;
+      const hub = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.03, 0.03), new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.5 }));
+      wheel.add(hub);
+      pivot.add(wheel);
+      g.add(pivot);
+      this.steerWheel = wheel;
+    }
+  }
+
+  /** Applied by the game every frame (0 = day, 1 = deep night / heavy storm). */
+  setNight(k) {
+    this._night = k;
+    if (this.headSpot) this.headSpot.intensity = Math.max(0, Math.min(1, k)) * 62;
+  }
+
+  /** Reset dynamic light states when parked. */
+  setParked() {
+    this.setNight(0);
+    if (this.brakeMat) this.brakeMat.color.setRGB(0.55, 0.08, 0.06);
+    if (this.indLMat) this.indLMat.color.setRGB(0.2, 0.12, 0.04);
+    if (this.indRMat) this.indRMat.color.setRGB(0.2, 0.12, 0.04);
+    if (this.revMat) this.revMat.color.setRGB(0.18, 0.19, 0.2);
+    if (this.headMat) this.headMat.color.setRGB(1.6, 1.5, 1.25);
+    this.group.rotation.set(0, this.yaw, 0);
+    this.group.position.y = this.y + 0.03;
+  }
+
+  /** Per-frame light animation: brake, turn indicators, reverse light, steering wheel. */
+  updateLights(dt, steerInput, braking, reversing) {
+    const t = (this._blink += dt);
+    const blinkOn = (t % 0.62) < 0.34;
+    if (this.brakeMat) {
+      if (braking || this.braking) this.brakeMat.color.setRGB(3.4, 0.26, 0.15);
+      else this.brakeMat.color.setRGB(0.9, 0.11, 0.08);
+    }
+    const leftOn = steerInput < -0.2 && blinkOn;
+    const rightOn = steerInput > 0.2 && blinkOn;
+    if (this.indLMat) this.indLMat.color.setRGB(leftOn ? 3.0 : 0.2, leftOn ? 1.45 : 0.12, leftOn ? 0.12 : 0.04);
+    if (this.indRMat) this.indRMat.color.setRGB(rightOn ? 3.0 : 0.2, rightOn ? 1.45 : 0.12, rightOn ? 0.12 : 0.04);
+    if (this.revMat) {
+      if (reversing) this.revMat.color.setRGB(1.9, 1.9, 1.8);
+      else this.revMat.color.setRGB(0.2, 0.21, 0.22);
+    }
+    if (this.steerWheel) this.steerWheel.rotation.z = -steerInput * 1.7;
   }
 }

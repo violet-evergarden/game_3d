@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride：一款 GTA 风格的 3D 卡通城市冒险——鹈鹕步行出门，抢自行车、偷汽车、街头斗殴、躲避警车追捕，在 7×7 街道网格与环城大道上自由探索，走遍 53 个路口！" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 2.0：一款 GTA 风格的 3D 卡通开放世界——在 7×7 街区、环城大道与海港沙滩之间自由探索；昼夜更替与动态天气，11 种车辆可抢可买可改装，5 处可进入室内，13 个主线/支线/竞速/配送任务，巡逻警车、路障、伪装与保释系统等你来体验！" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -117,6 +117,10 @@
               </div>
             </div>
             <div class="powerup-stack" id="powerup-stack"></div>
+            <div class="coin-row" id="coin-row">
+              <span class="coin-chip" id="coin-chip" title="金币"><span class="coin-ico"></span><b id="hud-coins">500</b></span>
+              <span class="env-chip" id="env-chip" title="时间与天气"><span class="env-ico" id="env-ico">☀</span><span id="env-time">09:00</span><span class="env-dot">·</span><span id="env-label">晴天</span></span>
+            </div>
           </div>
 
           <div class="hud-center">
@@ -132,6 +136,10 @@
 
           <div class="hud-right">
             <div class="hud-actions">
+              <button id="btn-missions" class="icon-btn icon-btn-wide" type="button" aria-label="任务面板" title="任务面板 (M)">
+                <span data-icon="flag"></span>
+                <span class="view-tag">任务 M</span>
+              </button>
               <button id="btn-camera" class="icon-btn" type="button" aria-label="切换视角" title="切换俯视视角 (C)">
                 <span data-icon="camera"></span>
                 <span class="view-tag" id="view-tag">追尾</span>
@@ -162,6 +170,20 @@
         </div>
 
         <div class="wanted" id="wanted" aria-label="通缉等级" aria-hidden="true"></div>
+        <div class="mission-tracker" id="mission-tracker" aria-live="polite">
+          <div class="mt-head"><span class="mt-cat" id="mt-cat">主线</span><b id="mt-title">任务标题</b><span class="mt-reward" id="mt-reward">+¥0</span></div>
+          <div class="mt-step" id="mt-step">任务目标</div>
+          <div class="mt-bar"><span id="mt-fill"></span></div>
+          <div class="mt-foot"><span id="mt-prog">0 / 1</span><span id="mt-timer" class="mt-timer"></span><span id="mt-dist" class="mt-dist"></span></div>
+        </div>
+        <div class="speedo" id="speedo" aria-hidden="true">
+          <svg viewBox="0 0 120 120" class="speedo-svg">
+            <circle cx="60" cy="60" r="50" class="sp-track"></circle>
+            <circle cx="60" cy="60" r="50" class="sp-fill" id="speedo-arc"></circle>
+          </svg>
+          <div class="speedo-mid"><b id="speedo-val">0</b><small>km/h</small><span id="speedo-name">自行车</span></div>
+          <div class="speedo-bars"><div class="sp-bar fuel" id="speedo-fuel-bar"><span id="speedo-fuel"></span></div><div class="sp-bar hp"><span id="speedo-hp"></span></div></div>
+        </div>
         <div class="radar" id="radar-wrap" aria-hidden="true">
           <canvas id="radar" width="300" height="300"></canvas>
         </div>
@@ -392,6 +414,8 @@
                 <li>城市已经扩建为 <b>7×7 街道网格（49 个十字路口 + 4 个环城入口）</b>：外圈新开了电玩城、火锅店、健身房、奶茶铺、烘焙坊、拉面馆，还有<b>警察局</b>、<b>街头球场</b>和<b>施工工地</b>。</li>
                 <li>沿着中央的南北 / 东西大道一直骑出城，就能驶入<b>环城大道</b>——三车道单向的环城环岛，可以绕着整座城市骑一圈！</li>
                 <li>冲刺有冷却时间，留到最拥挤的时候用最划算！</li>
+                <li><b>任务与金币</b>：按 <b>M</b>（或右上角「任务」）打开任务面板接取 13 个任务赚金币；按金币可在<b>鲜果便利店 / 海港快餐 / 服装店 / 电玩城 / 地下车库</b>消费——车库能买新车、改装升级，加油站与修车厂在<b>海港区</b>（高架桥下工业区），按 <b>F</b> 加油 / 修车。</li>
+                <li><b>昼夜与天气</b>：城市有完整的日出、正午、黄昏与夜晚，夜晚建筑窗户随机亮灯、霓虹招牌亮起；天气会在晴、阴、雨、雷暴、雾之间变化，雨天地面会积起反光的水洼。被警察追时可以躲进任意室内甩开他们！</li>
               </ul>
             </div>
           </div>

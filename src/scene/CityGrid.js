@@ -28,7 +28,7 @@ import {
   RING_GATES,
 } from '../game/cityLayout.js';
 import { mulberry32, TAU } from '../utils/math.js';
-import { CACHED, BLOCKS, TRIM, POLICE_CENTER, COURT_CENTER, SITE_CENTER } from '../game/cityBlocks.js';
+import { CACHED, SHOPS, BLOCKS, TRIM, POLICE_CENTER, COURT_CENTER, SITE_CENTER } from '../game/cityBlocks.js';
 
 function cloneTex(tex, rx, ry) {
   const t = tex.clone();
@@ -109,6 +109,7 @@ export class CityGrid {
     this._roofParts = new Map();
     this._awningParts = [];
     this.styleTiles = new Map();
+    this.buildings = [];
 
     this._buildFacadeAtlas();
     this._buildRoads();
@@ -507,6 +508,18 @@ export class CityGrid {
     const d = spec.depth;
     const h = spec.height;
     const key = spec.cacheKey ? `cache-${spec.cacheKey}` : `shop-${spec.seed}`;
+    // Record facade info for the night-window lighting system.
+    {
+      const c = spec.cacheKey ? CACHED[spec.cacheKey] : SHOPS[spec.seed];
+      const floors = c?.floors || spec.floors || 2;
+      const cols = c?.cols || spec.cols || 3;
+      const style = c?.style || 'shop';
+      this.buildings.push({
+        x: spec.x, z: spec.z, yaw: spec.yaw, w, d, h, baseY: spec.baseY ?? 0.1,
+        tower: !!spec.tower, floors, cols, style, shop: c ? c.shop === true || style === 'shop' : true,
+        key, seed: spec.seed || (c?.seed ?? 1),
+      });
+    }
     const baseY = spec.baseY ?? 0.1;
     const world = new THREE.Matrix4().compose(
       new THREE.Vector3(spec.x, baseY, spec.z),
@@ -1209,6 +1222,7 @@ export class CityGrid {
       const r = RING_WALK_OUTER + 30 + rng() * 32;
       const x = Math.cos(a) * r;
       const z = -Math.sin(a) * r;
+      if (x > 165 && z > -135 && z < 265) continue; // keep the east coast / harbor district clear
       const key = keys[i % keys.length];
       const w = 16 + Math.floor(rng() * 4) * 1.6;
       const d = 13 + rng() * 2.4;
@@ -1220,7 +1234,10 @@ export class CityGrid {
     for (let i = 0; i < 44; i++) {
       const a = (i / 44) * TAU + 0.17;
       const r = RING_WALK_OUTER + 10 + rng() * 10;
-      outer.push({ x: Math.cos(a) * r, z: -Math.sin(a) * r, h: 5.6 + rng() * 2.6, base: -0.05 });
+      const ox = Math.cos(a) * r;
+      const oz = -Math.sin(a) * r;
+      if (ox > 172 && oz > -120 && oz < 250) continue; // harbor / coast sector
+      outer.push({ x: ox, z: oz, h: 5.6 + rng() * 2.6, base: -0.05 });
     }
     this._outerTreeSpots = outer;
   }

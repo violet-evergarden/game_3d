@@ -1,5 +1,9 @@
 import { STREETS, BLOCK_CENTERS, BLOCK_INNER, SIDEWALK, CITY_LIMIT, ROAD_HALF } from './cityLayout.js';
 import { getWalkFootprints, PARK_CENTER } from './cityBlocks.js';
+import {
+  isOuterRegion, isOuterConnector, isOuterWalkable, outerHeightAt, outerGroundAt,
+  outerStructureBlocked, getOuterFootprints,
+} from './outerZones.js';
 
 /** Where the pelican starts every run on foot: on the central park's south sidewalk, next to two parked bikes. */
 export const FOOT_SPAWN = { x: 20.6, z: 26.95, yaw: -Math.PI / 2 };
@@ -21,6 +25,10 @@ export const TREE_CANOPIES = [];
   const fp = getWalkFootprints();
   WALK_BLOCKERS.push(...fp.rects);
   WALK_CIRCLES.push(...fp.circles);
+  // Outer districts (harbor / coast / industrial): same footprints drive visuals & collision.
+  const ofp = getOuterFootprints();
+  WALK_BLOCKERS.push(...ofp.rects);
+  WALK_CIRCLES.push(...ofp.circles);
 }
 
 // Trees planted on every block sidewalk (same formula as CityGrid._buildTrees) + the 5 park trees.
@@ -45,6 +53,7 @@ for (const [lx, lz, r, top] of [
 
 /** Structural blockers only (buildings, fountain, site props, court hoops): used for camera collision. */
 export function isStructureBlocked(x, z, radius = 0.25) {
+  if (isOuterRegion(x, z) || isOuterConnector(x, z)) return outerStructureBlocked(x, z, radius);
   const lim = CITY_HALF - radius;
   if (Math.abs(x) > lim || Math.abs(z) > lim) return true;
   for (let i = 0; i < WALK_BLOCKERS.length; i++) {
@@ -62,7 +71,9 @@ export function isStructureBlocked(x, z, radius = 0.25) {
 }
 
 /** Can the walking pelican stand at (x, z) with the given body radius? */
-export function isCityWalkable(x, z, radius = 0.42) {
+export function isCityWalkable(x, z, radius = 0.42, refY = 0, canSwim = true) {
+  if (isOuterRegion(x, z)) return isOuterWalkable(x, z, radius, refY, canSwim);
+  if (isOuterConnector(x, z)) return !outerStructureBlocked(x, z, radius);
   if (isStructureBlocked(x, z, radius)) return false;
   for (let i = 0; i < TREE_TRUNKS.length; i++) {
     const c = TREE_TRUNKS[i];
@@ -75,7 +86,8 @@ export function isCityWalkable(x, z, radius = 0.42) {
 }
 
 /** Ground height (sidewalk / block slabs are raised 0.2 m above the asphalt). */
-export function groundHeightAt(x, z) {
+export function groundHeightAt(x, z, refY = 0) {
+  if (isOuterRegion(x, z) || isOuterConnector(x, z)) return outerHeightAt(x, z, refY);
   const lim = BLOCK_HALF;
   for (let ix = 0; ix < BLOCK_CENTERS.length; ix++) {
     if (Math.abs(x - BLOCK_CENTERS[ix]) > lim) continue;

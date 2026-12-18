@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PostFX } from './PostFX.js';
 
 export const QUALITY_PRESETS = {
   low: { pixelRatioCap: 1.0, shadows: true, shadowSize: 1024, antialias: false, label: '流畅' },
@@ -36,6 +37,7 @@ export class SceneManager {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.pixelRatio = 1;
+    this.post = new PostFX(this.renderer, this.scene, this.camera, { quality });
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
     window.addEventListener('orientationchange', this._onResize);
@@ -51,6 +53,7 @@ export class SceneManager {
     this.quality = quality;
     this.preset = QUALITY_PRESETS[quality];
     this.renderer.shadowMap.autoUpdate = quality === 'high';
+    this.post?.setQuality(quality);
     this._applyPixelRatio();
   }
 
@@ -61,6 +64,7 @@ export class SceneManager {
     this.pixelRatio = Math.max(0.65, Math.min(dpr, cap));
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(this.width, this.height, false);
+    this.post?.setSize(this.width, this.height, this.pixelRatio);
   }
 
   /** Dynamically lower the render resolution if the device is struggling. */
@@ -85,14 +89,16 @@ export class SceneManager {
     return this.width / this.height;
   }
 
-  render() {
-    this.renderer.render(this.scene, this.camera);
+  render(dt = 0.016) {
+    if (this.post) this.post.render(dt);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('orientationchange', this._onResize);
     this._resizeObserver?.disconnect();
+    this.post?.dispose();
     this.renderer.dispose();
   }
 }

@@ -433,6 +433,175 @@ function buildPolice() {
   return { group, wheels, halfWidth: 0.95, halfLength: 2.08, height: 1.62, wheelRadius: 0.33 };
 }
 
+const SUV_COLORS = [0x4c8b5f, 0x8a6f4f, 0x4a6fa5, 0xd9d2c0, 0xe07b39];
+const MOTO_COLORS = [0xe23b3b, 0x2f7fb8, 0x2b3445, 0xf2b134];
+const TRUCK_COLORS = [0xf2f2f2, 0x3f7fc4, 0xe07b39, 0x2e9d6b];
+
+/** Boxy off-road SUV with roof rack, fender flares, bull bar and spare wheel. */
+function buildSuv(color) {
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const p = paint(color, { rough: 0.42, metal: 0.18 });
+  const dark = paint(0x2a313c, { rough: 0.68, metal: 0.12 });
+  const cream = paint(0xfff4dc, { rough: 0.5, metal: 0.05 });
+  const L = 4.5;
+  const W = 2.0;
+  w.b(p).addRoundedBox(W, 0.78, L, 0.24, p, { pos: [0, 0.86, 0] });
+  w.b(dark).addRoundedBox(W + 0.06, 0.3, L - 0.5, 0.1, dark, { pos: [0, 0.52, 0] });
+  w.b(p).addRoundedBox(1.78, 0.72, 2.6, 0.2, p, { pos: [0, 1.56, -0.35] });
+  w.b(glassMat).addRoundedBox(1.66, 0.5, 2.3, 0.16, glassMat, { pos: [0, 1.58, -0.3] });
+  w.b(glassMat).addRoundedBox(1.6, 0.5, 0.08, 0.05, glassMat, { pos: [0, 1.58, 0.98], rot: [-0.18, 0, 0] });
+  w.b(p).addRoundedBox(1.62, 0.13, 1.55, 0.06, p, { pos: [0, 1.93, -0.45] });
+  for (const sx of [-0.74, 0.74]) w.b(dark).addBox(0.07, 0.08, 1.9, dark, { pos: [sx, 2.05, -0.45] });
+  for (const sz of [-1.25, -0.45, 0.32]) w.b(dark).addBox(1.5, 0.06, 0.07, dark, { pos: [0, 2.05, sz] });
+  w.b(cream).addRoundedBox(0.95, 0.32, 0.75, 0.08, cream, { pos: [0, 2.2, -0.6] });
+  w.b(dark).addRoundedBox(1.9, 0.22, 0.24, 0.08, dark, { pos: [0, 0.72, L / 2 + 0.02] });
+  for (const sx of [-0.62, 0.62]) w.b(dark).addRoundedBox(0.12, 0.5, 0.12, 0.04, dark, { pos: [sx, 0.92, L / 2 + 0.1] });
+  for (const sx of [-1.03, 1.03]) for (const sz of [1.42, -1.42]) w.b(dark).addRoundedBox(0.18, 0.3, 1.1, 0.08, dark, { pos: [sx, 1.0, sz] });
+  w.b(dark).addCylinder(0.42, 0.42, 0.22, dark, { pos: [0, 1.25, -L / 2 - 0.14], rot: [Math.PI / 2, 0, 0], segments: 14 });
+  for (const sx of [-0.66, 0.66]) {
+    w.b(lightMat).addRoundedBox(0.36, 0.2, 0.08, 0.05, lightMat, { pos: [sx, 1.0, L / 2 - 0.02] });
+    w.b(tailMat).addRoundedBox(0.28, 0.26, 0.08, 0.05, tailMat, { pos: [sx * 1.17, 1.02, -L / 2 + 0.02] });
+    w.b(p).addRoundedBox(0.2, 0.14, 0.26, 0.05, p, { pos: [sx * 1.62, 1.36, 0.78] });
+  }
+  w.b(dark).addRoundedBox(1.1, 0.24, 0.08, 0.05, dark, { pos: [0, 1.02, L / 2 + 0.01] });
+  w.buildInto(group, 'SuvBody');
+  const wheels = addWheels(group, [[-0.9, 1.45], [0.9, 1.45], [-0.9, -1.45], [0.9, -1.45]], 0.42, 0.3);
+  return { group, wheels, halfWidth: 1.0, halfLength: 2.25, height: 2.1, wheelRadius: 0.42 };
+}
+
+/** Motorcycle: tank, seat, engine, fork, handlebar and exhaust. */
+function buildMoto(color) {
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const p = paint(color, { rough: 0.3, metal: 0.35 });
+  const dark = paint(0x23272f, { rough: 0.6, metal: 0.3 });
+  w.b(p).addRoundedBox(0.42, 0.36, 0.95, 0.16, p, { pos: [0, 0.92, 0.16] });
+  w.b(dark).addRoundedBox(0.4, 0.2, 0.78, 0.09, dark, { pos: [0, 0.98, -0.52] });
+  w.b(dark).addRoundedBox(0.36, 0.5, 0.82, 0.1, dark, { pos: [0, 0.56, 0.02] });
+  w.b(chromeMat).addCylinder(0.07, 0.07, 0.95, chromeMat, { pos: [0.24, 0.42, -0.5], rot: [0, 0, Math.PI / 2 + 0.25], segments: 8 });
+  w.b(p).addRoundedBox(0.42, 0.18, 0.62, 0.08, p, { pos: [0, 1.02, -0.78], rot: [0.2, 0, 0] });
+  for (const sx of [-0.13, 0.13]) w.b(chromeMat).addBeam(new THREE.Vector3(sx, 0.98, 0.62), new THREE.Vector3(sx, 0.42, 0.86), 0.035, chromeMat);
+  w.b(p).addRoundedBox(0.28, 0.1, 0.56, 0.05, p, { pos: [0, 0.82, 0.86], rot: [0.25, 0, 0] });
+  w.b(dark).addCylinder(0.03, 0.03, 0.78, dark, { pos: [0, 1.2, 0.56], rot: [0, 0, Math.PI / 2], segments: 8 });
+  w.b(lightMat).addSphere(0.11, lightMat, { pos: [0, 1.08, 0.74], scale: [1, 1, 1.1], segments: 10 });
+  w.b(p).addSphere(0.14, p, { pos: [0, 1.1, 0.64], scale: [0.9, 1, 0.7], segments: 10 });
+  w.b(tailMat).addBox(0.14, 0.07, 0.06, tailMat, { pos: [0, 0.98, -1.08] });
+  for (const sx of [-0.12, 0.12]) w.b(dark).addBeam(new THREE.Vector3(sx, 0.55, -0.2), new THREE.Vector3(sx, 0.36, -0.8), 0.035, dark);
+  w.buildInto(group, 'MotoBody');
+  const wheels = addWheels(group, [[0, 0.82], [0, -0.8]], 0.34, 0.16);
+  return { group, wheels, halfWidth: 0.46, halfLength: 1.2, height: 1.3, wheelRadius: 0.34 };
+}
+
+/** Box truck: cab + tall cargo body. */
+function buildTruck(variant) {
+  const color = TRUCK_COLORS[variant % TRUCK_COLORS.length];
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const p = paint(color, { rough: 0.45, metal: 0.2 });
+  const box = paint(0xf4f1ea, { rough: 0.55, metal: 0.05 });
+  w.b(p).addRoundedBox(2.2, 1.75, 1.9, 0.24, p, { pos: [0, 1.55, 2.0] });
+  w.b(glassMat).addRoundedBox(1.95, 0.68, 0.1, 0.06, glassMat, { pos: [0, 1.98, 2.93], rot: [-0.12, 0, 0] });
+  for (const sx of [-1.03, 1.03]) w.b(glassMat).addRoundedBox(0.07, 0.54, 0.85, 0.04, glassMat, { pos: [sx, 1.95, 2.15] });
+  w.b(box).addRoundedBox(2.5, 2.5, 4.3, 0.14, box, { pos: [0, 2.15, -1.35] });
+  w.b(p).addBox(2.56, 0.22, 4.36, p, { pos: [0, 3.28, -1.35] });
+  w.b(p).addBox(2.56, 0.5, 4.36, p, { pos: [0, 1.15, -1.35] });
+  w.b(darkMat).addRoundedBox(2.1, 0.34, 5.6, 0.06, darkMat, { pos: [0, 0.62, -0.1] });
+  w.b(darkMat).addRoundedBox(2.34, 0.34, 0.22, 0.08, darkMat, { pos: [0, 0.72, 2.98] });
+  w.b(darkMat).addRoundedBox(2.3, 0.26, 0.2, 0.08, darkMat, { pos: [0, 0.66, -3.52] });
+  w.b(darkMat).addRoundedBox(1.4, 0.42, 0.08, 0.05, darkMat, { pos: [0, 1.52, 2.96] });
+  for (const sx of [-0.78, 0.78]) {
+    w.b(lightMat).addRoundedBox(0.36, 0.22, 0.08, 0.05, lightMat, { pos: [sx, 1.12, 2.96] });
+    w.b(tailMat).addRoundedBox(0.3, 0.18, 0.08, 0.04, tailMat, { pos: [sx * 1.3, 0.95, -3.5] });
+    w.b(darkMat).addRoundedBox(0.1, 0.4, 0.16, 0.03, darkMat, { pos: [sx * 1.5, 2.05, 2.7] });
+    w.b(p).addRoundedBox(0.2, 0.46, 0.12, 0.05, p, { pos: [sx * 1.64, 2.05, 2.74] });
+  }
+  w.buildInto(group, 'TruckBody');
+  const wheels = addWheels(group, [[-1.05, 2.05], [1.05, 2.05], [-1.05, -2.15], [1.05, -2.15]], 0.46, 0.3);
+  return { group, wheels, halfWidth: 1.26, halfLength: 3.55, height: 3.4, wheelRadius: 0.46 };
+}
+
+/** Ambulance: white van with red stripe, roof light bar and 120 marking. */
+function buildAmbulance() {
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const white = paint(0xf6f8fb, { rough: 0.38, metal: 0.15 });
+  const red = paint(0xe23b3b, { rough: 0.4, metal: 0.1 });
+  const blue = paint(0x2f7dff, { rough: 0.3, metal: 0.05 });
+  w.b(white).addRoundedBox(2.12, 2.1, 3.3, 0.18, white, { pos: [0, 1.72, -0.82] });
+  w.b(red).addRoundedBox(2.16, 0.46, 3.34, 0.12, red, { pos: [0, 1.35, -0.82] });
+  w.b(white).addRoundedBox(2.0, 1.3, 1.84, 0.22, white, { pos: [0, 1.12, 1.6] });
+  w.b(white).addRoundedBox(1.86, 0.3, 0.9, 0.1, white, { pos: [0, 1.86, 1.3] });
+  w.b(glassMat).addRoundedBox(1.72, 0.68, 0.09, 0.06, glassMat, { pos: [0, 1.44, 2.48], rot: [-0.18, 0, 0] });
+  for (const sx of [-0.985, 0.985]) w.b(glassMat).addRoundedBox(0.07, 0.54, 0.86, 0.04, glassMat, { pos: [sx, 1.42, 1.72] });
+  // rear doors windows + red cross
+  w.b(glassMat).addRoundedBox(0.72, 0.5, 0.08, 0.05, glassMat, { pos: [-0.5, 2.0, -2.49] });
+  w.b(glassMat).addRoundedBox(0.72, 0.5, 0.08, 0.05, glassMat, { pos: [0.5, 2.0, -2.49] });
+  w.b(red).addBox(0.18, 0.62, 0.05, red, { pos: [0, 2.05, 0.86] });
+  w.b(red).addBox(0.62, 0.18, 0.05, red, { pos: [0, 2.05, 0.86] });
+  // roof light bar
+  w.b(darkMat).addRoundedBox(0.94, 0.08, 0.3, 0.04, darkMat, { pos: [0, 2.86, 1.15] });
+  w.b(red).addRoundedBox(0.36, 0.13, 0.26, 0.05, red, { pos: [-0.23, 2.96, 1.15] });
+  w.b(blue).addRoundedBox(0.36, 0.13, 0.26, 0.05, blue, { pos: [0.23, 2.96, 1.15] });
+  // chassis, bumpers, lights
+  w.b(darkMat).addRoundedBox(1.94, 0.22, 5.3, 0.05, darkMat, { pos: [0, 0.44, 0.15] });
+  w.b(darkMat).addRoundedBox(2.04, 0.22, 0.2, 0.07, darkMat, { pos: [0, 0.48, 2.52] });
+  w.b(darkMat).addRoundedBox(2.2, 0.2, 0.18, 0.06, darkMat, { pos: [0, 0.48, -2.5] });
+  for (const sx of [-0.64, 0.64]) {
+    w.b(lightMat).addRoundedBox(0.36, 0.18, 0.08, 0.05, lightMat, { pos: [sx, 0.82, 2.52] });
+    w.b(tailMat).addRoundedBox(0.24, 0.22, 0.08, 0.04, tailMat, { pos: [sx * 1.42, 0.9, -2.5] });
+  }
+  w.buildInto(group, 'AmbulanceBody');
+  const s1 = _signPlane('120', '#e23b3b', '#ffffff', 1.0, 0.5, [1.075, 2.15, -0.85], [0, Math.PI / 2, 0]);
+  const s2 = _signPlane('120', '#e23b3b', '#ffffff', 1.0, 0.5, [-1.075, 2.15, -0.85], [0, -Math.PI / 2, 0]);
+  group.add(s1, s2);
+  const wheels = addWheels(group, [[-0.95, 1.72], [0.95, 1.72], [-0.95, -1.55], [0.95, -1.55]], 0.37, 0.26);
+  return { group, wheels, halfWidth: 1.08, halfLength: 2.85, height: 3.05, wheelRadius: 0.37 };
+}
+
+/** Fire engine: red cab + equipment body, silver shutters, roof ladder & 119 marking. */
+function buildFiretruck() {
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const red = paint(0xd9332b, { rough: 0.36, metal: 0.22 });
+  const silver = paint(0xcbd5e1, { rough: 0.3, metal: 0.6 });
+  const white = paint(0xf6f8fb, { rough: 0.45, metal: 0.08 });
+  // cab
+  w.b(red).addRoundedBox(2.4, 2.0, 2.0, 0.26, red, { pos: [0, 1.72, 2.35] });
+  w.b(glassMat).addRoundedBox(2.1, 0.78, 0.1, 0.06, glassMat, { pos: [0, 2.14, 3.33], rot: [-0.1, 0, 0] });
+  for (const sx of [-1.14, 1.14]) w.b(glassMat).addRoundedBox(0.07, 0.6, 0.9, 0.04, glassMat, { pos: [sx, 2.1, 2.5] });
+  w.b(white).addBox(2.44, 0.26, 2.04, white, { pos: [0, 1.1, 2.35] });
+  // equipment body
+  w.b(red).addRoundedBox(2.46, 2.4, 4.6, 0.16, red, { pos: [0, 2.05, -1.25] });
+  w.b(white).addBox(2.5, 0.24, 4.64, white, { pos: [0, 1.28, -1.25] });
+  for (const sx of [-1.25, 1.25]) {
+    for (let k = 0; k < 3; k++) {
+      w.b(silver).addRoundedBox(0.06, 1.1, 1.15, 0.04, silver, { pos: [sx, 2.15, 0.2 - k * 1.35] });
+    }
+  }
+  // roof ladder
+  for (const sx of [-0.32, 0.32]) w.b(silver).addBox(0.09, 0.12, 8.0, silver, { pos: [sx, 3.42, -0.6] });
+  for (let z = -4.2; z <= 3.0; z += 0.7) w.b(silver).addBox(0.72, 0.06, 0.07, silver, { pos: [0, 3.42, z] });
+  // light bar & beacon
+  w.b(darkMat).addRoundedBox(1.2, 0.1, 0.34, 0.05, darkMat, { pos: [0, 2.78, 2.6] });
+  w.b(lightMat).addRoundedBox(0.42, 0.15, 0.3, 0.06, lightMat, { pos: [-0.34, 2.9, 2.6] });
+  w.b(lightMat).addRoundedBox(0.42, 0.15, 0.3, 0.06, lightMat, { pos: [0.34, 2.9, 2.6] });
+  // bumpers, grille, wheels arches
+  w.b(darkMat).addRoundedBox(2.44, 0.32, 0.24, 0.08, darkMat, { pos: [0, 0.78, 3.38] });
+  w.b(silver).addRoundedBox(1.5, 0.5, 0.1, 0.06, silver, { pos: [0, 1.55, 3.37] });
+  w.b(darkMat).addRoundedBox(2.3, 0.3, 5.9, 0.06, darkMat, { pos: [0, 0.66, -0.3] });
+  for (const sx of [-0.82, 0.82]) {
+    w.b(lightMat).addRoundedBox(0.36, 0.22, 0.08, 0.05, lightMat, { pos: [sx, 1.02, 3.36] });
+    w.b(tailMat).addRoundedBox(0.26, 0.3, 0.08, 0.05, tailMat, { pos: [sx * 1.4, 0.98, -3.56] });
+  }
+  w.buildInto(group, 'FiretruckBody');
+  const s1 = _signPlane('119', '#ffffff', '#d9332b', 1.0, 0.52, [1.245, 2.15, 2.35], [0, Math.PI / 2, 0]);
+  const s2 = _signPlane('119', '#ffffff', '#d9332b', 1.0, 0.52, [-1.245, 2.15, 2.35], [0, -Math.PI / 2, 0]);
+  group.add(s1, s2);
+  const wheels = addWheels(group, [[-1.08, 2.35], [1.08, 2.35], [-1.08, -2.15], [1.08, -2.15]], 0.5, 0.34);
+  return { group, wheels, halfWidth: 1.3, halfLength: 4.5, height: 3.95, wheelRadius: 0.5 };
+}
+
 export const CAR_TYPE_INFO = {
   sedan: { variants: SEDAN_COLORS.length, minSpeed: 4.1, maxSpeed: 5.4, score: 1 },
   taxi: { variants: 1, minSpeed: 4.4, maxSpeed: 5.6, score: 1 },
@@ -440,6 +609,11 @@ export const CAR_TYPE_INFO = {
   bus: { variants: BUS_COLORS.length, minSpeed: 3.2, maxSpeed: 4.1, score: 2 },
   delivery: { variants: VAN_COLORS.length, minSpeed: 3.9, maxSpeed: 4.8, score: 1 },
   police: { variants: 1, minSpeed: 5.2, maxSpeed: 6.4, score: 2 },
+  suv: { variants: SUV_COLORS.length, minSpeed: 4.4, maxSpeed: 5.6, score: 1 },
+  moto: { variants: MOTO_COLORS.length, minSpeed: 6.2, maxSpeed: 7.8, score: 2 },
+  truck: { variants: TRUCK_COLORS.length, minSpeed: 3.4, maxSpeed: 4.4, score: 2 },
+  ambulance: { variants: 1, minSpeed: 5.3, maxSpeed: 6.4, score: 2 },
+  firetruck: { variants: 1, minSpeed: 3.3, maxSpeed: 4.2, score: 2 },
 };
 
 const VARIANT_COLORS = {
@@ -449,6 +623,11 @@ const VARIANT_COLORS = {
   sport: SPORT_COLORS,
   bus: BUS_COLORS,
   delivery: VAN_COLORS,
+  suv: SUV_COLORS,
+  moto: MOTO_COLORS,
+  truck: TRUCK_COLORS,
+  ambulance: [0xf6f8fb],
+  firetruck: [0xd9332b],
 };
 
 /** Build (or fetch) a prototype car model. */
@@ -463,6 +642,11 @@ export function getCarPrototype(type, variant = 0) {
   else if (type === 'sport') proto = buildSport(SPORT_COLORS[v]);
   else if (type === 'bus') proto = buildBus(v);
   else if (type === 'delivery') proto = buildVan(v);
+  else if (type === 'suv') proto = buildSuv(SUV_COLORS[v]);
+  else if (type === 'moto') proto = buildMoto(MOTO_COLORS[v]);
+  else if (type === 'truck') proto = buildTruck(v);
+  else if (type === 'ambulance') proto = buildAmbulance();
+  else if (type === 'firetruck') proto = buildFiretruck();
   else proto = buildSedan({ color: SEDAN_COLORS[v] });
   proto.color = VARIANT_COLORS[type] ? VARIANT_COLORS[type][v] : 0xffffff;
   proto.type = type;

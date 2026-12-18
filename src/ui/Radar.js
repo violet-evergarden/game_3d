@@ -131,6 +131,31 @@ export class Radar {
       ctx.fill();
     }
 
+    // Outer districts: sea, beach, harbor & industrial roads (drawn in world coords)
+    ctx.fillStyle = '#155b8e';
+    ctx.fillRect(300, -340, 520, 760);
+    ctx.fillStyle = '#8d8f86';
+    ctx.fillRect(176, -110, 122, 350);
+    ctx.fillStyle = '#d9bd7e';
+    ctx.fillRect(281, 62, 17, 178);
+    ctx.fillStyle = '#b98a52';
+    ctx.fillRect(288, 12, 46, 14);
+    ctx.strokeStyle = '#3a465c';
+    ctx.lineWidth = 10.4;
+    ctx.lineCap = 'butt';
+    for (const zr of [-60, 0, 60, 120, 180]) {
+      ctx.beginPath();
+      ctx.moveTo(zr === 0 ? 172 : 189, zr);
+      ctx.lineTo(288, zr);
+      ctx.stroke();
+    }
+    for (const xr of [196, 236, 276]) {
+      ctx.beginPath();
+      ctx.moveTo(xr, -62);
+      ctx.lineTo(xr, xr === 276 ? 230 : 184);
+      ctx.stroke();
+    }
+
     // Traffic dots (tiny)
     if (state.cars) {
       for (const c of state.cars) {
@@ -203,6 +228,40 @@ export class Radar {
         }
       }
     }
+    // Mission target & collectibles
+    if (state.mission) {
+      const t = state.elapsed || 0;
+      if (state.mission.coins) {
+        for (const c of state.mission.coins) {
+          const dx = c.x - px, dz = c.z - pz;
+          if (dx * dx + dz * dz > (range + 10) * (range + 10)) continue;
+          ctx.fillStyle = '#ffe066';
+          ctx.beginPath();
+          ctx.arc(c.x, c.z, 2.3, 0, TAU);
+          ctx.fill();
+        }
+      }
+      const mt = state.mission.target;
+      if (mt) {
+        const pulse = 0.7 + 0.3 * Math.sin(t * 6);
+        ctx.save();
+        ctx.translate(mt.x, mt.z);
+        ctx.fillStyle = mt.color || '#ffd447';
+        ctx.strokeStyle = '#0c1622';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const rr = 5.2 + pulse * 2.2;
+        ctx.moveTo(0, -rr); ctx.lineTo(rr, 0); ctx.lineTo(0, rr); ctx.lineTo(-rr, 0); ctx.closePath();
+        ctx.stroke();
+        ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = `rgba(255,255,255,${0.55 * pulse})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(mt.x, mt.z, 10 + (1 - pulse) * 9, 0, TAU);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
 
     // Soft vignette ring
@@ -234,6 +293,24 @@ export class Radar {
       ctx.fill();
     }
     ctx.restore();
+
+    // Indoor view: dim the map and show a label
+    if (state.inside) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 16, 28, 0.8)';
+      ctx.beginPath();
+      ctx.arc(R, R, R - 4, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.font = '900 30px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('室内', R, R - 6);
+      ctx.font = '700 16px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(160, 220, 255, 0.85)';
+      ctx.fillText('按 F 在门口离开', R, R + 26);
+      ctx.restore();
+    }
 
     // North marker on the rim
     const nx = rightX * 0 + rightZ * -1; // world north (0,-1) → radar x

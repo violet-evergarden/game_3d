@@ -862,6 +862,8 @@ export class Pelican {
       walkPhase: 0,
       punchT: 0,
       punchDur: 0.3,
+      vaultT: 0,
+      tumbleT: 0,
     };
     this.onFoot = false;
     this.animator = new PelicanAnimator(this);
@@ -918,8 +920,100 @@ export class Pelican {
     this.anim.punchT = this.anim.punchDur;
   }
 
+  /** Forward somersault vault (on-foot Space while moving / climbing low obstacles). */
+  triggerVault() {
+    this.anim.vaultT = 0.55;
+  }
+
   ringBell() {
     this.bike.ringBell();
+  }
+
+  /** Lazily build the buyable hat accessories (cap, shades, top hat, racing helmet). */
+  _ensureHats() {
+    if (this.hats) return;
+    const hc = HEAD_CENTER;
+    const root = new THREE.Group();
+    root.name = 'Hats';
+    this.headInner.add(root);
+    const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, ...o });
+    const hats = {};
+    // baseball cap
+    const cap = new THREE.Group();
+    const capMat = std(0xffc93c);
+    this.capMat = capMat;
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.215, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), capMat);
+    crown.position.set(0, hc.y + 0.23, hc.z - 0.01);
+    crown.scale.set(1.02, 0.85, 1.06);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.035, 20, 1, false, -1.2, 2.4), capMat);
+    brim.position.set(0, hc.y + 0.25, hc.z + 0.22);
+    brim.rotation.x = 0.12;
+    const btn = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), std(0xfff3d6));
+    btn.position.set(0, hc.y + 0.42, hc.z - 0.01);
+    cap.add(crown, brim, btn);
+    hats.cap = cap;
+    // sunglasses
+    const shades = new THREE.Group();
+    const lensM = std(0x10151d, { roughness: 0.15, metalness: 0.4 });
+    for (const s of [1, -1]) {
+      const lens = new THREE.Mesh(roundedBox(0.17, 0.095, 0.035, 0.035, 1), lensM);
+      lens.position.set(s * 0.178, hc.y + 0.075, hc.z + 0.225);
+      lens.rotation.y = s * 0.55;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.025, 0.22), lensM);
+      arm.position.set(s * 0.235, hc.y + 0.085, hc.z + 0.10);
+      arm.rotation.y = s * -0.5;
+      shades.add(lens, arm);
+    }
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.03), lensM);
+    bridge.position.set(0, hc.y + 0.09, hc.z + 0.37);
+    shades.add(bridge);
+    hats.shades = shades;
+    // top hat
+    const tophat = new THREE.Group();
+    const felt = std(0x2d2a4a, { roughness: 0.6 });
+    const brimT = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.035, 22), felt);
+    brimT.position.set(0, hc.y + 0.27, hc.z);
+    const crownT = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.225, 0.36, 20), felt);
+    crownT.position.set(0, hc.y + 0.46, hc.z);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.228, 0.232, 0.07, 20), std(0xffd166));
+    band.position.set(0, hc.y + 0.32, hc.z);
+    tophat.add(brimT, crownT, band);
+    hats.tophat = tophat;
+    // racing helmet
+    const helmet = new THREE.Group();
+    const helmMat = std(0xffc93c, { roughness: 0.3, metalness: 0.15 });
+    this.helmetMat = helmMat;
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.275, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), helmMat);
+    shell.position.set(0, hc.y + 0.06, hc.z - 0.01);
+    shell.scale.set(0.98, 0.96, 1.08);
+    const stripeH = new THREE.Mesh(new THREE.SphereGeometry(0.281, 22, 6, 0, Math.PI * 2, 0, Math.PI * 0.2), std(0x2b3445, { roughness: 0.4 }));
+    stripeH.scale.set(0.34, 0.98, 1.1);
+    stripeH.position.set(0, hc.y + 0.08, hc.z - 0.01);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.12), std(0x16202c, { roughness: 0.15, metalness: 0.4 }));
+    visor.position.set(0, hc.y + 0.16, hc.z + 0.27);
+    const peak = new THREE.Mesh(roundedBox(0.38, 0.035, 0.2, 0.02, 1), helmMat);
+    peak.position.set(0, hc.y + 0.22, hc.z + 0.33);
+    peak.rotation.x = 0.15;
+    helmet.add(shell, stripeH, visor, peak);
+    hats.helmet = helmet;
+    for (const k of Object.keys(hats)) {
+      hats[k].visible = false;
+      hats[k].traverse((m) => { if (m.isMesh) m.castShadow = false; });
+      root.add(hats[k]);
+    }
+    this.hats = hats;
+  }
+
+  /** Apply a bought outfit: scarf colours + optional hat accessory. */
+  setOutfit(def = {}) {
+    if (def.scarf != null) this.mats.scarf.color.setHex(def.scarf);
+    if (def.tip != null) this.mats.scarfTip.color.setHex(def.tip);
+    this._ensureHats();
+    if (def.scarf != null) {
+      this.capMat.color.setHex(def.scarf);
+      this.helmetMat.color.setHex(def.scarf);
+    }
+    for (const [k, h] of Object.entries(this.hats)) h.visible = def.hat === k;
   }
 
   /** Switch the rig between riding the bicycle and walking on foot (hides / shows the bike). */

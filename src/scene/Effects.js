@@ -78,6 +78,54 @@ export class Effects {
     this.points.renderOrder = 5;
     this.points.name = 'Particles';
     scene.add(this.points);
+
+    // Tyre skid marks: a ring buffer of dark asphalt quads (one InstancedMesh).
+    this.skidMax = 160;
+    this.skidCursor = 0;
+    const sg = new THREE.PlaneGeometry(1, 1);
+    sg.rotateX(-Math.PI / 2);
+    this.skidMat = new THREE.MeshBasicMaterial({ color: 0x14171c, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    this.skidMesh = new THREE.InstancedMesh(sg, this.skidMat, this.skidMax);
+    this.skidMesh.frustumCulled = false;
+    this.skidMesh.renderOrder = 1;
+    this.skidMesh.name = 'SkidMarks';
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.skidMax; i++) this.skidMesh.setMatrixAt(i, zero);
+    this.skidMesh.instanceMatrix.needsUpdate = true;
+    scene.add(this.skidMesh);
+    this._skidDummy = new THREE.Object3D();
+  }
+
+  /** Lay a short dark tyre mark on the ground. */
+  skidMark(x, z, yaw, width = 0.26, y = 0.06) {
+    if (Math.abs(x) > 420 || Math.abs(z) > 420) return;
+    const d = this._skidDummy;
+    d.position.set(x, y, z);
+    d.rotation.set(0, yaw, 0);
+    d.scale.set(width, 1, 0.7);
+    d.updateMatrix();
+    this.skidMesh.setMatrixAt(this.skidCursor, d.matrix);
+    this.skidCursor = (this.skidCursor + 1) % this.skidMax;
+    this.skidMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A leaping flame tongue (engine fire / burning wreck). */
+  flame(pos) {
+    const add = (color, ox, oy, oz, size, life, vy) => {
+      const col = this._color(color);
+      this._spawn({
+        x: pos.x + ox, y: pos.y + oy, z: pos.z + oz,
+        vx: rand(-0.5, 0.5), vy: vy + rand(0.2, 0.8), vz: rand(-0.5, 0.5),
+        gravity: -1.4, drag: 1.6,
+        size: size * rand(0.8, 1.25), sizeEnd: size * 0.25,
+        life: life * rand(0.75, 1.1), fadeIn: 0.08,
+        color: col,
+      });
+    };
+    add(0xff7a1a, 0, 0, 0, 0.7, 0.42, 1.2);
+    add(0xffc93c, rand(-0.1, 0.1), 0.1, rand(-0.1, 0.1), 0.45, 0.32, 1.5);
+    add(0xff3d1a, rand(-0.14, 0.14), -0.05, rand(-0.14, 0.14), 0.5, 0.5, 0.8);
+    if (Math.random() < 0.35) add(0x3a3a3a, 0, 0.25, 0, 0.6, 0.7, 2.1);
   }
 
   _spawn(o) {

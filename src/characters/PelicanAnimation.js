@@ -140,13 +140,7 @@ export class PelicanAnimator {
       }
     }
 
-    for (const eye of ped.eyes) {
-      eye.ball.scale.y = 1 - blink * 0.93;
-      eye.ball.position.y = -chompDip * 0.012;
-      const browLift = chompDip * 0.03 + (cp >= 0 ? 0.025 : 0) - anim.boost * 0.04 + (hitP >= 0 ? 0.035 : 0) + (menuIdle ? 0.01 * Math.sin(t * 1.4) : 0);
-      eye.brow.position.y = eye.baseBrowY + browLift;
-      eye.brow.rotation.z = eye.side * (-0.16 + anim.boost * 0.42 - chompDip * 0.16 + (hitP >= 0 ? -0.2 : 0));
-    }
+    this._applyEyes(ped, anim, t, blink, chompDip, cp, hitP, params.emotion || 'neutral', menuIdle);
 
     // ---------- Scarf flutter ----------
     const speedFactor = clamp(modelSpeed / 11, 0, 1.6);
@@ -175,6 +169,21 @@ export class PelicanAnimator {
       tiltX -= Math.sin(hitP * Math.PI) * 0.22 * hitAmp;
       bodyPivot.position.y -= bounceY * 0.42;
       bodyPivot.rotation.z += Math.sin(hitP * Math.PI * 5) * (1 - hitP) * 0.2 * hitAmp;
+    }
+    if (anim.vaultT > 0) {
+      // forward somersault vault over low obstacles
+      const k = 1 - anim.vaultT / 0.55;
+      tiltX += k * Math.PI * 2;
+      const hop = Math.sin(k * Math.PI);
+      bounceY += hop * 0.22;
+      bodyPivot.position.y += hop * 0.3;
+      bodyPivot.rotation.x -= hop * 0.4;
+    }
+    if (anim.tumbleT > 0.02) {
+      // knocked flying: spins head-over-heels before landing
+      const k = anim.tumbleT;
+      tiltX -= k * Math.PI * 1.8;
+      tiltZ += Math.sin(k * Math.PI) * 0.45 * Math.sin(t * 17);
     }
     ped.tilt.position.y = bounceY;
     ped.tilt.rotation.z = tiltZ;
@@ -237,6 +246,59 @@ export class PelicanAnimator {
       setCapsuleBetween(ped.shin[key], V.knee, V.b, 0.046);
       ped.knee[key].position.copy(V.knee);
     }
+  }
+
+  /** Emotion-driven eyes, brows & beak: neutral / happy / angry / scared / hurt / sleepy. */
+  _applyEyes(ped, anim, t, blink, chompDip, cp, hitP, emotion = 'neutral', idle = false) {
+    let eyeY = 1 - blink * 0.93;
+    let eyeXZ = 1;
+    let lift = 0;
+    let rot = 0;
+    let jawMin = 0;
+    switch (emotion) {
+      case 'happy':
+        eyeY *= 0.58 + 0.08 * Math.sin(t * 9);
+        lift += 0.022;
+        jawMin = 0.11 + 0.03 * Math.sin(t * 6);
+        break;
+      case 'angry':
+        eyeY *= 0.9;
+        lift -= 0.016;
+        rot += 0.3;
+        jawMin = 0.05;
+        break;
+      case 'scared':
+        eyeXZ = 1.14;
+        lift += 0.032;
+        rot -= 0.08;
+        jawMin = 0.07 + 0.02 * Math.sin(t * 14);
+        break;
+      case 'hurt':
+        eyeY *= 0.42;
+        lift -= 0.01;
+        rot -= 0.22;
+        jawMin = 0.06;
+        break;
+      case 'sleepy':
+        eyeY *= 0.48;
+        lift -= 0.012;
+        break;
+      default:
+        break;
+    }
+    for (const eye of ped.eyes) {
+      const sy = Math.max(0.06, eyeY);
+      eye.ball.scale.set(eyeXZ, sy, eyeXZ);
+      eye.ball.position.y = -chompDip * 0.012;
+      const browLift = chompDip * 0.03 + (cp >= 0 ? 0.025 : 0) - anim.boost * 0.04 + (hitP >= 0 ? 0.035 : 0) + (idle ? 0.01 * Math.sin(t * 1.4) : 0) + lift;
+      eye.brow.position.y = eye.baseBrowY + browLift;
+      eye.brow.rotation.z = eye.side * (-0.16 + anim.boost * 0.42 - chompDip * 0.16 + (hitP >= 0 ? -0.2 : 0) + rot);
+    }
+    // reset eye scale if no emotion active to keep the plain look
+    if (emotion === 'neutral' && anim._eyeReset !== true) {
+      for (const eye of ped.eyes) eye.ball.scale.set(1, 1, 1);
+    }
+    return jawMin;
   }
 
   /**
@@ -303,6 +365,10 @@ export class PelicanAnimator {
     const punchOut = punchP >= 0 ? Math.sin(Math.min(1, punchP * 1.15) * Math.PI) : 0;
     const landP = anim.landT > 0 ? anim.landT / 0.24 : 0;
     const landSquash = Math.sin(landP * Math.PI);
+    const swimming = !driving && Boolean(params.swimming);
+    const tumble = Boolean(params.tumble);
+    anim.tumbleT = damp(anim.tumbleT || 0, tumble ? 1 : 0, tumble ? 8 : 12, dt);
+    if (anim.vaultT > 0) anim.vaultT = Math.max(0, anim.vaultT - dt);
 
     // ---------- Body pivot ----------
     const bodyPivot = ped.bodyPivot;
@@ -323,6 +389,12 @@ export class PelicanAnimator {
     bodyPivot.rotation.x = basePitch + airPitch - (hitP >= 0 ? Math.sin(hitP * Math.PI) * 0.24 * hitAmp : 0);
     bodyPivot.rotation.z = anim.steer * 0.07 + Math.sin(phi) * 0.055 * strideAmt * dirSign + Math.sin(t * 1.1) * 0.008 + driveLean * 0.05;
     bodyPivot.rotation.y = -anim.steer * 0.11 + Math.sin(phi) * 0.075 * strideAmt * dirSign;
+    if (swimming) {
+      // float on the water: body pitches forward, gentle bobbing
+      bodyPivot.position.y = BODY_WALK_Y - 0.46 + Math.sin(t * 4.4) * 0.035;
+      bodyPivot.rotation.x = 0.98 + Math.sin(t * 3.1) * 0.05;
+      bodyPivot.rotation.z = Math.sin(t * 2.6) * 0.09;
+    }
 
     // ---------- Head / eyes / beak ----------
     const headPivot = ped.headPivot;
@@ -340,7 +412,9 @@ export class PelicanAnimator {
     }
     headPivot.rotation.set(headPitch, headYaw, headRoll);
 
-    const jawOpen = chompOpen * (anim.chompBig ? 0.52 : 0.44) + anim.boost * 0.07 + 0.012 + 0.015 * Math.sin(t * 1.9) * (1 - strideAmt * 0.5);
+    const emoJaw = this._applyEyes(ped, anim, t, blink, chompDip, cp, hitP, params.emotion || 'neutral', false);
+    const jawOpen = Math.max(emoJaw, chompOpen * (anim.chompBig ? 0.52 : 0.44) + anim.boost * 0.07 + 0.012 + 0.015 * Math.sin(t * 1.9) * (1 - strideAmt * 0.5));
+    if (swimming) headPivot.position.y -= 0.22;
     ped.jawPivot.rotation.x = jawOpen;
     ped.jawPivot.scale.set(1 + chompBulge * 0.1, 1 + chompBulge * 0.22 + anim.boost * 0.03, 1 + chompBulge * 0.03);
     ped.upperBeak.rotation.x = -chompOpen * 0.055;
@@ -359,13 +433,6 @@ export class PelicanAnimator {
       }
     }
 
-    for (const eye of ped.eyes) {
-      eye.ball.scale.y = 1 - blink * 0.93;
-      eye.ball.position.y = -chompDip * 0.012;
-      const browLift = chompDip * 0.03 + (cp >= 0 ? 0.025 : 0) - anim.boost * 0.04 + (hitP >= 0 ? 0.035 : 0);
-      eye.brow.position.y = eye.baseBrowY + browLift;
-      eye.brow.rotation.z = eye.side * (-0.16 + anim.boost * 0.42 - chompDip * 0.16 + (hitP >= 0 ? -0.2 : 0));
-    }
 
     // ---------- Scarf flutter ----------
     const speedFactor = clamp(speedAbs / 8.2, 0, 1.5);
@@ -393,6 +460,21 @@ export class PelicanAnimator {
       tiltZ += Math.sin(hitP * Math.PI * 4) * (1 - hitP) * 0.34 * hitAmp;
       tiltX -= Math.sin(hitP * Math.PI) * 0.22 * hitAmp;
       bodyPivot.position.y -= bounceY * 0.4;
+    }
+    if (anim.vaultT > 0) {
+      // forward somersault vault over low obstacles
+      const k = 1 - anim.vaultT / 0.55;
+      tiltX += k * Math.PI * 2;
+      const hop = Math.sin(k * Math.PI);
+      bounceY += hop * 0.22;
+      bodyPivot.position.y += hop * 0.3;
+      bodyPivot.rotation.x -= hop * 0.4;
+    }
+    if (anim.tumbleT > 0.02) {
+      // knocked flying: spins head-over-heels before landing
+      const k = anim.tumbleT;
+      tiltX -= k * Math.PI * 1.8;
+      tiltZ += Math.sin(k * Math.PI) * 0.45 * Math.sin(t * 17);
     }
     ped.tilt.position.y = bounceY;
     ped.tilt.rotation.z = tiltZ;
@@ -426,8 +508,13 @@ export class PelicanAnimator {
       const legZ = Math.sin(legPhase) * stride * dirSign;
       const liftY = Math.max(0, Math.cos(legPhase)) * lift;
       const footX = side * 0.2;
-      const footY = 0.066 + liftY;
-      const footZ = 0.015 + legZ;
+      let footY = 0.066 + liftY;
+      let footZ = 0.015 + legZ;
+      if (swimming) {
+        const kick = Math.sin(t * 8 + (side > 0 ? 0 : Math.PI));
+        footY = 0.14 + kick * 0.08;
+        footZ = 0.22 + kick * 0.22;
+      }
       const foot = ped.feet[key];
       foot.position.set(footX, footY, footZ);
       foot.rotation.set(liftY * 0.8 + Math.sin(legPhase) * 0.1 * dirSign * strideAmt, side * -0.06, 0);
@@ -455,6 +542,11 @@ export class PelicanAnimator {
         // both wings forward gripping the steering wheel / handlebars of the car
         V.b.set(side * 0.2, 1.12 + 0.04 * Math.sin(t * 5 + side), 0.36);
         V.pole.set(side * 0.9, -0.1, -0.5);
+      } else if (swimming) {
+        // wing-paddling through the water
+        const pad = t * 6.5 + (side > 0 ? 0 : Math.PI);
+        V.b.set(side * (0.58 + 0.1 * Math.sin(pad)), 1.0 + 0.12 * Math.cos(pad), 0.3 + 0.42 * Math.sin(pad));
+        V.pole.set(side * 0.9, 0.1, -0.5);
       } else {
         V.b.set(side * (0.56 + 0.025 * Math.sin(t * 1.2 + side)), 1.0 + Math.abs(swing) * 0.22 + (airborne ? 0.16 : 0) + anim.boost * 0.14, 0.03 + swing * 1.65 + anim.boost * 0.1);
         if (punchP >= 0 && key === 'R') {

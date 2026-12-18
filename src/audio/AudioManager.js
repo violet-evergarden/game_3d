@@ -399,7 +399,219 @@ export class AudioManager {
     sirenOsc.start();
     sirenLfo.start();
 
-    this._loops = { rollSrc, rollFilter, rollGain, boostSrc, boostFilter, boostGain, sirenOsc, sirenLfo, sirenFilter, sirenGain };
+    // Engine rumble (two detuned oscillators through a low-pass; silent until driving)
+    const engOsc1 = ctx.createOscillator();
+    engOsc1.type = 'sawtooth';
+    engOsc1.frequency.value = 55;
+    const engOsc2 = ctx.createOscillator();
+    engOsc2.type = 'square';
+    engOsc2.frequency.value = 27.5;
+    const engFilter = ctx.createBiquadFilter();
+    engFilter.type = 'lowpass';
+    engFilter.frequency.value = 300;
+    engFilter.Q.value = 1.2;
+    const engGain = ctx.createGain();
+    engGain.gain.value = 0.0001;
+    engOsc1.connect(engFilter);
+    engOsc2.connect(engFilter);
+    engFilter.connect(engGain);
+    engGain.connect(this.sfxGain);
+    engOsc1.start();
+    engOsc2.start();
+
+    // Rain hiss (noise → highpass/lowpass), silent until it rains
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = this._noiseBuffer;
+    rainSrc.loop = true;
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = 'bandpass';
+    rainFilter.frequency.value = 2400;
+    rainFilter.Q.value = 0.5;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.0001;
+    rainSrc.connect(rainFilter);
+    rainFilter.connect(rainGain);
+    rainGain.connect(this.sfxGain);
+    rainSrc.start();
+
+    // Wind (speed / weather)
+    const windSrc = ctx.createBufferSource();
+    windSrc.buffer = this._noiseBuffer;
+    windSrc.loop = true;
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'bandpass';
+    windFilter.frequency.value = 520;
+    windFilter.Q.value = 1.6;
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0.0001;
+    windSrc.connect(windFilter);
+    windFilter.connect(windGain);
+    windGain.connect(this.sfxGain);
+    windSrc.start();
+
+    // City murmur (low traffic hum)
+    const citySrc = ctx.createBufferSource();
+    citySrc.buffer = this._noiseBuffer;
+    citySrc.loop = true;
+    const cityFilter = ctx.createBiquadFilter();
+    cityFilter.type = 'lowpass';
+    cityFilter.frequency.value = 360;
+    const cityGain = ctx.createGain();
+    cityGain.gain.value = 0.0001;
+    citySrc.connect(cityFilter);
+    cityFilter.connect(cityGain);
+    cityGain.connect(this.sfxGain);
+    citySrc.start();
+
+    this._loops = {
+      rollSrc, rollFilter, rollGain, boostSrc, boostFilter, boostGain, sirenOsc, sirenLfo, sirenFilter, sirenGain,
+      engOsc1, engOsc2, engFilter, engGain, rainSrc, rainFilter, rainGain, windSrc, windFilter, windGain, citySrc, cityFilter, cityGain,
+    };
+    this._birdT = 3 + Math.random() * 4;
+    this._ambT = 0;
+    this._rainVol = 0;
+  }
+
+  /** Engine loop: different timbre & pitch range per vehicle type. */
+  setEngine(active, type = 'car', speed01 = 0, load = 0) {
+    if (!this._loops || !this.ctx) return;
+    const L = this._loops;
+    const t = this.ctx.currentTime;
+    const profiles = {
+      car: [52, 128, 210, 540, 0.05],
+      sport: [64, 175, 320, 900, 0.062],
+      moto: [88, 230, 480, 1400, 0.05],
+      van: [44, 108, 190, 470, 0.05],
+      truck: [34, 82, 140, 360, 0.066],
+      bus: [30, 74, 130, 340, 0.064],
+    };
+    const pr = profiles[type] || profiles.car;
+    const f = pr[0] + (pr[1] - pr[0]) * speed01 + load * 6;
+    L.engOsc1.frequency.setTargetAtTime(f, t, 0.06);
+    L.engOsc2.frequency.setTargetAtTime(f * 0.5, t, 0.06);
+    L.engFilter.frequency.setTargetAtTime(pr[2] + (pr[3] - pr[2]) * speed01 + load * 180, t, 0.08);
+    const vol = active && this.sfxOn ? pr[4] * (0.55 + 0.45 * load + 0.25 * speed01) : 0.0001;
+    L.engGain.gain.setTargetAtTime(vol, t, 0.09);
+  }
+
+  /** Weather & environment ambience: rain, wind, city murmur, bird chirps. */
+  setAmbient(dt, sky, carSpeed01 = 0) {
+    if (!this._loops || !this.ctx || !sky) return;
+    const L = this._loops;
+    const t = this.ctx.currentTime;
+    const on = this.sfxOn;
+    const rainTarget = on ? Math.min(1.3, sky.rain || 0) * 0.085 : 0;
+    this._rainVol += (rainTarget - this._rainVol) * Math.min(1, dt * 1.5);
+    L.rainGain.gain.setTargetAtTime(Math.max(0.0001, this._rainVol), t, 0.25);
+    const windVol = on ? 0.012 + 0.02 * (sky.wind || 0.5) + 0.045 * carSpeed01 + (sky.storm || 0) * 0.04 : 0.0001;
+    L.windGain.gain.setTargetAtTime(Math.max(0.0001, windVol), t, 0.3);
+    L.windFilter.frequency.setTargetAtTime(420 + 380 * (sky.wind || 0.5) + 520 * carSpeed01, t, 0.3);
+    const cityVol = on ? 0.014 + 0.006 * Math.sin(t * 0.3) : 0.0001;
+    L.cityGain.gain.setTargetAtTime(Math.max(0.0001, cityVol), t, 0.5);
+    // occasional birdsong during the day when it is not raining
+    this._birdT -= dt;
+    if (this._birdT <= 0) {
+      const day = (sky.daylight || 0) > 0.4;
+      const dry = (sky.rain || 0) < 0.25;
+      this._birdT = day && dry ? 3.5 + Math.random() * 5 : 6 + Math.random() * 6;
+      if (day && dry && on) this.sfxBird?.();
+    }
+  }
+
+  sfxBird() {
+    if (!this._canSfx()) return;
+    const n = 2 + Math.floor(Math.random() * 2);
+    const base = 2100 + Math.random() * 900;
+    for (let i = 0; i < n; i++) {
+      this._tone({ freq: base + i * 140, freqEnd: base + 480 + i * 120, type: 'sine', dur: 0.09, vol: 0.022, attack: 0.012, delay: i * 0.11, pan: Math.random() * 1.2 - 0.6 });
+    }
+  }
+
+  sfxSkid(intensity = 0.3) {
+    if (!this._canSfx()) return;
+    this._noise({ dur: 0.3, vol: 0.12 * (0.6 + intensity), type: 'bandpass', freq: 1650, freqEnd: 1100, q: 1.6, attack: 0.03 });
+    this._tone({ freq: 880, freqEnd: 640, type: 'sawtooth', dur: 0.24, vol: 0.03 * (0.5 + intensity), filter: 'bandpass', cutoff: 1300, q: 2 });
+  }
+
+  sfxRefuel() {
+    if (!this._canSfx()) return;
+    for (let i = 0; i < 6; i++) this._tone({ freq: 320 + i * 46, type: 'triangle', dur: 0.1, vol: 0.05, delay: i * 0.09 });
+    this._tone({ freq: 988, type: 'sine', dur: 0.22, vol: 0.06, delay: 0.58 });
+    this._tone({ freq: 1318, type: 'sine', dur: 0.3, vol: 0.06, delay: 0.68 });
+  }
+
+  sfxRepair() {
+    if (!this._canSfx()) return;
+    for (let i = 0; i < 3; i++) {
+      this._tone({ freq: 280, freqEnd: 160, type: 'square', dur: 0.07, vol: 0.05, delay: i * 0.14, filter: 'lowpass', cutoff: 900 });
+      this._noise({ dur: 0.05, vol: 0.05, type: 'bandpass', freq: 2600, delay: i * 0.14 + 0.02 });
+    }
+    this._tone({ freq: 659, type: 'sine', dur: 0.16, vol: 0.05, delay: 0.48 });
+    this._tone({ freq: 988, type: 'sine', dur: 0.24, vol: 0.05, delay: 0.6 });
+  }
+
+  sfxThunder(seed = 0.5) {
+    if (!this._canSfx()) return;
+    const d = 1.4 + seed * 1.1;
+    this._noise({ dur: d, vol: 0.28, type: 'lowpass', freq: 320, freqEnd: 90, q: 0.6, attack: 0.04 });
+    this._tone({ freq: 58, freqEnd: 30, type: 'sine', dur: d * 0.9, vol: 0.3, attack: 0.05 });
+    this._noise({ dur: 0.3, vol: 0.16, type: 'lowpass', freq: 900, freqEnd: 200, delay: 0.12 });
+  }
+
+  sfxCoin() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 1318, type: 'square', dur: 0.07, vol: 0.035, filter: 'lowpass', cutoff: 5000 });
+    this._tone({ freq: 1760, type: 'square', dur: 0.16, vol: 0.035, delay: 0.07, filter: 'lowpass', cutoff: 5000 });
+  }
+
+  sfxCash() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 1046, type: 'sine', dur: 0.1, vol: 0.05 });
+    this._tone({ freq: 1318, type: 'sine', dur: 0.1, vol: 0.05, delay: 0.08 });
+    this._tone({ freq: 1568, type: 'sine', dur: 0.2, vol: 0.055, delay: 0.16 });
+    this._noise({ dur: 0.08, vol: 0.04, type: 'highpass', freq: 5200, delay: 0.02 });
+  }
+
+  sfxDoor() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 520, freqEnd: 392, type: 'triangle', dur: 0.12, vol: 0.05 });
+    this._noise({ dur: 0.08, vol: 0.04, type: 'highpass', freq: 3000 });
+    this._tone({ freq: 1046, type: 'sine', dur: 0.16, vol: 0.035, delay: 0.14 });
+  }
+
+  sfxEat() {
+    if (!this._canSfx()) return;
+    for (let i = 0; i < 3; i++) this._noise({ dur: 0.07, vol: 0.06, type: 'bandpass', freq: 1500 + i * 200, q: 1.2, delay: i * 0.13 });
+    this._tone({ freq: 523, type: 'sine', dur: 0.14, vol: 0.05, delay: 0.42 });
+    this._tone({ freq: 784, type: 'sine', dur: 0.22, vol: 0.05, delay: 0.54 });
+  }
+
+  sfxSplash(strength = 0.5) {
+    if (!this._canSfx()) return;
+    this._noise({ dur: 0.35, vol: 0.08 + 0.1 * strength, type: 'bandpass', freq: 1400, freqEnd: 600, q: 0.9, attack: 0.01 });
+  }
+
+  sfxMissionComplete() {
+    if (!this._canSfx()) return;
+    const notes = [523, 659, 784, 1046, 1318];
+    notes.forEach((f, i) => {
+      this._tone({ freq: f, type: 'triangle', dur: 0.22, vol: 0.075, delay: i * 0.11 });
+      this._tone({ freq: f * 2, type: 'sine', dur: 0.16, vol: 0.03, delay: i * 0.11 });
+    });
+    this._tone({ freq: 1568, type: 'sine', dur: 0.5, vol: 0.06, delay: 0.58 });
+    this._noise({ dur: 0.5, vol: 0.03, type: 'highpass', freq: 6000, delay: 0.58 });
+  }
+
+  sfxMissionFail() {
+    if (!this._canSfx()) return;
+    [392, 349, 311, 262].forEach((f, i) => {
+      this._tone({ freq: f, freqEnd: f * 0.94, type: 'triangle', dur: 0.24, vol: 0.07, delay: i * 0.16 });
+    });
+  }
+
+  sfxSecret() {
+    if (!this._canSfx()) return;
+    [784, 988, 1175, 1568].forEach((f, i) => this._tone({ freq: f, type: 'sine', dur: 0.18, vol: 0.05, delay: i * 0.07 }));
   }
 
   /** Wailing police siren: active when wanted units are chasing, intensity 0..1 by proximity. */
@@ -521,14 +733,18 @@ export class AudioManager {
     this._tone({ freq: 1568, type: 'sine', dur: 0.35, vol: 0.05, attack: 0.005, delay: 0.38 });
   }
 
-  sfxHorn(duration = 0.28, low = false, pan = 0, force = false) {
+  sfxHorn(duration = 0.28, low = false, pan = 0, force = false, kind = '') {
     if (!this.ctx || !this.sfxOn) return;
     if (this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     if (!force && now - this._lastHornTime < 0.55) return;
     this._lastHornTime = now;
-    const f1 = low ? 233 : 392;
-    const f2 = low ? 294 : 494;
+    let f1 = low ? 233 : 392;
+    let f2 = low ? 294 : 494;
+    if (kind === 'moto') { f1 = 587; f2 = 740; }
+    else if (kind === 'sport') { f1 = 440; f2 = 554; }
+    else if (kind === 'truck' || kind === 'bus') { f1 = 196; f2 = 247; }
+    else if (kind === 'van') { f1 = 262; f2 = 330; }
     for (const f of [f1, f2]) {
       this._tone({ freq: f, type: 'sawtooth', dur: duration, vol: 0.065, attack: 0.015, pan, filter: 'lowpass', cutoff: 1700, q: 0.7 });
       this._tone({ freq: f * 1.004, type: 'square', dur: duration, vol: 0.028, attack: 0.02, pan, filter: 'lowpass', cutoff: 1200, q: 0.6 });

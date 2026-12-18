@@ -11,7 +11,7 @@ import { RING_INNER, RING_OUTER } from './cityLayout.js';
 import { makeGlowTexture } from '../scene/textures.js';
 import { rand, randInt, pick, clamp, TAU } from '../utils/math.js';
 
-const HALF_LEN = { sedan: 2.08, taxi: 2.08, sport: 2.1, bus: 3.98, delivery: 2.7, police: 2.08 };
+const HALF_LEN = { sedan: 2.08, taxi: 2.08, sport: 2.1, bus: 3.98, delivery: 2.7, police: 2.08, suv: 2.25, moto: 1.2, truck: 3.55, ambulance: 2.85, firetruck: 4.5 };
 const MAX_CARS = 18;
 const MAX_SHADOWS = 40;
 const MAX_WHEELS = 170;
@@ -133,13 +133,18 @@ export class SpawnSystem {
 
   _pickCarType() {
     const d = this.difficulty;
-    let buses = 0;
-    for (const c of this.cars) if (c.active && !c.skidded && c.type === 'bus') buses++;
+    const cnt = {};
+    for (const c of this.cars) if (c.active && !c.skidded) cnt[c.type] = (cnt[c.type] || 0) + 1;
     const options = [
-      ['sedan', 0.5],
-      ['taxi', 0.17],
-      ['delivery', 0.14],
-      ['bus', buses >= 2 ? 0 : d.busChance],
+      ['sedan', 0.38],
+      ['taxi', 0.14],
+      ['delivery', 0.11],
+      ['suv', 0.14],
+      ['moto', (cnt.moto || 0) >= 2 ? 0 : 0.12],
+      ['truck', (cnt.truck || 0) >= 2 ? 0 : 0.085],
+      ['ambulance', (cnt.ambulance || 0) >= 1 ? 0 : 0.045],
+      ['firetruck', (cnt.firetruck || 0) >= 1 ? 0 : 0.035],
+      ['bus', (cnt.bus || 0) >= 2 ? 0 : d.busChance],
       ['sport', d.sportChance || 0],
     ];
     let total = 0;

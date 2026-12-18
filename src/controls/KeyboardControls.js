@@ -15,13 +15,14 @@ const KEY_ACTIONS = {
   KeyP: 'pause',
   KeyF: 'interact',
   KeyJ: 'attack',
+  KeyM: 'missions',
   KeyC: 'camera',
   KeyV: 'camera',
   Enter: 'enter',
   NumpadEnter: 'enter',
 };
 
-const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyF', 'KeyJ']);
+const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyF', 'KeyJ', 'KeyM']);
 
 /**
  * Desktop keyboard controls.
@@ -82,6 +83,9 @@ export class KeyboardControls {
         break;
       case 'attack':
         if (capture) h.onAttack?.();
+        break;
+      case 'missions':
+        if (capture) h.onMissions?.();
         break;
       case 'pause':
         h.onPause?.();

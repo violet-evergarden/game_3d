@@ -889,3 +889,48 @@ export function makeDirectionSignTexture(lines) {
   ctx.stroke();
   return toTexture(canvas);
 }
+
+/** Neon sign texture: dark panel with a glowing coloured tube outline and glowing text. */
+export function makeNeonTexture({ text, sub = '', color = '#ff5ad1', bg = '#160b22', w = 512, h = 160 }) {
+  const { canvas, ctx } = makeCanvas(w, h);
+  ctx.clearRect(0, 0, w, h);
+  // dark backing panel
+  ctx.fillStyle = bg;
+  roundRect(ctx, 8, 8, w - 16, h - 16, h * 0.2);
+  ctx.fill();
+  ctx.globalAlpha = 0.55;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  roundRect(ctx, 16, 16, w - 32, h - 32, h * 0.16);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  // glowing tube border
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 26;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(5, h * 0.045);
+  roundRect(ctx, 14, 14, w - 28, h - 28, h * 0.17);
+  ctx.stroke();
+  ctx.stroke();
+  // text
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 30;
+  let fs = Math.floor(h * (sub ? 0.42 : 0.52));
+  do {
+    ctx.font = `900 ${fs}px ${FONT_STACK}`;
+    fs -= 2;
+  } while (ctx.measureText(text).width > w - 70 && fs > 14);
+  ctx.fillText(text, w / 2, sub ? h * 0.4 : h * 0.52);
+  ctx.fillStyle = color;
+  ctx.fillText(text, w / 2, sub ? h * 0.4 : h * 0.52);
+  if (sub) {
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = color;
+    ctx.font = `800 ${Math.floor(h * 0.16)}px ${FONT_STACK}`;
+    ctx.fillText(sub, w / 2, h * 0.72);
+  }
+  ctx.shadowBlur = 0;
+  return toTexture(canvas);
+}
