@@ -38,8 +38,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Pages must exist with "Source: GitHub Actions" before configure-pages can
+      # read its metadata. Two supported ways to satisfy that:
+      #   1) One-time manual toggle: Settings -> Pages -> Source = GitHub Actions.
+      #   2) Add a repository secret PAGES_TOKEN (classic PAT with `repo` scope):
+      #      the step below then passes it with enablement=true so the workflow
+      #      creates the Pages site automatically. The default GITHUB_TOKEN is
+      #      not allowed to create a Pages site, so enablement stays false when
+      #      the secret is absent.
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          token: ${{ secrets.PAGES_TOKEN || github.token }}
+          enablement: ${{ secrets.PAGES_TOKEN != '' }}
 
       - name: Build production bundle
         run: pnpm build

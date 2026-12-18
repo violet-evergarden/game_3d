@@ -324,6 +324,27 @@ https://你的GitHub用户名.github.io/你的仓库名/
 - [x] 单页应用，刷新任意路径都回到 `index.html`，不会出现 404。
 - [x] 已使用 `GITHUB_ACTIONS=true GITHUB_REPOSITORY=xxx/yyy pnpm build && pnpm preview` 在 `/yyy/` 子路径下验证：首页、资源、游戏开始与刷新均无 404 或控制台错误。
 
+### 首次部署报错 `Get Pages site failed ... Not Found`？
+
+这是仓库的 Pages 站点尚未创建导致的（`GET /repos/{owner}/{repo}/pages` 返回 404），不是构建或代码错误。任选下面一种方式解决后，重新运行工作流即可：
+
+**方式 A（推荐，一次性手动开启）**
+
+1. 打开仓库页面：**Settings → Pages → Build and deployment**。
+2. 将 **Source** 切换为 **GitHub Actions**（如果页面提示需要先选择 Source，按提示确认）。
+3. 回到 **Actions → Deploy to GitHub Pages**，点击 **Re-run jobs**（或再推送一次提交）。
+
+**方式 B（可选，自动启用 Pages）**
+
+如果希望工作流自动创建 Pages 站点：
+
+1. 在 GitHub 生成一个 Classic Personal Access Token（勾选 `repo` 权限）。
+2. 在仓库 **Settings → Secrets and variables → Actions** 新建 Repository secret，名称为 `PAGES_TOKEN`，值为该 Token。
+3. 重新运行工作流。`.github/workflows/deploy.yml` 中的 `Configure GitHub Pages` 步骤会在检测到 `PAGES_TOKEN` 时使用 `enablement: true` 自动启用 Pages。
+
+> 说明：GitHub 不允许默认的 `GITHUB_TOKEN` 创建 Pages 站点，所以没有配置 `PAGES_TOKEN` 时必须使用方式 A。
+> 另外，如果仓库是 **私有仓库** 且账号为 GitHub Free 计划，GitHub Pages 不可用，需要把仓库设为 Public 或升级计划；组织仓库还需要管理员允许 Pages 与 Actions。
+
 ### 工作流权限
 
 工作流已声明：
