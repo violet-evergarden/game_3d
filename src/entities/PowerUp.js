@@ -143,6 +143,9 @@ export class PowerUp {
   constructor() {
     this.id = ++_puid;
     this.active = false;
+    this.mode = 'ring';
+    this.x = 0;
+    this.z = 0;
     this.type = 'shield';
     this.angle = 0;
     this.radius = 18;
@@ -178,10 +181,25 @@ export class PowerUp {
   }
 
   configure(type, angle, radius, y = 1.15) {
+    this.mode = 'ring';
     this._build(type);
     this.active = true;
     this.angle = angle;
     this.radius = radius;
+    this.baseY = y;
+    this.phase = Math.random() * Math.PI * 2;
+    this.spawnT = 0;
+    this.update(0, 0);
+    return this;
+  }
+
+  /** Free-roam city mode: fixed Cartesian position (x, z). */
+  configureGrid(type, x, z, y = 1.15) {
+    this.mode = 'grid';
+    this._build(type);
+    this.active = true;
+    this.x = x;
+    this.z = z;
     this.baseY = y;
     this.phase = Math.random() * Math.PI * 2;
     this.spawnT = 0;
@@ -200,7 +218,8 @@ export class PowerUp {
     const pop = clamp(this.spawnT / 0.32, 0, 1);
     const scale = pop < 1 ? 0.2 + (1 + Math.sin(pop * Math.PI) * 0.2) * 0.8 * pop : 1;
     const bob = Math.sin(elapsed * 2.2 + this.phase) * 0.16;
-    polarXZ(this.angle, this.radius, 0, this._pos);
+    if (this.mode === 'grid') this._pos.set(this.x, 0, this.z);
+    else polarXZ(this.angle, this.radius, 0, this._pos);
     this.group.position.set(this._pos.x, this.baseY + bob, this._pos.z);
     this.group.scale.setScalar(scale);
     this.icon.rotation.y = elapsed * 2.1 + this.phase;

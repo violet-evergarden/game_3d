@@ -16,7 +16,7 @@ function boot() {
       false,
     );
   } catch (err) {
-    console.error('[PelicanRoundabout] failed to start WebGL scene', err);
+    console.error('[PelicanCityRide] failed to start WebGL scene', err);
     document.getElementById('boot-screen')?.classList.add('done');
     const errEl = document.getElementById('webgl-error');
     if (errEl) errEl.hidden = false;

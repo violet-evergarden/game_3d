@@ -44,7 +44,7 @@ export class GameOver {
 
   show(data) {
     this._cancelAnim();
-    const { score, fishCount, lapCount, best, isRecord, time, goldenCount = 0, specialCount = 0 } = data;
+    const { score, fishCount, lapCount, best, isRecord, time } = data;
     const el = this.el;
 
     el.classList.toggle('is-record', Boolean(isRecord));
@@ -53,7 +53,7 @@ export class GameOver {
     if (isRecord) {
       this.els.ribbon.textContent = '新纪录';
       this.els.title.textContent = '太厉害啦，新纪录！';
-      this.els.subtitle.textContent = '整座环岛都在为鹈鹕鼓掌，再来一圈刷新它吧！';
+      this.els.subtitle.textContent = '整座城市都在为鹈鹕鼓掌，再来一局刷新它吧！';
       this.els.badge.setAttribute('data-icon', 'trophy');
       this.els.badge.dataset.hydrated = '';
     } else {
@@ -61,8 +61,8 @@ export class GameOver {
       this.els.title.textContent = '哎呀，撞车啦！';
       this.els.subtitle.textContent =
         score >= 300
-          ? '这一圈收获满满，离最高分只差一点点！'
-          : '没关系，鹈鹕抖抖羽毛，已经准备好再战一圈！';
+          ? '这一趟收获满满，离最高分只差一点点！'
+          : '没关系，鹈鹕抖抖羽毛，已经准备好再出发啦！';
       this.els.badge.setAttribute('data-icon', 'medal');
       this.els.badge.dataset.hydrated = '';
     }

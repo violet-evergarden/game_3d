@@ -35,11 +35,11 @@ function colored(geometry, colorHex, pos = [0, 0, 0], scale = [1, 1, 1], rot = [
   return g;
 }
 
-const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.18 });
+export const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.18 });
 const geoCache = new Map();
 
 /** Low-poly car baked into a single vertex-coloured mesh (one draw call per vehicle). */
-function getCarGeometry(kind, color) {
+export function getCarGeometry(kind, color) {
   const key = `${kind}-${color}`;
   if (geoCache.has(key)) return geoCache.get(key);
   const parts = [];

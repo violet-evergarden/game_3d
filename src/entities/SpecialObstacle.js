@@ -119,6 +119,12 @@ export class SpecialObstacle {
   constructor() {
     this.id = ++_ouid;
     this.active = false;
+    this.mode = 'ring';
+    this.gx = 0;
+    this.gz = 0;
+    this.gyaw = 0;
+    this.vx = 0;
+    this.vz = 0;
     this.type = 'barrier';
     this.angle = 0;
     this.radius = 18;
@@ -168,6 +174,7 @@ export class SpecialObstacle {
   }
 
   configure(type, angle, radius, lane, omega = 0.31) {
+    this.mode = 'ring';
     this._build(type);
     this.active = true;
     this.isObstacle = true;
@@ -183,6 +190,26 @@ export class SpecialObstacle {
     return this;
   }
 
+  /** City-street mode: roadwork cart drives straight along a lane at constant velocity. */
+  configureGrid(type, x, z, yaw, speed = 2.2) {
+    this.mode = 'grid';
+    this._build(type);
+    this.active = true;
+    this.isObstacle = true;
+    this.gx = x;
+    this.gz = z;
+    this.gyaw = yaw;
+    this.vx = Math.sin(yaw) * speed;
+    this.vz = Math.cos(yaw) * speed;
+    this.phase = Math.random() * 6;
+    this.hitT = 0;
+    this.group.visible = true;
+    this.group.scale.setScalar(1);
+    this.group.position.set(x, 0, z);
+    this.group.rotation.set(0, yaw, 0);
+    return this;
+  }
+
   deactivate() {
     this.active = false;
     if (this.group && this.group.parent) this.group.parent.remove(this.group);
@@ -191,6 +218,14 @@ export class SpecialObstacle {
   /** Roadwork carts cruise along their lane with the same angular speed as traffic. */
   update(dt, elapsed, omega = this.omega) {
     if (!this.active) return;
+    if (this.mode === 'grid') {
+      this.gx += this.vx * dt;
+      this.gz += this.vz * dt;
+      const hop = Math.abs(Math.sin(elapsed * 7.5 + this.phase)) * 0.014;
+      this.group.position.set(this.gx, hop, this.gz);
+      this.group.rotation.set(0, this.gyaw, Math.sin(elapsed * 7.5 + this.phase) * 0.008);
+      return;
+    }
     this.omega = omega;
     this.angle += this.omega * dt;
     polarXZ(this.angle, this.radius, 0, this._pos);

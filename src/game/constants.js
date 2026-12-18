@@ -22,12 +22,12 @@ export const ENTRY_NAMES = ['东', '北', '西', '南'];
 export const APPROACH_HALF_WIDTH = 4.4;
 
 /** Speed tuning (metres / second). */
-export const PLAYER_BASE_SPEED = 8.6;
-export const PLAYER_MIN_SPEED = 6.2;
-export const PLAYER_MAX_SPEED = 12.2;
-export const PLAYER_ACCEL = 4.6;
+export const PLAYER_BASE_SPEED = 7.4;
+export const PLAYER_MIN_SPEED = 0;
+export const PLAYER_MAX_SPEED = 12.8;
+export const PLAYER_ACCEL = 4.8;
 export const PLAYER_BRAKE = 8.5;
-export const BOOST_SPEED = 17.0;
+export const BOOST_SPEED = 17.5;
 export const BOOST_DURATION = 2.8;
 export const BOOST_COOLDOWN = 7.0;
 export const MAX_LIVES = 3;
@@ -35,9 +35,9 @@ export const INVULNERABLE_TIME = 1.8;
 export const LANE_CHANGE_TIME = 0.34; // seconds for a full lane jump
 export const PELICAN_SCALE = 1.15;
 
-/** Jump tuning (metres / seconds). Apex = 2.7 m; clears cars & roadwork carts, not buses/vans. */
-export const JUMP_VELOCITY = 9.0;
-export const JUMP_GRAVITY = 15.0;
+/** Jump tuning (metres / seconds). Apex ≈ 3.07 m, airtime ≈ 1.3 s; clears cars & roadwork carts, not buses/vans. */
+export const JUMP_VELOCITY = 9.4;
+export const JUMP_GRAVITY = 14.4;
 export const JUMP_AIR_SPEED = 12.4; // forward surge while airborne makes hopping over cars feel snappy
 export const JUMP_STUNT_BONUS = 20;
 

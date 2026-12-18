@@ -67,6 +67,18 @@ export class Lighting {
     cam.updateProjectionMatrix();
   }
 
+  /** Move the sun's shadow frustum with the rider so shadows work across the whole city. */
+  follow(x, z) {
+    const sx = Math.round(x / 4) * 4;
+    const sz = Math.round(z / 4) * 4;
+    if (sx === this._followX && sz === this._followZ) return;
+    this._followX = sx;
+    this._followZ = sz;
+    this.sun.target.position.set(sx, 0, sz);
+    this.sun.position.set(sx + SUN_DIRECTION.x * 95, SUN_DIRECTION.y * 95, sz + SUN_DIRECTION.z * 95);
+    this.sun.target.updateMatrixWorld();
+  }
+
   applyQuality(quality) {
     this.quality = quality;
     const size = quality === 'low' ? 1024 : quality === 'medium' ? 1536 : 2048;

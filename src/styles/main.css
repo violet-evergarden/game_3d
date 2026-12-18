@@ -1,5 +1,5 @@
 /* ==========================================================================
-   环岛鹈鹕 · Pelican Roundabout — UI styles
+   城市鹈鹕 · Pelican City Ride — UI styles
    Bright seaside cartoon design system: cream paper cards, coral / teal / sunny
    accents, chunky 3D buttons and soft, bouncy motion.
    ========================================================================== */
@@ -2257,6 +2257,7 @@ kbd.wide {
 .rule.fish-gold .rule-ico { background: #fff1c2; color: #e6a113; }
 .rule.fish-special .rule-ico { background: #ffe2f1; color: #e64f9a; }
 .rule.fish-lap .rule-ico { background: #dff7f2; color: #0f9b8e; }
+.rule.fish-city .rule-ico { background: #ffe8d6; color: #f97316; }
 .powerup-rules {
   display: grid;
   grid-template-columns: 1fr 1fr;

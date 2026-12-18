@@ -23,7 +23,7 @@ const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'S
 
 /**
  * Desktop keyboard controls.
- * A/← left lane, D/→ right lane, W/↑ accelerate, S/↓ brake,
+ * A/← steer left, D/→ steer right, W/↑ accelerate, S/↓ brake,
  * Space jump, Shift/E boost, Esc pause, C toggle overhead camera, Enter confirm.
  */
 export class KeyboardControls {
@@ -56,10 +56,12 @@ export class KeyboardControls {
     const capture = h.shouldCapture?.(action, event) ?? true;
     if (GAME_KEYS.has(event.code) && capture) event.preventDefault();
 
-    if (action === 'accel' || action === 'brake') {
+    if (action === 'left' || action === 'right' || action === 'accel' || action === 'brake') {
       if (!this.down.has(action)) {
         this.down.add(action);
-        if (action === 'accel') h.onAccel?.(true);
+        if (action === 'left') h.onSteer?.(-1, true);
+        else if (action === 'right') h.onSteer?.(1, true);
+        else if (action === 'accel') h.onAccel?.(true);
         else h.onBrake?.(true);
       }
       return;
@@ -67,12 +69,6 @@ export class KeyboardControls {
     if (event.repeat) return;
 
     switch (action) {
-      case 'left':
-        if (capture) h.onLane?.(-1);
-        break;
-      case 'right':
-        if (capture) h.onLane?.(1);
-        break;
       case 'jump':
         if (capture) h.onJump?.();
         break;
@@ -96,14 +92,19 @@ export class KeyboardControls {
   _onKeyUp(event) {
     const action = KEY_ACTIONS[event.code];
     if (!action) return;
-    if (action === 'accel' || action === 'brake') {
+    if (action === 'left' || action === 'right' || action === 'accel' || action === 'brake') {
+      if (!this.down.has(action)) return;
       this.down.delete(action);
-      if (action === 'accel') this.handlers.onAccel?.(false);
+      if (action === 'left') this.handlers.onSteer?.(-1, false);
+      else if (action === 'right') this.handlers.onSteer?.(1, false);
+      else if (action === 'accel') this.handlers.onAccel?.(false);
       else this.handlers.onBrake?.(false);
     }
   }
 
   _onBlur() {
+    if (this.down.has('left')) this.handlers.onSteer?.(-1, false);
+    if (this.down.has('right')) this.handlers.onSteer?.(1, false);
     if (this.down.has('accel')) this.handlers.onAccel?.(false);
     if (this.down.has('brake')) this.handlers.onBrake?.(false);
     this.down.clear();

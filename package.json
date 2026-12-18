@@ -1,8 +1,8 @@
 {
-  "name": "pelican-roundabout",
+  "name": "pelican-city-ride",
   "private": true,
-  "version": "1.1.0",
-  "description": "环岛鹈鹕 Pelican Roundabout — 一只骑自行车的鹈鹕在城市环岛上躲避汽车、收集鱼儿的 3D 休闲小游戏",
+  "version": "1.2.0",
+  "description": "城市鹈鹕 Pelican City Ride — 一只骑自行车的鹈鹕在城市街道间自由骑行、躲避汽车、收集鱼儿、探索 25 个十字路口的 3D 休闲小游戏",
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "scripts": {

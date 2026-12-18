@@ -58,16 +58,17 @@ export function saveSettings(settings) {
 
 export function loadStats() {
   const raw = safeGet(STATS_KEY);
-  if (!raw) return { games: 0, totalFish: 0, totalLaps: 0 };
+  if (!raw) return { games: 0, totalFish: 0, totalDiscover: 0 };
   try {
     const p = JSON.parse(raw);
     return {
       games: p.games || 0,
       totalFish: p.totalFish || 0,
-      totalLaps: p.totalLaps || 0,
+      // Older saves stored discovered crossroads as totalLaps.
+      totalDiscover: p.totalDiscover || p.totalLaps || 0,
     };
   } catch {
-    return { games: 0, totalFish: 0, totalLaps: 0 };
+    return { games: 0, totalFish: 0, totalDiscover: 0 };
   }
 }
 

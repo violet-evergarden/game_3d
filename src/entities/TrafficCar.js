@@ -280,7 +280,7 @@ function buildBus(variant) {
   w.b(cream).addRoundedBox(0.06, 0.08, 1.2, 0.03, cream, { pos: [1.195, 1.46, 3.2] });
   // Destination board
   w.b(darkMat).addRoundedBox(1.5, 0.3, 0.08, 0.04, darkMat, { pos: [0, 2.72, L / 2 + 0.02] });
-  const board = _signPlane('环岛 1 路', '#1e2937', '#ffd166', 1.34, 0.24, [0, 2.72, L / 2 + 0.07], [0, 0, 0]);
+  const board = _signPlane('城市 1 路', '#1e2937', '#ffd166', 1.34, 0.24, [0, 2.72, L / 2 + 0.07], [0, 0, 0]);
   group.add(board);
   // Lights, bumpers, mirrors
   w.b(darkMat).addRoundedBox(2.36, 0.24, 0.22, 0.08, darkMat, { pos: [0, 0.52, L / 2 - 0.05] });

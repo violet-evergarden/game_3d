@@ -1,35 +1,38 @@
 import * as THREE from 'three';
-import { clamp, damp, lerp, smoothstep } from '../utils/math.js';
-import { polarXZ } from '../game/constants.js';
+import { clamp, damp, lerp, smoothstep, wrapAngle } from '../utils/math.js';
+import { nearestStreet, ROAD_HALF } from '../game/cityLayout.js';
 
-const _desiredPos = new THREE.Vector3();
-const _desiredLook = new THREE.Vector3();
+const _dPos = new THREE.Vector3();
+const _dLook = new THREE.Vector3();
 const _chasePos = new THREE.Vector3();
 const _chaseLook = new THREE.Vector3();
 const _overPos = new THREE.Vector3();
 const _overLook = new THREE.Vector3();
-const _tmp = new THREE.Vector3();
-const _fwd = new THREE.Vector3();
-const _right = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
 
-/**
- * Handles the menu hero orbit, the third-person chase camera and the toggleable
- * overhead view, with smooth damping, speed FOV kicks, zoom and collision shake.
- */
+function offRoad(x, z, pad = 1.5) {
+  const nx = nearestStreet(x);
+  const nz = nearestStreet(z);
+  const lim = ROAD_HALF + pad;
+  return nx.dist > lim && nz.dist > lim && Math.abs(x) < 78 && Math.abs(z) < 78;
+}
+
+/** Third-person free-roam camera, menu hero orbit and full-city overhead view. */
 export class CameraController {
   constructor(camera) {
     this.camera = camera;
-    this.mode = 'menu'; // 'menu' | 'chase'
+    this.mode = 'menu';
     this.overhead = false;
     this.overheadBlend = 0;
     this.zoom = 1;
 
-    this.followAngle = 0;
-    this.followRadius = 17.9;
-    this.followSpeed = 8.6;
+    this.fx = 0;
+    this.fz = 0;
+    this.fyaw = 0;
+    this.fspeed = 7;
     this.boostVis = 0;
     this.steerVis = 0;
+    this._hasState = false;
+    this._snapFollow = true;
 
     this.curPos = new THREE.Vector3(0, 12, 34);
     this.curLook = new THREE.Vector3(0, 2, 0);
@@ -40,8 +43,8 @@ export class CameraController {
     this.time = 0;
     this.menuTime = 0;
     this._snapNext = true;
-    this._menuSnap = true;
-    this._hasState = false;
+    this._targetFov = 54;
+    this._rollTarget = 0;
   }
 
   setMode(mode) {
@@ -49,18 +52,12 @@ export class CameraController {
     this.mode = mode;
     if (mode === 'menu') {
       this.menuTime = 0;
-      this._menuSnap = true;
       this.overhead = false;
       this.overheadBlend = 0;
     }
-    if (mode === 'chase') {
-      // Snap the logical follow point to the player but keep the physical camera
-      // where it is so the view swoops smoothly into the chase position.
-      this._snapFollow = true;
-    }
+    if (mode === 'chase') this._snapFollow = true;
   }
 
-  /** Called when a new run starts: snap follow and optionally the physical camera. */
   resetChase(state, hard = false) {
     this._snapFollow = true;
     this.overhead = false;
@@ -68,11 +65,16 @@ export class CameraController {
     this.shake = 0;
     this.mode = 'chase';
     if (hard && state) {
-      this._updateFollow(state, 0, true);
-      this._computeDesired(state, 1 / 60, true);
-      this.curPos.copy(_desiredPos);
-      this.curLook.copy(_desiredLook);
+      this.fx = state.x;
+      this.fz = state.z;
+      this.fyaw = state.yaw;
+      this.fspeed = state.speed || 0;
+      this._snapFollow = false;
+      this._computeDesired(state);
+      this.curPos.copy(_dPos);
+      this.curLook.copy(_dLook);
       this.curFov = this._targetFov;
+      this.curRoll = this._rollTarget;
       this._snapNext = false;
     }
   }
@@ -82,8 +84,8 @@ export class CameraController {
     return this.overhead;
   }
 
-  setOverhead(value) {
-    this.overhead = Boolean(value);
+  setOverhead(v) {
+    this.overhead = Boolean(v);
   }
 
   zoomBy(deltaY, amount = 0.0009) {
@@ -96,64 +98,62 @@ export class CameraController {
 
   _updateFollow(state, dt, snap = false) {
     if (snap || this._snapFollow || !this._hasState) {
-      this.followAngle = state.angle;
-      this.followRadius = state.radius;
-      this.followSpeed = state.speed;
+      this.fx = state.x;
+      this.fz = state.z;
+      this.fyaw = state.yaw;
+      this.fspeed = state.speed || 0;
       this._snapFollow = false;
     } else {
-      this.followAngle = damp(this.followAngle, state.angle, 12, dt);
-      this.followRadius = damp(this.followRadius, state.radius, 8.5, dt);
-      this.followSpeed = damp(this.followSpeed, state.speed, 5.5, dt);
+      this.fx = damp(this.fx, state.x, 12, dt);
+      this.fz = damp(this.fz, state.z, 12, dt);
+      this.fyaw += wrapAngle(state.yaw - this.fyaw) * (1 - Math.exp(-9.5 * dt));
+      this.fspeed = damp(this.fspeed, state.speed || 0, 5.5, dt);
     }
     this.boostVis = damp(this.boostVis, state.boost || 0, 6, dt);
     this.steerVis = damp(this.steerVis, state.steer || 0, 8, dt);
     this._hasState = true;
   }
 
-  _computeDesired(state, dt, snap = false) {
+  _computeDesired(state) {
     const aspect = state.aspect || 1;
-    // Matches the CSS mobile breakpoint: bottom-sheet menu + upper-centre hero.
     const portrait = window.innerWidth <= 720 && window.innerHeight > window.innerWidth;
+    const px = state.x;
+    const pz = state.z;
+    const yaw = state.yaw;
 
     if (this.mode === 'menu') {
-      // Hero orbit around the cycling pelican.
-      const angle = state.angle;
-      const radius = state.radius;
       const t = this.menuTime;
-      const portrait = window.innerWidth <= 720 && window.innerHeight > window.innerWidth;
-      const ahead = portrait ? 0.5 + Math.sin(t * 0.21) * 0.1 : 0.37 + Math.sin(t * 0.23) * 0.11;
-      const lateral = portrait ? 0.8 + Math.sin(t * 0.17) * 0.4 : 1.9 + Math.sin(t * 0.19) * 0.55;
-      const camR = radius + lateral;
-      const px = Math.cos(angle) * radius;
-      const pz = -Math.sin(angle) * radius;
-      const cx = Math.cos(angle + ahead) * camR;
-      const cz = -Math.sin(angle + ahead) * camR;
-      let dx = cx - px;
-      let dz = cz - pz;
-      const hd = Math.hypot(dx, dz) || 1;
-      dx /= hd;
-      dz /= hd;
-      const narrow = !portrait && aspect < 1.15;
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      const rightX = -Math.cos(yaw);
+      const rightZ = Math.sin(yaw);
+      const ahead = (portrait ? 4.7 : 4.1) + Math.sin(t * 0.23) * 0.45;
+      // Negative lateral keeps the hero camera on the outer (building) side of the
+      // loop instead of brushing through the central park's tree canopies.
+      const lateral = -(portrait ? 1.15 : 2.15) + Math.sin(t * 0.19) * 0.4;
+      const distH = (portrait ? 6.0 : 5.65) * this.zoom;
+      let dx = fwdX * ahead + rightX * lateral;
+      let dz = fwdZ * ahead + rightZ * lateral;
+      const hl = Math.hypot(dx, dz) || 1;
+      dx /= hl;
+      dz /= hl;
+      const camY = (portrait ? 2.72 : 2.42) + Math.sin(t * 0.3) * 0.2;
+      _dPos.set(px + dx * distH, camY, pz + dz * distH);
+      // camera → pelican horizontal forward/right
+      const fx2 = -dx;
+      const fz2 = -dz;
+      const rcx = -fz2;
+      const rcz = fx2;
       const baseFov = portrait ? 55 : 46;
-      const distH = (portrait ? 6.2 : narrow ? 7.05 : 5.85) * this.zoom;
-      const camY = (portrait ? 2.75 : 2.42) + Math.sin(t * 0.3) * (portrait ? 0.18 : 0.2);
-      _desiredPos.set(px + dx * distH, camY, pz + dz * distH);
-
-      // Horizontal forward vector camera → pelican
-      _fwd.set(px - _desiredPos.x, 0, pz - _desiredPos.z).normalize();
-      _right.crossVectors(_fwd, _up).normalize();
-      // In menu mode the camera sits a little ahead of the rider, so use the
-      // rider's chest (not the camera) as the screen-space anchor.
-      _desiredLook.set(px, 1.92, pz);
+      _dLook.set(px, 1.92, pz);
       if (portrait) {
-        _desiredLook.y -= 1.0;
+        _dLook.y -= 1.0;
       } else {
-        // Shift the composition by a fixed fraction of the view width so the
-        // pelican always sits around 64% from the left — room for the left-side
-        // menu and no cropping on narrow/portrait tablets.
         const halfW = distH * Math.tan((baseFov * Math.PI) / 360) * aspect;
-        _desiredLook.addScaledVector(_right, -0.28 * halfW);
-        _desiredLook.y -= 0.08;
+        const shift = 0.28 * halfW;
+        _dLook.x -= rcx * shift;
+        _dLook.z -= rcz * shift;
+        _dLook.y -= 0.08;
       }
       this._targetFov = baseFov;
       this._rollTarget = 0;
@@ -161,43 +161,49 @@ export class CameraController {
     }
 
     // --- Chase camera ---
-    const angle = this.followAngle;
-    const r = this.followRadius;
-    const sp = clamp((this.followSpeed - 6) / (17 - 6), 0, 1.25);
-    const dist = (8.5 + sp * 1.9) * this.zoom;
-    const behindAngle = dist / Math.max(13.5, r);
-    const camA = angle - behindAngle;
-    const camR = lerp(r, 18.4, 0.24) + this.steerVis * 0.28;
+    const fX = Math.sin(this.fyaw);
+    const fZ = Math.cos(this.fyaw);
+    const rX = -Math.cos(this.fyaw);
+    const rZ = Math.sin(this.fyaw);
+    const sp = clamp((this.fspeed - 3) / (17.5 - 3), 0, 1.25);
     const jumpY = state.jumpY || 0;
-    const camH = (4.35 + sp * 0.8) * (0.86 + 0.14 * this.zoom) + jumpY * 0.2;
-    polarXZ(camA, camR, camH, _chasePos);
+    const dist = (7.9 + sp * 1.9) * this.zoom;
+    const camH = (4.55 + sp * 0.8) * (0.87 + 0.13 * this.zoom) + jumpY * 0.2;
+    _chasePos.set(
+      this.fx - fX * dist + rX * this.steerVis * 1.2,
+      camH,
+      this.fz - fZ * dist + rZ * this.steerVis * 1.2,
+    );
+    const ahead = 4.3 + sp * 2.8 + this.boostVis * 1.0;
+    _chaseLook.set(
+      this.fx + fX * ahead + rX * this.steerVis * 2.1,
+      1.7 + sp * 0.3 + jumpY * 0.3,
+      this.fz + fZ * ahead + rZ * this.steerVis * 2.1,
+    );
+    // Keep the camera out of buildings when swinging around corners
+    for (let i = 0; i < 6 && offRoad(_chasePos.x, _chasePos.z, 1.4); i++) {
+      _chasePos.x = lerp(_chasePos.x, this.fx, 0.26);
+      _chasePos.z = lerp(_chasePos.z, this.fz, 0.26);
+    }
 
-    const ahead = (3.3 + sp * 2.7 + this.boostVis * 1.0) / Math.max(13, r);
-    const lookR = lerp(r, 16.8, 0.2) + this.steerVis * 0.55;
-    polarXZ(angle + ahead, lookR, 1.75 + sp * 0.25 + jumpY * 0.3, _chaseLook);
-
-    _desiredPos.copy(_chasePos);
-    _desiredLook.copy(_chaseLook);
-
+    _dPos.copy(_chasePos);
+    _dLook.copy(_chaseLook);
     const fovChase = 55 + sp * 6.5 + this.boostVis * 8.5 + (portrait ? 5 : 0);
     let fov = fovChase;
-    let roll = -(0.012 + sp * 0.012) + this.steerVis * 0.045;
+    let roll = -this.steerVis * 0.035;
 
     if (this.overhead) {
-      // Overhead: fit the whole roundabout nicely for any aspect ratio.
       const fovOver = 46;
       const tanH = Math.tan((fovOver * Math.PI) / 360);
       let baseH;
-      // Frame the roundabout, Ring Avenue and the outer shopping row together.
-      if (aspect >= 1) baseH = Math.max(118, 62 / (tanH * aspect));
-      else baseH = 24.5 / aspect / tanH;
-      baseH = Math.max(62, baseH);
+      if (aspect >= 1) baseH = Math.max(136, 86 / (tanH * aspect));
+      else baseH = Math.max(150, 78 / (tanH * aspect));
       const oh = baseH * (0.84 + 0.16 * this.zoom) * this.zoom;
-      _overPos.set(0, oh, oh * 0.27);
-      _overLook.set(0, 0.6, 1.4);
+      _overPos.set(0, oh, oh * 0.16);
+      _overLook.set(0, 0.4, 2.0);
       const b = smoothstep(0, 1, this.overheadBlend);
-      _desiredPos.lerpVectors(_chasePos, _overPos, b);
-      _desiredLook.lerpVectors(_chaseLook, _overLook, b);
+      _dPos.lerpVectors(_chasePos, _overPos, b);
+      _dLook.lerpVectors(_chaseLook, _overLook, b);
       fov = lerp(fovChase, fovOver, b);
       roll *= 1 - b;
     }
@@ -214,21 +220,18 @@ export class CameraController {
     this._updateFollow(state, dt);
 
     const snap = this._snapNext;
-    this._computeDesired(state, dt, snap);
-
+    this._computeDesired(state);
     if (snap) {
-      this.curPos.copy(_desiredPos);
-      this.curLook.copy(_desiredLook);
+      this.curPos.copy(_dPos);
+      this.curLook.copy(_dLook);
       this.curFov = this._targetFov;
       this.curRoll = this._rollTarget;
       this._snapNext = false;
     } else {
-      const posLambda = this.mode === 'menu' ? 4.2 : 15;
+      const posLambda = this.mode === 'menu' ? 4.4 : 15;
       const lookLambda = this.mode === 'menu' ? 5.2 : 14;
-      const kPos = 1 - Math.exp(-posLambda * dt);
-      const kLook = 1 - Math.exp(-lookLambda * dt);
-      this.curPos.lerp(_desiredPos, kPos);
-      this.curLook.lerp(_desiredLook, kLook);
+      this.curPos.lerp(_dPos, 1 - Math.exp(-posLambda * dt));
+      this.curLook.lerp(_dLook, 1 - Math.exp(-lookLambda * dt));
       this.curFov = damp(this.curFov, this._targetFov, 4.5, dt);
       this.curRoll = damp(this.curRoll, this._rollTarget ?? 0, 7, dt);
     }
@@ -242,8 +245,7 @@ export class CameraController {
       cam.position.y += (Math.sin(t * 53.7 + 1.3) + Math.sin(t * 29.4) * 0.5) * 0.14 * s;
       cam.position.z += Math.sin(t * 47.9 + 2.1) * 0.12 * s;
     }
-    // Subtle rumble while boosting
-    if (this.boostVis > 0.02 && this.mode === 'chase') {
+    if (this.boostVis > 0.02 && this.mode === 'chase' && !this.overhead) {
       const b = this.boostVis;
       cam.position.x += Math.sin(this.time * 44) * 0.012 * b;
       cam.position.y += Math.sin(this.time * 52) * 0.014 * b;

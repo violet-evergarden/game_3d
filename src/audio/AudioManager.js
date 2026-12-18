@@ -1,5 +1,5 @@
 /**
- * Pelican Roundabout audio engine — 100% procedural Web Audio API.
+ * Pelican City Ride audio engine — 100% procedural Web Audio API.
  * Includes synthesized SFX, an original bouncy background tune scheduled with
  * a look-ahead clock, and speed-reactive bicycle ambience loops.
  * The AudioContext is only created after the first user gesture.

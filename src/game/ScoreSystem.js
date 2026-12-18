@@ -1,8 +1,8 @@
 import { FISH_TYPES } from './constants.js';
 import { loadBestScore, saveBestScore } from '../utils/storage.js';
 
-export const LAP_BONUS = 100;
-export const POINTS_PER_METRE = 0; // distance is tracked but not scored
+export const DISCOVER_BONUS = 20;
+export const CITY_COMPLETE_BONUS = 200;
 
 export class ScoreSystem {
   constructor() {
@@ -14,8 +14,8 @@ export class ScoreSystem {
     this.score = 0;
     this.fishCount = 0;
     this.fishScore = 0;
-    this.lapCount = 0;
-    this.lapScore = 0;
+    this.discoverCount = 0;
+    this.discoverScore = 0;
     this.bonusScore = 0;
     this.stuntCount = 0;
     this.specialCount = 0;
@@ -28,26 +28,26 @@ export class ScoreSystem {
     if (type === 'golden') this.goldenCount++;
     if (type === 'special') this.specialCount++;
     this.fishScore += def.score;
-    this.score = this.fishScore + this.lapScore + this.bonusScore;
+    this.score = this.fishScore + this.discoverScore + this.bonusScore;
     return def.score;
   }
 
-  addLap() {
-    this.lapCount++;
-    this.lapScore += LAP_BONUS;
-    this.score = this.fishScore + this.lapScore + this.bonusScore;
-    return LAP_BONUS;
-  }
-
-  /** Bonus points for stunt jumps over vehicles / roadwork carts. */
-  addStunt(points = 20) {
-    this.stuntCount++;
-    this.bonusScore += points;
-    this.score = this.fishScore + this.lapScore + this.bonusScore;
+  /** First visit to a city crossroads. */
+  addDiscover(points = DISCOVER_BONUS) {
+    this.discoverCount++;
+    this.discoverScore += points;
+    this.score = this.fishScore + this.discoverScore + this.bonusScore;
     return points;
   }
 
-  /** Finalise a run; persists the best score if beaten. */
+  /** Extra bonus points (stunt jumps over cars, full-city exploration). */
+  addStunt(points = 20) {
+    this.stuntCount++;
+    this.bonusScore += points;
+    this.score = this.fishScore + this.discoverScore + this.bonusScore;
+    return points;
+  }
+
   commit() {
     const isRecord = this.score > this.best;
     if (isRecord) {

@@ -1,7 +1,7 @@
 /**
  * Mobile touch controls:
  *  - virtual buttons for left / right lane, brake, accelerate, boost and jump
- *  - horizontal swipe on the play field to switch lanes
+ *  - quick horizontal swipe gives a short steering flick
  * Works with mouse pointers too, so the on-screen dock is also clickable on desktop.
  */
 export class TouchControls {
@@ -21,29 +21,12 @@ export class TouchControls {
   }
 
   _bindButton(action, el) {
+    const HOLD = { left: 'steer', right: 'steer', accel: 'accel', brake: 'brake' };
     const down = (e) => {
       if (!this.enabled) return;
       e.preventDefault();
       e.stopPropagation();
       this.handlers.onAnyInput?.();
-      if (action === 'left') {
-        this.handlers.onLane?.(-1);
-        el.classList.add('pressed');
-        const up = () => el.classList.remove('pressed');
-        el.addEventListener('pointerup', up, { once: true });
-        el.addEventListener('pointercancel', up, { once: true });
-        el.addEventListener('pointerleave', up, { once: true });
-        return;
-      }
-      if (action === 'right') {
-        this.handlers.onLane?.(1);
-        el.classList.add('pressed');
-        const up = () => el.classList.remove('pressed');
-        el.addEventListener('pointerup', up, { once: true });
-        el.addEventListener('pointercancel', up, { once: true });
-        el.addEventListener('pointerleave', up, { once: true });
-        return;
-      }
       if (action === 'boost' || action === 'jump') {
         if (action === 'boost') this.handlers.onBoost?.();
         else this.handlers.onJump?.();
@@ -53,8 +36,9 @@ export class TouchControls {
         el.addEventListener('pointercancel', up, { once: true });
         return;
       }
-      // Hold buttons: accelerate / brake
+      // Hold buttons: steer left / right, accelerate, brake
       const pointerId = e.pointerId;
+      if (this._heldPointers.has(pointerId)) return;
       this._heldPointers.set(pointerId, action);
       el.classList.add('pressed');
       try {
@@ -62,8 +46,10 @@ export class TouchControls {
       } catch {
         /* ignore */
       }
-      if (action === 'accel') this.handlers.onAccel?.(true);
-      if (action === 'brake') this.handlers.onBrake?.(true);
+      if (action === 'left') this.handlers.onSteer?.(-1, true);
+      else if (action === 'right') this.handlers.onSteer?.(1, true);
+      else if (action === 'accel') this.handlers.onAccel?.(true);
+      else if (action === 'brake') this.handlers.onBrake?.(true);
     };
 
     const up = (e) => {
@@ -72,12 +58,13 @@ export class TouchControls {
       if (!held) return;
       this._heldPointers.delete(pointerId);
       el.classList.remove('pressed');
-      if (held === 'accel') this.handlers.onAccel?.(false);
-      if (held === 'brake') this.handlers.onBrake?.(false);
+      if (held === 'left') this.handlers.onSteer?.(-1, false);
+      else if (held === 'right') this.handlers.onSteer?.(1, false);
+      else if (held === 'accel') this.handlers.onAccel?.(false);
+      else if (held === 'brake') this.handlers.onBrake?.(false);
     };
 
     const blockContext = (e) => e.preventDefault();
-
     el.addEventListener('pointerdown', down, { passive: false });
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
@@ -116,7 +103,7 @@ export class TouchControls {
       const dy = e.clientY - startY;
       const dt = performance.now() - startT;
       if (dt < 650 && Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-        this.handlers.onLane?.(dx < 0 ? -1 : 1);
+        this.handlers.onFlick?.(dx < 0 ? -1 : 1);
       }
     };
     const cancel = (e) => {
@@ -135,6 +122,8 @@ export class TouchControls {
   /** Release every held button (e.g. on pause / state change). */
   releaseAll() {
     for (const action of this._heldPointers.values()) {
+      if (action === 'left') this.handlers.onSteer?.(-1, false);
+      if (action === 'right') this.handlers.onSteer?.(1, false);
       if (action === 'accel') this.handlers.onAccel?.(false);
       if (action === 'brake') this.handlers.onBrake?.(false);
     }
