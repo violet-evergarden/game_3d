@@ -44,6 +44,10 @@ export class HUD {
     this.tipEl = $('hud-tip');
     this.hitFx = $('hit-fx');
     this.boostFx = $('boost-fx');
+    this.actionBtn = $('btn-action');
+    this.actionText = $('action-text');
+    this.actionKey = $('action-key');
+    this._mode = 'foot';
 
     hydrateIcons(this.el);
 
@@ -99,20 +103,40 @@ export class HUD {
     });
   }
 
-  show({ best, lives = MAX_LIVES } = {}) {
+  _tipHtml(mode) {
+    if (mode === 'foot') {
+      return this.isTouch
+        ? '按住左右按钮转向，靠近自行车点「<span>抢车</span>」'
+        : '按 <b>W</b><b>A</b><b>S</b><b>D</b> 走动，靠近自行车按 <b>F</b> 抢车';
+    }
+    return this.isTouch
+      ? '按住左右按钮<span>转向</span>，点「下车」可步行'
+      : '按住 <b>A</b> / <b>D</b> 左右转向，按 <b>F</b> 下车';
+  }
+
+  _showTip(html, ms = 4800) {
+    if (!this._tipEl) return;
+    this._tipEl.innerHTML = html;
+    this._tipEl.classList.add('visible');
+    clearTimeout(this._tipTimer);
+    this._tipTimer = setTimeout(() => this._tipEl.classList.remove('visible'), ms);
+  }
+
+  /** Switch the tip text when the pelican mounts / leaves a bicycle. */
+  setMode(mode, { silent = false } = {}) {
+    if (this._mode === mode) return;
+    this._mode = mode;
+    if (!silent && this.el.classList.contains('visible')) this._showTip(this._tipHtml(mode), 4200);
+  }
+
+  show({ best, lives = MAX_LIVES, mode = 'foot' } = {}) {
     this.el.classList.add('visible');
     this.el.setAttribute('aria-hidden', 'false');
     this._cache = {};
+    this._mode = mode;
     this.setLives(lives, false);
     if (best !== undefined) this.setBest(best);
-    if (this._tipEl) {
-      this._tipEl.innerHTML = this.isTouch
-        ? '按住左右按钮<span>转向</span>，点“跳跃”越过汽车'
-        : '按住 <b>A</b> / <b>D</b> 左右转向，按 <b>空格</b> 跳过汽车';
-      this._tipEl.classList.add('visible');
-      clearTimeout(this._tipTimer);
-      this._tipTimer = setTimeout(() => this._tipEl.classList.remove('visible'), 4800);
-    }
+    this._showTip(this._tipHtml(mode), 5200);
     this.setBoostState({ ready: true, cdFrac: 0, cdRemaining: 0, active: false });
   }
 
@@ -123,6 +147,7 @@ export class HUD {
     this.boostFx?.classList.remove('active');
     clearTimeout(this._tipTimer);
     this._tipEl?.classList.remove('visible');
+    this.actionBtn?.classList.remove('visible', 'highlight');
   }
 
   setBest(best) {
@@ -211,6 +236,23 @@ export class HUD {
       c.boosting = boosting;
       this.el.classList.toggle('boosting', boosting);
       this.boostFx?.classList.toggle('active', boosting);
+    }
+
+    // GTA-style context action button: "抢车" near a parked bike, "下车" while riding
+    if (this.actionBtn) {
+      const mode = state.mode || 'bike';
+      const show = mode === 'foot' ? Boolean(state.canSteal) : true;
+      const label = mode === 'foot' ? '抢车' : '下车';
+      const ride = mode === 'bike';
+      const highlight = mode === 'foot' && Boolean(state.canSteal);
+      if (c.aShow !== show) { c.aShow = show; this.actionBtn.classList.toggle('visible', show); }
+      if (c.aRide !== ride) { c.aRide = ride; this.actionBtn.classList.toggle('ride', ride); this.actionKey.textContent = 'F'; }
+      if (c.aHi !== highlight) { c.aHi = highlight; this.actionBtn.classList.toggle('highlight', highlight); }
+      if (c.aLabel !== label) {
+        c.aLabel = label;
+        this.actionText.textContent = label;
+        this.actionBtn.setAttribute('aria-label', ride ? '下自行车' : '抢自行车');
+      }
     }
   }
 
@@ -332,5 +374,7 @@ export class HUD {
     this.hitFx?.classList.remove('flash');
     this.el.classList.remove('boosting');
     this.boostFx?.classList.remove('active');
+    this._cache.aShow = undefined;
+    this.actionBtn?.classList.remove('visible', 'highlight');
   }
 }

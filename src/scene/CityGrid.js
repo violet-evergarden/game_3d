@@ -194,6 +194,7 @@ export class CityGrid {
     this._buildParking();
     this._buildSignals();
     this._buildStreetFurniture();
+    this._buildBikeRacks();
     this._buildRingFurniture();
     this._buildGreenBelt();
     this._buildBarricades();
@@ -931,6 +932,31 @@ export class CityGrid {
       }
     }
     this.group.add(propBatch.build({ castShadow: true, receiveShadow: true, name: 'GridProps' }));
+  }
+
+  _buildBikeRacks() {
+    // Low metal loops behind the parked-bike clusters (bike-shop row, park, car park, etc.)
+    const p = this.palette;
+    const batch = new GeometryBatch();
+    const racks = [
+      [-15.4, -7.08], [-13.7, -7.08], [-12.0, -7.08], [-24.5, -7.08],
+      [16.2, 28.38], [18.0, 28.38], [-7.02, 15.2], [-7.02, 17.0],
+      [14.0, -7.08], [15.5, -7.08],
+      [-47.6, -41.06], [-45.9, -41.06],
+      [-44.6, 41.06], [-42.9, 41.06],
+      [49.0, 41.06], [50.7, 41.06],
+      [41.4, -41.06], [43.1, -41.06],
+    ];
+    for (const [x, z] of racks) {
+      const horizontal = Math.abs(z) < 35 ? false : true; // row along X (z≈±40) or along Z (x≈-7)
+      const ax = horizontal ? 1 : 0;
+      const az = horizontal ? 0 : 1;
+      for (const s of [-0.34, 0.34]) {
+        batch.addCylinder(0.035, 0.035, 0.82, p.metalLight, { pos: [x + ax * s, 0.2 + 0.41, z + az * s], segments: 6 });
+      }
+      batch.addBox(horizontal ? 0.82 : 0.07, 0.07, horizontal ? 0.07 : 0.82, p.metalLight, { pos: [x, 0.2 + 0.82, z] });
+    }
+    this.group.add(batch.build({ castShadow: false, receiveShadow: false, name: 'BikeRacks' }));
   }
 
   _buildRingFurniture() {

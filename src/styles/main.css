@@ -3747,3 +3747,129 @@ kbd.wide {
     gap: 6px;
   }
 }
+
+/* ====================== GTA-style HUD: radar & action button ====================== */
+.radar {
+  position: absolute;
+  left: clamp(16px, 2.2vw, 26px);
+  bottom: 136px;
+  width: 150px;
+  height: 150px;
+  z-index: 5;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  background: #17304a;
+  box-shadow: 0 8px 22px rgba(8, 30, 60, 0.38), inset 0 0 0 2px rgba(10, 40, 64, 0.28);
+  overflow: hidden;
+  pointer-events: none;
+}
+.radar canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.action-btn {
+  position: absolute;
+  left: auto;
+  right: clamp(18px, 2.4vw, 32px);
+  bottom: 132px;
+  transform: translateY(8px) scale(0.94);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 15px 8px 11px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  background: linear-gradient(180deg, #ffe37a, #ffc23d);
+  color: #4a3200;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 5px 0 #d99512, 0 10px 20px rgba(8, 30, 60, 0.32);
+  transition: opacity 0.18s ease, transform 0.18s ease, background 0.2s ease;
+}
+.action-btn.visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+.action-btn.highlight {
+  animation: actionPulse 1.05s ease-in-out infinite;
+}
+.action-btn.ride {
+  background: linear-gradient(180deg, #eaf6ff, #bfe2f7);
+  color: #0d4d70;
+  box-shadow: 0 5px 0 #7fb4d4, 0 10px 20px rgba(8, 30, 60, 0.28);
+}
+.action-ico {
+  display: inline-flex;
+  font-size: 21px;
+}
+.action-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: rgba(8, 44, 62, 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+}
+.action-btn.ride .action-key {
+  background: rgba(13, 77, 112, 0.9);
+}
+@keyframes actionPulse {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-4px) scale(1.055); }
+}
+@media (max-width: 900px) and (min-width: 721px) {
+  .radar { width: 132px; height: 132px; bottom: 130px; }
+  .action-btn { bottom: 128px; }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .radar {
+    left: auto;
+    right: 10px;
+    top: calc(182px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    width: 104px;
+    height: 104px;
+    border-width: 2.5px;
+  }
+  .action-btn {
+    left: auto;
+    right: 12px;
+    bottom: calc(192px + env(safe-area-inset-bottom, 0px));
+    font-size: 15px;
+    padding: 7px 13px 7px 10px;
+  }
+  .action-ico { font-size: 19px; }
+}
+@media (max-width: 370px) and (orientation: portrait) {
+  .radar { width: 92px; height: 92px; top: calc(174px + env(safe-area-inset-top, 0px)); }
+  .action-btn { bottom: calc(184px + env(safe-area-inset-bottom, 0px)); font-size: 14px; right: 8px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .radar {
+    left: 10px;
+    bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+    width: 88px;
+    height: 88px;
+    border-width: 2.5px;
+  }
+  .action-btn {
+    left: auto;
+    right: 12px;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    font-size: 14px;
+    padding: 6px 12px 6px 9px;
+  }
+  .action-ico { font-size: 17px; }
+}

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride：一只骑着自行车的可爱鹈鹕在城市街道与环城大道上自由骑行、躲避会转弯的汽车、收集鱼儿、探索 29 个路口的 3D 休闲小游戏。" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride：一款 GTA 风格的 3D 卡通城市冒险——鹈鹕步行出门，抢一辆自行车，在城市街道与环城大道上自由骑行、躲避会转弯的汽车、收集鱼儿、探索 29 个路口。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -59,7 +59,7 @@
             <span class="logo-sticker" aria-hidden="true">3D 休闲</span>
           </h1>
           <div class="logo-en"><span>PELICAN</span><i></i><span>CITY RIDE</span></div>
-          <p class="menu-tagline">叼着小鱼，蹬着单车，<br />在城市街道与环城大道上自由骑行，<span class="nowrap">冲上最高分！</span></p>
+          <p class="menu-tagline">鹈鹕今天走路出门——<br />走近自行车按 <b>F</b> 抢一辆，在城市与环城大道上<span class="nowrap">自由骑行！</span></p>
 
           <div class="menu-cta">
             <button id="btn-start" class="btn btn-primary btn-xl" type="button">
@@ -82,12 +82,12 @@
               </div>
             </div>
             <div class="menu-chips">
-              <span class="chip desktop-chip"><b>A</b><b>D</b> 转向</span>
-              <span class="chip desktop-chip"><b>W</b><b>S</b> 加减速</span>
+              <span class="chip desktop-chip"><b>W</b><b>A</b><b>S</b><b>D</b> 移动</span>
+              <span class="chip desktop-chip"><b>F</b> 抢车 / 下车</span>
               <span class="chip desktop-chip"><b class="wide">空格</b> 跳跃</span>
               <span class="chip desktop-chip"><b class="wide">Shift</b> 冲刺</span>
               <span class="chip touch-chip"><span class="chip-ico" data-icon="touch"></span> 按住左右转向</span>
-              <span class="chip touch-chip"><span class="chip-ico" data-icon="jump"></span> 按钮跳跃</span>
+              <span class="chip touch-chip"><span class="chip-ico" data-icon="bike"></span> 靠近点「抢车」</span>
               <span class="chip touch-chip"><span class="chip-ico" data-icon="bolt"></span> 按钮冲刺</span>
             </div>
           </div>
@@ -159,9 +159,17 @@
           </div>
         </div>
 
+        <div class="radar" id="radar-wrap" aria-hidden="true">
+          <canvas id="radar" width="300" height="300"></canvas>
+        </div>
+        <button class="action-btn" id="btn-action" type="button" aria-label="抢自行车">
+          <span class="action-ico" data-icon="bike"></span>
+          <span class="action-text" id="action-text">抢车</span>
+          <span class="action-key" id="action-key">F</span>
+        </button>
         <div class="hud-toast-layer" id="toast-layer" aria-live="polite"></div>
         <div class="floater-layer" id="floater-layer" aria-hidden="true"></div>
-        <div class="hud-tip" id="hud-tip">按住 <b>A</b> / <b>D</b> 左右转向</div>
+        <div class="hud-tip" id="hud-tip">按 <b>W</b><b>A</b><b>S</b><b>D</b> 走动，靠近自行车按 <b>F</b> 抢车</div>
 
         <div class="dock" id="control-dock">
           <div class="dock-cluster dock-left">
@@ -323,18 +331,19 @@
           <button class="modal-close" data-close="help" type="button" aria-label="关闭玩法说明"><span data-icon="close"></span></button>
           <div class="modal-head">
             <span class="modal-head-ico" data-icon="book"></span>
-            <div><h2 id="help-title">玩法说明</h2><p>一分钟学会在城市里自由骑行</p></div>
+            <div><h2 id="help-title">玩法说明</h2><p>一分钟学会在 GTA 风格的城市里步行、抢车、自由骑行</p></div>
           </div>
           <div class="help-grid">
             <div class="help-block">
               <h3><span data-icon="keyboard"></span> 怎么操作</h3>
               <ul class="key-list">
-                <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>按住向左 / 向右转向，在街道间自由穿行</em></li>
-                <li><span><kbd>W</kbd><kbd>↑</kbd> / <kbd>S</kbd><kbd>↓</kbd></span><em>按住加速 / 减速停车</em></li>
-                <li><span><kbd class="wide">空格</kbd></span><em>跳跃（越过轿车、出租车、跑车与路障车，+20 分）</em></li>
-                <li><span><kbd class="wide">Shift</kbd> / <kbd>E</kbd></span><em>冲刺（撞开汽车与路障不扣血，有冷却）</em></li>
+                <li><span><kbd>W</kbd><kbd>↑</kbd> / <kbd>S</kbd><kbd>↓</kbd></span><em>步行时前进 / 后退，骑车时加速 / 减速停车</em></li>
+                <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>按住向左 / 向右转向（步行与骑车通用）</em></li>
+                <li><span><kbd>F</kbd></span><em>靠近停放的自行车时<b>抢车</b>；骑车时<b>下车</b>（自行车会停在原地，随时可以再抢回来）</em></li>
+                <li><span><kbd class="wide">空格</kbd></span><em>跳跃：骑车时飞越轿车、出租车、跑车与路障车（+20 分）；步行时小跳一下</em></li>
+                <li><span><kbd class="wide">Shift</kbd> / <kbd>E</kbd></span><em>冲刺：步行时飞奔，骑车时高速冲刺撞开汽车与路障（有冷却）</em></li>
                 <li><span><kbd>C</kbd> / <kbd>Esc</kbd></span><em>切换俯视视角 / 暂停</em></li>
-                <li class="touch-line"><span><span class="inline-ico" data-icon="touch"></span></span><em>手机：按住左右按钮转向、加减速，点跳跃 / 冲刺；也可左右滑动快速转向</em></li>
+                <li class="touch-line"><span><span class="inline-ico" data-icon="touch"></span></span><em>手机：按住左右按钮转向、加减速；靠近自行车时点屏幕下方「抢车」，骑车时点「下车」；点跳跃 / 冲刺，也可左右滑动快速转向</em></li>
               </ul>
             </div>
             <div class="help-block">
@@ -361,10 +370,12 @@
               <h3><span data-icon="info"></span> 骑行小贴士</h3>
               <ul class="tips-list">
                 <li>你有 <b>3 颗爱心</b>，撞到汽车或路障会掉一颗。</li>
-                <li>按 <b>空格</b> 可以让自行车腾空跃起：能跳过轿车、出租车、跑车与施工路障车，但跳不过公交车和快递车。</li>
+                <li>每局一开始鹈鹕都是<b>步行</b>出门：走到停放的自行车旁按 <b>F</b>（手机点「抢车」）就能抢到一辆自行车；骑车时按 <b>F</b> 可以下车。</li>
+                <li>步行或在路上时被汽车撞到会掉一颗爱心并被撞飞一段距离；骑车时按 <b>空格</b> 可以连人带车腾空跃起：能跳过轿车、出租车、跑车与施工路障车，但跳不过公交车和快递车。</li>
                 <li>难度会随时间升级：车流变多、车速加快，120 秒后出现移动的施工路障车。</li>
                 <li>城市街道四通八达：前面的路被车流挡住时，可以拐进旁边的街道绕行，也可以出城骑上环城大道甩开车流。</li>
                 <li>每到一个新的十字路口或环城入口得 <b>+20 分</b>，走遍全部 29 个路口还有 <b>+200 分</b> 额外奖励，按 <b>C</b> 俯视可以看清整座城市。</li>
+                <li>左下角的<b>小地图雷达</b>会随朝向旋转：<b>黄点</b>是附近可以抢的自行车，<b>红点</b>是来往车辆。</li>
                 <li>沿着中央的南北 / 东西大道一直骑出城，就能驶入<b>环城大道</b>——三车道单向的环城环岛，可以绕着整座城市骑一圈！</li>
                 <li>冲刺有冷却时间，留到最拥挤的时候用最划算！</li>
               </ul>

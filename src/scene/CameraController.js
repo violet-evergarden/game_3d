@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../utils/math.js';
-import { nearestStreet, ROAD_HALF } from '../game/cityLayout.js';
+import { isStructureBlocked, TREE_CANOPIES } from '../game/walkArea.js';
 
 const _dPos = new THREE.Vector3();
 const _dLook = new THREE.Vector3();
@@ -9,11 +9,35 @@ const _chaseLook = new THREE.Vector3();
 const _overPos = new THREE.Vector3();
 const _overLook = new THREE.Vector3();
 
-function offRoad(x, z, pad = 1.5) {
-  const nx = nearestStreet(x);
-  const nz = nearestStreet(z);
-  const lim = ROAD_HALF + pad;
-  return nx.dist > lim && nz.dist > lim && Math.abs(x) < 78 && Math.abs(z) < 78;
+/** Camera collision: inside the city bounds the camera must not sit inside a building / the fountain. */
+function camBlocked(x, z) {
+  if (Math.abs(x) > 76 || Math.abs(z) > 76) return false;
+  return isStructureBlocked(x, z, 0.25);
+}
+
+/** Push the camera horizontally out of any tree canopy it has drifted into. */
+function pushOutOfCanopy(pos) {
+  let hit = false;
+  for (let i = 0; i < TREE_CANOPIES.length; i++) {
+    const c = TREE_CANOPIES[i];
+    if (pos.y > c.top || pos.y < c.bottom) continue;
+    const dx = pos.x - c.x;
+    const dz = pos.z - c.z;
+    const r = c.r + 0.15;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= r * r) continue;
+    const d = Math.sqrt(d2);
+    if (d < 0.05) {
+      // Camera is dead-centre under the canopy: nudge it back behind the rider
+      pos.x = c.x;
+      pos.z = c.z - 1;
+    } else {
+      pos.x = c.x + (dx / d) * r;
+      pos.z = c.z + (dz / d) * r;
+    }
+    hit = true;
+  }
+  return hit;
 }
 
 /** Third-person free-roam camera, menu hero orbit and full-city overhead view. */
@@ -165,30 +189,45 @@ export class CameraController {
     const fZ = Math.cos(this.fyaw);
     const rX = -Math.cos(this.fyaw);
     const rZ = Math.sin(this.fyaw);
-    const sp = clamp((this.fspeed - 3) / (17.5 - 3), 0, 1.25);
+    // On-foot (GTA-style) camera is closer and lower than the bike chase camera
+    const foot = state.mode === 'foot';
+    const groundY = (state.groundY || 0) * 0.75;
+    const sp = foot ? clamp((this.fspeed - 0.4) / 8.4, 0, 1.25) : clamp((this.fspeed - 3) / (17.5 - 3), 0, 1.25);
     const jumpY = state.jumpY || 0;
-    const dist = (7.9 + sp * 1.9) * this.zoom;
-    const camH = (4.55 + sp * 0.8) * (0.87 + 0.13 * this.zoom) + jumpY * 0.2;
+    // Tall screens (phones / tablets in portrait) need a longer lens distance on foot so the pelican stays framed nicely
+    const tall = aspect < 0.9;
+    const footDist = (tall ? 6.7 : 5.3) + sp * 0.9;
+    const footH = (tall ? 3.85 : 3.05) + sp * 0.4;
+    const dist = (foot ? footDist : 7.9 + sp * 1.9) * this.zoom;
+    const camH = (foot ? footH : 4.55 + sp * 0.8) * (0.87 + 0.13 * this.zoom) + jumpY * 0.2 + groundY;
+    const sideShift = foot ? 0.65 : 1.2;
     _chasePos.set(
-      this.fx - fX * dist + rX * this.steerVis * 1.2,
+      this.fx - fX * dist + rX * this.steerVis * sideShift,
       camH,
-      this.fz - fZ * dist + rZ * this.steerVis * 1.2,
+      this.fz - fZ * dist + rZ * this.steerVis * sideShift,
     );
-    const ahead = 4.3 + sp * 2.8 + this.boostVis * 1.0;
+    const ahead = foot ? (tall ? 3.4 : 2.5) + sp * 1.5 + this.boostVis * 0.8 : 4.3 + sp * 2.8 + this.boostVis * 1.0;
+    const lookSide = foot ? 1.2 : 2.1;
     _chaseLook.set(
-      this.fx + fX * ahead + rX * this.steerVis * 2.1,
-      1.7 + sp * 0.3 + jumpY * 0.3,
-      this.fz + fZ * ahead + rZ * this.steerVis * 2.1,
+      this.fx + fX * ahead + rX * this.steerVis * lookSide,
+      (foot ? 1.45 + sp * 0.12 : 1.7 + sp * 0.3) + jumpY * 0.3 + groundY,
+      this.fz + fZ * ahead + rZ * this.steerVis * lookSide,
     );
-    // Keep the camera out of buildings when swinging around corners
-    for (let i = 0; i < 6 && offRoad(_chasePos.x, _chasePos.z, 1.4); i++) {
-      _chasePos.x = lerp(_chasePos.x, this.fx, 0.26);
-      _chasePos.z = lerp(_chasePos.z, this.fz, 0.26);
+    // Keep the camera out of buildings (pull in) and tree canopies (slide around them)
+    for (let i = 0; i < 6; i++) {
+      if (camBlocked(_chasePos.x, _chasePos.z)) {
+        _chasePos.x = lerp(_chasePos.x, this.fx, 0.26);
+        _chasePos.z = lerp(_chasePos.z, this.fz, 0.26);
+      } else if (!pushOutOfCanopy(_chasePos)) {
+        break;
+      }
     }
 
     _dPos.copy(_chasePos);
     _dLook.copy(_chaseLook);
-    const fovChase = 55 + sp * 6.5 + this.boostVis * 8.5 + (portrait ? 5 : 0);
+    const fovChase = foot
+      ? 50 + sp * 5 + this.boostVis * 6.5 + (portrait ? 4 : 0)
+      : 55 + sp * 6.5 + this.boostVis * 8.5 + (portrait ? 5 : 0);
     let fov = fovChase;
     let roll = -this.steerVis * 0.035;
 

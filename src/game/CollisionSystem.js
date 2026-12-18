@@ -18,14 +18,14 @@ export class CollisionSystem {
     this.fz = 1;
   }
 
-  updatePlayer(x, z, yaw) {
+  updatePlayer(x, z, yaw, ahead = 0.34) {
     this.x = x;
     this.z = z;
     this.yaw = yaw;
     this.fx = Math.sin(yaw);
     this.fz = Math.cos(yaw);
-    this.cx = x + this.fx * 0.34;
-    this.cz = z + this.fz * 0.34;
+    this.cx = x + this.fx * ahead;
+    this.cz = z + this.fz * ahead;
   }
 
   checkCars(skip = null) {

@@ -567,7 +567,9 @@ export class Pelican {
       dry: 0,
       wheelSpin: 0,
       airT: 0,
+      walkPhase: 0,
     };
+    this.onFoot = false;
     this.animator = new PelicanAnimator(this);
 
     // scratch vectors for IK targets
@@ -622,7 +624,21 @@ export class Pelican {
     this.bike.ringBell();
   }
 
-  update(dt, params) {
-    this.animator.update(dt, params);
+  /** Switch the rig between riding the bicycle and walking on foot (hides / shows the bike). */
+  setOnFoot(onFoot) {
+    const v = Boolean(onFoot);
+    if (this.onFoot === v) return;
+    this.onFoot = v;
+    this.bike.group.visible = !v;
+    this.anim.landT = 0;
+    this.anim.walkPhase = 0;
+    this.tilt.position.set(0, 0, 0);
+    this.tilt.rotation.set(0, 0, 0);
+    if (v) this.bike.group.visible = false;
+  }
+
+  update(dt, params = {}) {
+    if (params.onFoot) this.animator.updateOnFoot(dt, params);
+    else this.animator.update(dt, params);
   }
 }
