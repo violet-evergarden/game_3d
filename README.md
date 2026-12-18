@@ -332,7 +332,9 @@ https://你的GitHub用户名.github.io/你的仓库名/
 
 1. 打开仓库页面：**Settings → Pages → Build and deployment**。
 2. 将 **Source** 切换为 **GitHub Actions**（如果页面提示需要先选择 Source，按提示确认）。
-3. 回到 **Actions → Deploy to GitHub Pages**，点击 **Re-run jobs**（或再推送一次提交）。
+   - ⚠️ 不要选择 **Deploy from a branch**：那会把仓库源码根目录直接发布出去，页面会一直停在「正在搭建环岛…」，控制台报 `/src/main.js` 404。本项目必须发布 Vite 构建产物 `dist/`。
+3. 回到 **Actions → Deploy to GitHub Pages**，点击 **Re-run jobs**、**Run workflow**，或再推送一次提交。
+4. 部署完成后访问 `https://<用户名>.github.io/<仓库名>/`，线上 HTML 中的脚本应是 `/仓库名/assets/index-xxxx.js` 而不是 `/src/main.js`；若浏览器仍显示旧页面，请强制刷新或使用无痕窗口。
 
 **方式 B（可选，自动启用 Pages）**
 
