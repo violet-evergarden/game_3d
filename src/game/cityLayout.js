@@ -1,35 +1,38 @@
 /**
- * City layout shared by the scene builder, gameplay physics, traffic routing
- * and spawning.
+ * City layout shared by the scene builder, gameplay physics, traffic routing,
+ * walking collision and spawning.
  *
- *  - A 5×5 street grid (25 signalised crossroads, 16 blocks) in the middle.
+ *  - A 7×7 street grid (49 signalised crossroads, 36 blocks): the original 5×5
+ *    core plus an outer ring of 20 new blocks (new shops, a police station, a
+ *    street court and a construction site).
  *  - The two central streets (x = 0 and z = 0) continue outwards as radial
  *    connector avenues that feed into…
  *  - …the Ring Boulevard ("环城环岛"): a three-lane, one-way counter-clockwise
- *    circular roundabout (inner radius 110 m, outer 121.4 m) encircling the
- *    whole city, with four junctions at the cardinal points (E / N / W / S).
+ *    circular roundabout (inner radius 162 m, outer 173.4 m) encircling the
+ *    whole expanded city, with four junctions at the cardinal points (E/N/W/S).
  */
 export const GRID_SPACING = 34;
-export const STREETS = [-68, -34, 0, 34, 68];
+export const STREETS = [-102, -68, -34, 0, 34, 68, 102];
 export const ROAD_HALF = 5.2; // 10.4 m wide two-way streets
 export const SIDEWALK = 2.2;
 export const LANE_OFFSET = 2.4; // lane centre offset from the street centreline
-export const CITY_LIMIT = 74; // outer end of the 16 dead-end side-street stubs
+export const CITY_LIMIT = 108; // outer end of the 16 dead-end side-street stubs
 export const PLAYER_LIMIT = CITY_LIMIT - 1.0;
-export const BLOCK_CENTERS = STREETS.slice(0, 4).map((v) => v + GRID_SPACING / 2); // -51,-17,17,51
+export const BLOCKS_PER_SIDE = STREETS.length - 1; // 6
+export const BLOCK_CENTERS = STREETS.slice(0, -1).map((v) => v + GRID_SPACING / 2); // -85,-51,-17,17,51,85
 export const BLOCK_SIZE = GRID_SPACING - 2 * ROAD_HALF; // 23.6 (block incl. sidewalks)
 export const BLOCK_INNER = GRID_SPACING - 2 * (ROAD_HALF + SIDEWALK); // 19.2 (building / lawn zone)
 
 /* ------------------------------- ring road ------------------------------- */
-export const RING_INNER = 110; // inner asphalt edge
+export const RING_INNER = 162; // inner asphalt edge
 export const RING_LANES = 3;
 export const RING_LANE_WIDTH = 3.8;
-export const RING_OUTER = RING_INNER + RING_LANES * RING_LANE_WIDTH; // 121.4
-export const RING_MID = (RING_INNER + RING_OUTER) / 2; // 115.7
-export const RING_LANE_RADII = [0, 1, 2].map((i) => RING_INNER + RING_LANE_WIDTH * (i + 0.5)); // 111.9, 115.7, 119.5
-export const RING_WALK_INNER = RING_INNER - 2.4; // 107.6
-export const RING_WALK_OUTER = RING_OUTER + 3.2; // 124.6
-export const CONNECTOR_END = RING_INNER - 0.7; // 109.3: where connector lanes hand over to the ring
+export const RING_OUTER = RING_INNER + RING_LANES * RING_LANE_WIDTH; // 173.4
+export const RING_MID = (RING_INNER + RING_OUTER) / 2; // 167.7
+export const RING_LANE_RADII = [0, 1, 2].map((i) => RING_INNER + RING_LANE_WIDTH * (i + 0.5)); // 163.9, 167.7, 171.5
+export const RING_WALK_INNER = RING_INNER - 2.4; // 159.6
+export const RING_WALK_OUTER = RING_OUTER + 3.2; // 176.6
+export const CONNECTOR_END = RING_INNER - 0.7; // 161.3: where connector lanes hand over to the ring
 export const CONNECTOR_REACH = RING_INNER + 1.4; // drivable overlap of connector with ring
 
 /** The four ring junctions in counter-clockwise order (travel direction). */

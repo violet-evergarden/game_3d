@@ -7,7 +7,6 @@ import {
   RING_INNER,
   RING_OUTER,
   RING_MID,
-  RING_LANE_WIDTH,
   RING_GATES,
   CITY_LIMIT,
   RING_WALK_OUTER,
@@ -70,7 +69,9 @@ export class Radar {
     // City blocks (sidewalk slabs)
     for (const cx of BLOCK_CENTERS) {
       for (const cz of BLOCK_CENTERS) {
-        ctx.fillStyle = cx === PARK.x && cz === PARK.z ? '#3f8a5a' : cx === PARKING.x && cz === PARKING.z ? '#5c6675' : '#2b5672';
+        const isCourt = cx === -85 && cz === 17;
+        const isSite = cx === 85 && cz === 17;
+        ctx.fillStyle = cx === PARK.x && cz === PARK.z ? '#3f8a5a' : cx === PARKING.x && cz === PARKING.z ? '#5c6675' : isCourt ? '#4b7f6a' : isSite ? '#7b6a52' : '#2b5672';
         ctx.fillRect(cx - BLOCK_HALF, cz - BLOCK_HALF, BLOCK_HALF * 2, BLOCK_HALF * 2);
       }
     }
@@ -80,6 +81,7 @@ export class Radar {
       for (const cz of BLOCK_CENTERS) {
         if (cx === PARK.x && cz === PARK.z) continue;
         if (cx === PARKING.x && cz === PARKING.z) continue;
+        if ((cx === -85 && cz === 17) || (cx === 85 && cz === 17)) continue; // street court & construction site
         const dir = cz < 0 ? 1 : -1;
         ctx.fillRect(cx - 10.0, cz + dir * 3.3 - 5.6, 20.0, 11.2);
       }
@@ -140,6 +142,37 @@ export class Radar {
         ctx.beginPath();
         ctx.arc(c.x, c.z, 1.5, 0, TAU);
         ctx.fill();
+      }
+    }
+
+    // Thugs (orange dots)
+    if (state.thugs) {
+      for (const t of state.thugs) {
+        if (t.state === 'ko') continue;
+        const dx = t.x - px;
+        const dz = t.z - pz;
+        if (dx * dx + dz * dz > (range + 4) * (range + 4)) continue;
+        ctx.fillStyle = '#ffa23c';
+        ctx.beginPath();
+        ctx.arc(t.x, t.z, 2.0, 0, TAU);
+        ctx.fill();
+      }
+    }
+    // Police cruisers (flashing blue dots)
+    if (state.police) {
+      const pflash = 0.65 + 0.35 * Math.sin((state.elapsed || 0) * 16);
+      for (const c of state.police) {
+        if (!c.active) continue;
+        const dx = c.x - px;
+        const dz = c.z - pz;
+        if (dx * dx + dz * dz > (range + 8) * (range + 8)) continue;
+        ctx.fillStyle = `rgba(86, 160, 255, ${pflash})`;
+        ctx.beginPath();
+        ctx.arc(c.x, c.z, 2.6, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
       }
     }
 

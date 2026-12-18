@@ -44,7 +44,7 @@ export class GameOver {
 
   show(data) {
     this._cancelAnim();
-    const { score, fishCount, lapCount, best, isRecord, time } = data;
+    const { score, fishCount, lapCount, best, isRecord, time, reason = 'crash' } = data;
     const el = this.el;
 
     el.classList.toggle('is-record', Boolean(isRecord));
@@ -57,10 +57,17 @@ export class GameOver {
       this.els.badge.setAttribute('data-icon', 'trophy');
       this.els.badge.dataset.hydrated = '';
     } else {
-      this.els.ribbon.textContent = lapCount >= 2 ? '骑行结束' : '继续加油';
-      this.els.title.textContent = '哎呀，撞车啦！';
-      this.els.subtitle.textContent =
-        score >= 300
+      const reasons = {
+        police: ['被警察逮住啦！', '通缉犯鹈鹕被警车逼停带走……下次低调点！', '被逮捕'],
+        thug: ['被混混打倒了！', '街头斗殴需谨慎——先抢辆车或者躲远点吧！', '被 KO'],
+        vehicle: ['汽车爆炸啦！', '车况太差别硬开，记得看冒烟就下车！', '车辆报废'],
+      };
+      const r = reasons[reason];
+      this.els.ribbon.textContent = r ? r[2] : lapCount >= 2 ? '骑行结束' : '继续加油';
+      this.els.title.textContent = r ? r[0] : '哎呀，撞车啦！';
+      this.els.subtitle.textContent = r
+        ? r[1]
+        : score >= 300
           ? '这一趟收获满满，离最高分只差一点点！'
           : '没关系，鹈鹕抖抖羽毛，已经准备好再出发啦！';
       this.els.badge.setAttribute('data-icon', 'medal');

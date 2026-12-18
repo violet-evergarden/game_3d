@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roundedBox } from '../utils/three.js';
-import { TAU, wrapAngle } from '../utils/math.js';
+import { TAU, wrapAngle, damp } from '../utils/math.js';
 import { BLOCK_CENTERS } from '../game/cityLayout.js';
+import { groundHeightAt } from '../game/walkArea.js';
 
 const SKIN = [0xffd7b5, 0xf1b98f, 0xd99a6c, 0xa86b47, 0xffe0c4];
 const HAIR = [0x3b2a20, 0x6b4423, 0xd9a441, 0x1f2937, 0xb4532a, 0x4b5563];
@@ -155,36 +156,97 @@ export class Pedestrians {
       else if (style === 3) { idx.hat = hi; setC(m.hat, hi++, HATS[s % HATS.length]); }
       if (s === 3 || s === 6 || s === 9) { idx.bag = bgi; setC(m.bag, bgi++, SHIRTS[(s * 7 + 3) % SHIRTS.length]); }
       const scale = 0.92 + rng() * 0.16;
-      const p = { ...d, yaw: 0, cycle: rng() * TAU, scale, style, idx, item: i };
+      const p = { ...d, yaw: 0, cycle: rng() * TAU, scale, style, idx, item: i, wx: 0, wz: 0, wy: d.y, fleeT: 0, hitCd: 0 };
       p.yaw = Math.atan2(d.bx - d.ax, d.bz - d.az);
+      const len0 = Math.hypot(d.bx - d.ax, d.bz - d.az) || 1;
+      const k0 = 0.5 - 0.5 * Math.cos(p.phase);
+      p.wx = p.ax + (d.bx - d.ax) * k0;
+      p.wz = p.az + (d.bz - d.az) * k0;
       this.list.push(p);
     });
     for (const mesh of Object.values(this.meshes)) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     this.update(0, 0);
   }
 
-  update(dt, elapsed) {
+  /** Make nearby pedestrians run away from (x, z) for a few seconds. */
+  alarm(x, z, radius = 10, time = 5.5) {
+    for (const p of this.list) {
+      const dx = p.wx - x;
+      const dz = p.wz - z;
+      if (dx * dx + dz * dz < radius * radius) p.fleeT = Math.max(p.fleeT, time);
+    }
+  }
+
+  /** Nearest pedestrian within radius of (x, z) who is not on hit cooldown. */
+  hitTest(x, z, radius = 1.3) {
+    let best = null;
+    let bd = radius * radius;
+    for (const p of this.list) {
+      if (p.hitCd > 0) continue;
+      const dx = p.wx - x;
+      const dz = p.wz - z;
+      const d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  update(dt, elapsed, player = null) {
     const m = this.meshes;
     for (const p of this.list) {
       const i = p.item;
-      const dx = p.bx - p.ax;
-      const dz = p.bz - p.az;
-      const len = Math.hypot(dx, dz) || 1;
-      const ph = (elapsed * p.speed * Math.PI) / len + p.phase;
-      const k = 0.5 - 0.5 * Math.cos(ph);
-      const dir = Math.sin(ph) >= 0 ? 1 : -1;
-      const x = p.ax + dx * k;
-      const z = p.az + dz * k;
-      const targetYaw = Math.atan2(dx * dir, dz * dir);
-      p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, dt * 10);
-      const moving = Math.min(1, Math.abs(Math.sin(ph)) * 2.2 + 0.12);
-      p.cycle += p.speed * 4.1 * moving * dt;
+      if (p.hitCd > 0) p.hitCd -= dt;
+      let x;
+      let z;
+      let y = p.y;
+      let moving;
+      if (p.fleeT > 0) {
+        // panic: sprint away from the threat, dodging around buildings
+        p.fleeT -= dt;
+        const tx = player ? player.x : p.wx - Math.sin(p.yaw);
+        const tz = player ? player.z : p.wz - Math.cos(p.yaw);
+        const ax = p.wx - tx;
+        const az = p.wz - tz;
+        const al = Math.hypot(ax, az) || 1;
+        const fx = ax / al + Math.sin(elapsed * 3 + p.phase) * 0.25;
+        const fz = az / al + Math.cos(elapsed * 3 + p.phase) * 0.25;
+        const fl = Math.hypot(fx, fz) || 1;
+        const step = 5.4 * dt;
+        let nx = Math.max(-112, Math.min(112, p.wx + (fx / fl) * step));
+        let nz = Math.max(-112, Math.min(112, p.wz + (fz / fl) * step));
+        p.wx = nx;
+        p.wz = nz;
+        p.wy = damp(p.wy, groundHeightAt(nx, nz), 12, dt);
+        y = p.wy;
+        x = nx;
+        z = nz;
+        const targetYaw = Math.atan2(fx / fl, fz / fl);
+        p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, dt * 12);
+        moving = 1.45;
+        p.cycle += 10.5 * dt;
+      } else {
+        const dx = p.bx - p.ax;
+        const dz = p.bz - p.az;
+        const len = Math.hypot(dx, dz) || 1;
+        const ph = (elapsed * p.speed * Math.PI) / len + p.phase;
+        const k = 0.5 - 0.5 * Math.cos(ph);
+        const dir = Math.sin(ph) >= 0 ? 1 : -1;
+        x = p.ax + dx * k;
+        z = p.az + dz * k;
+        p.wx = x;
+        p.wz = z;
+        p.wy = p.y;
+        const targetYaw = Math.atan2(dx * dir, dz * dir);
+        p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, dt * 10);
+        moving = Math.min(1, Math.abs(Math.sin(ph)) * 2.2 + 0.12);
+        p.cycle += p.speed * 4.1 * moving * dt;
+      }
       const sw = Math.sin(p.cycle) * 0.56 * moving;
-      const bob = Math.abs(Math.sin(p.cycle)) * 0.045 * moving;
+      const bob = Math.abs(Math.sin(p.cycle)) * 0.045 * Math.min(1.2, moving);
       const rollBody = Math.sin(p.cycle) * 0.035 * moving;
 
       // root → body
-      trs(_mRoot, x, p.y + bob, z, 0, p.yaw, 0);
+      trs(_mRoot, x, y + bob, z, 0, p.yaw, 0);
       _mRoot.scale(_v.set(p.scale, p.scale, p.scale));
       trs(_mBody, 0, bob, 0, 0.05, 0, rollBody);
       _mBody.premultiply(_mRoot);

@@ -47,7 +47,15 @@ export class HUD {
     this.actionBtn = $('btn-action');
     this.actionText = $('action-text');
     this.actionKey = $('action-key');
+    this.actionIco = $('action-ico');
+    this.attackBtn = $('btn-attack');
+    this.wantedEl = $('wanted');
     this._mode = 'foot';
+    this._wanted = 0;
+    if (this.wantedEl) {
+      this.wantedEl.innerHTML = Array.from({ length: 5 }, () => `<span class="w-star">${iconSvg('star')}</span>`).join('');
+      this.wStars = [...this.wantedEl.querySelectorAll('.w-star')];
+    } else this.wStars = [];
 
     hydrateIcons(this.el);
 
@@ -106,12 +114,34 @@ export class HUD {
   _tipHtml(mode) {
     if (mode === 'foot') {
       return this.isTouch
-        ? '按住左右按钮转向，靠近自行车点「<span>抢车</span>」'
-        : '按 <b>W</b><b>A</b><b>S</b><b>D</b> 走动，靠近自行车按 <b>F</b> 抢车';
+        ? '按住左右转向，靠近车点「<span>抢车</span>」，点「出拳」斗殴'
+        : '按 <b>W</b><b>A</b><b>S</b><b>D</b> 走动 · <b>F</b> 抢车 · <b>J</b> 出拳';
+    }
+    if (mode === 'car') {
+      return this.isTouch
+        ? '按住左右转向与加减速，点「<span>下车</span>」离开汽车'
+        : '<b>W</b> 加速 · <b>S</b> 刹车/倒车 · <b>A</b>/<b>D</b> 转向 · <b>空格</b> 鸣笛 · <b>F</b> 下车';
     }
     return this.isTouch
       ? '按住左右按钮<span>转向</span>，点「下车」可步行'
-      : '按住 <b>A</b> / <b>D</b> 左右转向，按 <b>F</b> 下车';
+      : '按住 <b>A</b> / <b>D</b> 左右转向，按 <b>F</b> 下车 · 靠近汽车可抢车';
+  }
+
+  /** Update the GTA-style wanted stars (0–5). */
+  setWanted(stars, bump = false) {
+    const n = Math.max(0, Math.min(5, Math.round(stars || 0)));
+    if (!this.wantedEl) return;
+    const prev = this._wanted;
+    this._wanted = n;
+    this.wantedEl.classList.toggle('visible', n > 0);
+    this.wantedEl.classList.toggle('hot', n >= 3);
+    this.wantedEl.setAttribute('aria-hidden', n > 0 ? 'false' : 'true');
+    this.wStars.forEach((el, i) => el.classList.toggle('on', i < n));
+    if (bump && n > prev) {
+      this.wantedEl.classList.remove('bump');
+      void this.wantedEl.offsetWidth;
+      this.wantedEl.classList.add('bump');
+    }
   }
 
   _showTip(html, ms = 4800) {
@@ -148,6 +178,7 @@ export class HUD {
     clearTimeout(this._tipTimer);
     this._tipEl?.classList.remove('visible');
     this.actionBtn?.classList.remove('visible', 'highlight');
+    this.attackBtn?.classList.remove('visible');
   }
 
   setBest(best) {
@@ -238,20 +269,34 @@ export class HUD {
       this.boostFx?.classList.toggle('active', boosting);
     }
 
-    // GTA-style context action button: "抢车" near a parked bike, "下车" while riding
+    // GTA-style context action button: "抢车" near a bike / car, "下车" while riding or driving
     if (this.actionBtn) {
       const mode = state.mode || 'bike';
+      const ride = mode !== 'foot';
       const show = mode === 'foot' ? Boolean(state.canSteal) : true;
-      const label = mode === 'foot' ? '抢车' : '下车';
-      const ride = mode === 'bike';
+      const label = ride ? '下车' : '抢车';
       const highlight = mode === 'foot' && Boolean(state.canSteal);
+      const icon = ride ? (mode === 'car' ? 'car' : 'bike') : (state.stealKind === 'car' ? 'car' : 'bike');
       if (c.aShow !== show) { c.aShow = show; this.actionBtn.classList.toggle('visible', show); }
       if (c.aRide !== ride) { c.aRide = ride; this.actionBtn.classList.toggle('ride', ride); this.actionKey.textContent = 'F'; }
       if (c.aHi !== highlight) { c.aHi = highlight; this.actionBtn.classList.toggle('highlight', highlight); }
       if (c.aLabel !== label) {
         c.aLabel = label;
         this.actionText.textContent = label;
-        this.actionBtn.setAttribute('aria-label', ride ? '下自行车' : '抢自行车');
+        this.actionBtn.setAttribute('aria-label', ride ? '下车' : '抢车');
+      }
+      if (c.aIcon !== icon && this.actionIco) {
+        c.aIcon = icon;
+        this.actionIco.dataset.icon = icon;
+        this.actionIco.innerHTML = iconSvg(icon);
+      }
+    }
+    // Melee "出拳" button while walking
+    if (this.attackBtn) {
+      const punch = (state.mode || 'foot') === 'foot';
+      if (c.punch !== punch) {
+        c.punch = punch;
+        this.attackBtn.classList.toggle('visible', punch);
       }
     }
   }
@@ -375,6 +420,8 @@ export class HUD {
     this.el.classList.remove('boosting');
     this.boostFx?.classList.remove('active');
     this._cache.aShow = undefined;
+    this._cache.punch = undefined;
     this.actionBtn?.classList.remove('visible', 'highlight');
+    this.attackBtn?.classList.remove('visible');
   }
 }

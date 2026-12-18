@@ -11,10 +11,10 @@ import { RING_INNER, RING_OUTER } from './cityLayout.js';
 import { makeGlowTexture } from '../scene/textures.js';
 import { rand, randInt, pick, clamp, TAU } from '../utils/math.js';
 
-const HALF_LEN = { sedan: 2.08, taxi: 2.08, sport: 2.1, bus: 3.98, delivery: 2.7 };
+const HALF_LEN = { sedan: 2.08, taxi: 2.08, sport: 2.1, bus: 3.98, delivery: 2.7, police: 2.08 };
 const MAX_CARS = 18;
 const MAX_SHADOWS = 40;
-const MAX_WHEELS = MAX_CARS * 4;
+const MAX_WHEELS = 170;
 const FISH_CAPS = { small: 44, golden: 12, special: 8 };
 const MAX_GLOW = 16;
 const _pose = { x: 0, z: 0, yaw: 0 };
@@ -42,6 +42,9 @@ export class SpawnSystem {
     this.powerupPool = [];
     this.obstacles = [];
     this.obstaclePool = [];
+    this.parkedCars = null; // set by Game: drivable parked cars (wheels & blob shadows)
+    this.playerVehicle = null; // set by Game while the pelican drives a car
+    this.policeCars = null; // set by Game: police cruisers (wheels & blob shadows)
     this._dummy = new THREE.Object3D();
 
     // ---- Blob shadows for cars & roadwork carts (1 draw call) ----
@@ -168,6 +171,10 @@ export class SpawnSystem {
       const pt = this.graph.pickPointNear(player.x, player.z, rMin, rMax, Math.random, (e, x, z) => {
         if (Math.hypot(x - player.x, z - player.z) < (overhead ? 28 : 19)) return false;
         for (const pu of this.powerups) if (pu.active && Math.hypot(pu.x - x, pu.z - z) < 5) return false;
+        if (this.parkedCars) {
+          for (const pc of this.parkedCars.list) if (!pc.taken && Math.hypot(pc.x - x, pc.z - z) < 8) return false;
+        }
+        if (this.playerVehicle && Math.hypot(this.playerVehicle.x - x, this.playerVehicle.z - z) < 9) return false;
         return true;
       }, halfLen + 3.2, 6);
       if (!pt) continue;
@@ -597,6 +604,18 @@ export class SpawnSystem {
       dummy.updateMatrix();
       this.shadowMesh.setMatrixAt(i++, dummy.matrix);
     }
+    // Extra vehicles: drivable parked cars + the player's car
+    const addExtraShadow = (v) => {
+      if (!v || v.taken || v.active === false || i >= MAX_SHADOWS) return;
+      dummy.position.set(v.x, 0.049 + (v.y || 0), v.z);
+      dummy.rotation.set(0, v.yaw, 0);
+      dummy.scale.set(v.halfWidth * 1.22, 1, v.halfLength * 1.03);
+      dummy.updateMatrix();
+      this.shadowMesh.setMatrixAt(i++, dummy.matrix);
+    };
+    if (this.playerVehicle) addExtraShadow(this.playerVehicle);
+    if (this.parkedCars) for (const pc of this.parkedCars.list) addExtraShadow(pc);
+    if (this.policeCars) for (const pc of this.policeCars) addExtraShadow(pc);
     for (let k = i; k < MAX_SHADOWS; k++) {
       dummy.position.set(0, -20, 0);
       dummy.scale.setScalar(0.001);
@@ -625,6 +644,25 @@ export class SpawnSystem {
         this.wheelMesh.setMatrixAt(i++, dummy.matrix);
       }
     }
+    // Extra vehicles: drivable parked cars + the player's car
+    const addExtraWheels = (v) => {
+      if (!v || v.taken || v.active === false) return;
+      const cy = Math.cos(v.yaw);
+      const sy = Math.sin(v.yaw);
+      const r = v.wheelRadius;
+      const baseY = (v.y || 0) + 0.03;
+      for (const w of v.wheels) {
+        if (i >= MAX_WHEELS) return;
+        dummy.position.set(v.x + w[0] * cy + w[1] * sy, r + baseY, v.z - w[0] * sy + w[1] * cy);
+        dummy.rotation.set(v.spin || 0, v.yaw, 0, 'YXZ');
+        dummy.scale.setScalar(r);
+        dummy.updateMatrix();
+        this.wheelMesh.setMatrixAt(i++, dummy.matrix);
+      }
+    };
+    if (this.playerVehicle) addExtraWheels(this.playerVehicle);
+    if (this.parkedCars) for (const pc of this.parkedCars.list) addExtraWheels(pc);
+    if (this.policeCars) for (const pc of this.policeCars) addExtraWheels(pc);
     dummy.rotation.set(0, 0, 0, 'XYZ');
     dummy.position.set(0, -50, 0);
     dummy.scale.setScalar(0.0001);

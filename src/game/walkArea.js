@@ -1,59 +1,32 @@
-import { STREETS, BLOCK_CENTERS, BLOCK_INNER, SIDEWALK } from './cityLayout.js';
+import { STREETS, BLOCK_CENTERS, BLOCK_INNER, SIDEWALK, CITY_LIMIT, ROAD_HALF } from './cityLayout.js';
+import { getWalkFootprints, PARK_CENTER } from './cityBlocks.js';
 
-/** Where the pelican starts every run on foot: on the sidewalk in front of the bike shop. */
+/** Where the pelican starts every run on foot: on the central park's south sidewalk, next to two parked bikes. */
 export const FOOT_SPAWN = { x: 20.6, z: 26.95, yaw: -Math.PI / 2 };
 
-export const CITY_HALF = 75.6; // outer edge of the city's outer sidewalk strips
+/** Outer edge of the city's outer sidewalk strips (115.6 m). */
+export const CITY_HALF = CITY_LIMIT + ROAD_HALF + SIDEWALK + 0.2;
 const BLOCK_HALF = BLOCK_INNER / 2 + SIDEWALK; // 11.8
 
-/** Axis-aligned blockers the walking pelican cannot step through (buildings, parked cars, kiosk). */
+/** Axis-aligned blockers the walking pelican cannot step through (buildings, parked cars, kiosk, site props). */
 export const WALK_BLOCKERS = [];
-/** Round structural blockers (park fountain). */
+/** Round structural blockers (park fountain, court hoops). */
 export const WALK_CIRCLES = [];
 /** Street-tree trunks (small round blockers for walkers & bikes on sidewalks). */
 export const TREE_TRUNKS = [];
 /** Approximate tree canopies (used by the chase camera to stay out of the leaves). */
 export const TREE_CANOPIES = [];
 
-const SINGLE_BLOCKS = new Set(['1,0', '3,0', '0,1', '0,2', '1,3', '2,3']);
-const PARK_BLOCK = '2,2';
-const PARKING_BLOCK = '1,2';
-
-const PARK = { x: 17, z: 17 };
-
-// Mirrors the building / parking layout of CityGrid (same constants, same block grid).
-for (let ix = 0; ix < 4; ix++) {
-  for (let iz = 0; iz < 4; iz++) {
-    const cx = BLOCK_CENTERS[ix];
-    const cz = BLOCK_CENTERS[iz];
-    const key = `${ix},${iz}`;
-    const dir = cz < 0 ? 1 : -1;
-    if (key === PARK_BLOCK) {
-      WALK_CIRCLES.push({ x: PARK.x, z: PARK.z, r: 3.05 }); // fountain & basin
-    } else if (key === PARKING_BLOCK) {
-      // Six parked cars + kiosk inside the car park
-      for (const [lx, lz] of [[-6.0, 5.1], [-1.2, 5.1], [3.6, 5.1], [-3.6, -5.1], [1.2, -5.1], [6.0, -5.1]]) {
-        WALK_BLOCKERS.push({ x0: cx + lx - 1.15, x1: cx + lx + 1.15, z0: cz + lz - 2.45, z1: cz + lz + 2.45 });
-      }
-      WALK_BLOCKERS.push({ x0: cx + 7.7 - 1.25, x1: cx + 7.7 + 1.25, z0: cz - 7.5 - 1.25, z1: cz - 7.5 + 1.25 });
-    } else if (SINGLE_BLOCKS.has(key)) {
-      const zc = cz + dir * 3.1;
-      WALK_BLOCKERS.push({ x0: cx - 7.6, x1: cx + 7.6, z0: zc - 6.5, z1: zc + 6.5 });
-    } else {
-      const zc = cz + dir * 3.6;
-      for (const sx of [-4.95, 4.95]) {
-        WALK_BLOCKERS.push({ x0: cx + sx - 4.4, x1: cx + sx + 4.4, z0: zc - 6.0, z1: zc + 6.0 });
-      }
-    }
-  }
+{
+  const fp = getWalkFootprints();
+  WALK_BLOCKERS.push(...fp.rects);
+  WALK_CIRCLES.push(...fp.circles);
 }
 
 // Trees planted on every block sidewalk (same formula as CityGrid._buildTrees) + the 5 park trees.
 const TREE_O = 10.75;
-for (let ix = 0; ix < 4; ix++) {
-  for (let iz = 0; iz < 4; iz++) {
-    const cx = BLOCK_CENTERS[ix];
-    const cz = BLOCK_CENTERS[iz];
+for (const cx of BLOCK_CENTERS) {
+  for (const cz of BLOCK_CENTERS) {
     const spots = [[cx + TREE_O, cz - 4.5], [cx - TREE_O, cz + 4.5], [cx - 4.5, cz + TREE_O], [cx + 4.5, cz - TREE_O]];
     for (const [tx, tz] of spots) {
       TREE_TRUNKS.push({ x: tx, z: tz, r: 0.34 });
@@ -64,13 +37,13 @@ for (let ix = 0; ix < 4; ix++) {
 for (const [lx, lz, r, top] of [
   [-6.4, -6.4, 2.5, 6.2], [6.4, 6.4, 2.35, 5.8], [6.4, -6.4, 2.2, 5.4], [-6.4, 6.4, 2.25, 5.6], [-2.6, 7.6, 2.0, 4.9],
 ]) {
-  const x = PARK.x + lx;
-  const z = PARK.z + lz;
+  const x = PARK_CENTER.x + lx;
+  const z = PARK_CENTER.z + lz;
   TREE_TRUNKS.push({ x, z, r: 0.4 });
   TREE_CANOPIES.push({ x, z, r, bottom: 1.3, top });
 }
 
-/** Structural blockers only (buildings + fountain): used for camera collision. */
+/** Structural blockers only (buildings, fountain, site props, court hoops): used for camera collision. */
 export function isStructureBlocked(x, z, radius = 0.25) {
   const lim = CITY_HALF - radius;
   if (Math.abs(x) > lim || Math.abs(z) > lim) return true;

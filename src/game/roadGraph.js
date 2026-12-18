@@ -5,6 +5,7 @@ import {
   CONNECTOR_END,
   RING_LANE_RADII,
   RING_GATES,
+  RING_MID,
 } from './cityLayout.js';
 import { wrapAngle } from '../utils/math.js';
 
@@ -138,7 +139,7 @@ export class RoadGraph {
   _buildNodes() {
     for (const x of STREETS) for (const z of STREETS) this._addNode(`g:${x}:${z}`, x, z, 'grid');
     for (const { id, a } of RING_GATES) {
-      this._addNode(`j:${id}`, Math.cos(a) * 115.7, -Math.sin(a) * 115.7, 'ring', { gate: id, angle: a });
+      this._addNode(`j:${id}`, Math.cos(a) * RING_MID, -Math.sin(a) * RING_MID, 'ring', { gate: id, angle: a });
     }
   }
 

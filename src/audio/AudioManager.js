@@ -376,7 +376,40 @@ export class AudioManager {
     boostGain.connect(this.sfxGain);
     boostSrc.start();
 
-    this._loops = { rollSrc, rollFilter, rollGain, boostSrc, boostFilter, boostGain };
+    // Police siren wail (silent until a wanted level is active nearby)
+    const sirenOsc = ctx.createOscillator();
+    sirenOsc.type = 'sawtooth';
+    sirenOsc.frequency.value = 760;
+    const sirenLfo = ctx.createOscillator();
+    sirenLfo.type = 'sine';
+    sirenLfo.frequency.value = 1.2;
+    const sirenLfoGain = ctx.createGain();
+    sirenLfoGain.gain.value = 250;
+    sirenLfo.connect(sirenLfoGain);
+    sirenLfoGain.connect(sirenOsc.frequency);
+    const sirenFilter = ctx.createBiquadFilter();
+    sirenFilter.type = 'bandpass';
+    sirenFilter.frequency.value = 860;
+    sirenFilter.Q.value = 1.5;
+    const sirenGain = ctx.createGain();
+    sirenGain.gain.value = 0.0001;
+    sirenOsc.connect(sirenFilter);
+    sirenFilter.connect(sirenGain);
+    sirenGain.connect(this.sfxGain);
+    sirenOsc.start();
+    sirenLfo.start();
+
+    this._loops = { rollSrc, rollFilter, rollGain, boostSrc, boostFilter, boostGain, sirenOsc, sirenLfo, sirenFilter, sirenGain };
+  }
+
+  /** Wailing police siren: active when wanted units are chasing, intensity 0..1 by proximity. */
+  setSiren(active, intensity = 0) {
+    if (!this._loops || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const vol = active && this.sfxOn ? 0.016 + 0.04 * intensity : 0.0001;
+    this._loops.sirenGain.gain.setTargetAtTime(vol, t, 0.22);
+    this._loops.sirenFilter.frequency.setTargetAtTime(820 + 300 * intensity, t, 0.3);
+    this._loops.sirenLfo.frequency.setTargetAtTime(1.05 + 0.35 * intensity, t, 0.3);
   }
 
   /**
@@ -605,6 +638,34 @@ export class AudioManager {
       this._tone({ freq: f, type: 'sine', dur: 0.5, vol: 0.045, attack: 0.005, delay: i * 0.065 });
     });
     this._noise({ dur: 0.6, vol: 0.035, type: 'highpass', freq: 6000, delay: 0.1 });
+  }
+
+  /** Crime / wanted-level stinger: two punchy low brass blips + alarm shimmer. */
+  sfxWanted() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 196, freqEnd: 185, type: 'sawtooth', dur: 0.16, vol: 0.1, attack: 0.004, filter: 'lowpass', cutoff: 900 });
+    this._tone({ freq: 233, freqEnd: 220, type: 'sawtooth', dur: 0.22, vol: 0.1, attack: 0.004, delay: 0.14, filter: 'lowpass', cutoff: 1100 });
+    this._tone({ freq: 1046, type: 'square', dur: 0.07, vol: 0.04, delay: 0.02, filter: 'lowpass', cutoff: 2400 });
+    this._tone({ freq: 1318, type: 'square', dur: 0.07, vol: 0.035, delay: 0.12, filter: 'lowpass', cutoff: 2600 });
+  }
+
+  /** Melee punch: whoosh + thud when it connects. */
+  sfxPunch(hit = true) {
+    if (!this._canSfx()) return;
+    this._noise({ dur: 0.09, vol: 0.1, type: 'bandpass', freq: 1500, freqEnd: 500, q: 0.8 });
+    if (hit) {
+      this._tone({ freq: 190, freqEnd: 70, type: 'triangle', dur: 0.14, vol: 0.2, attack: 0.003, filter: 'lowpass', cutoff: 700 });
+      this._noise({ dur: 0.08, vol: 0.16, type: 'lowpass', freq: 900, delay: 0.01 });
+    }
+  }
+
+  /** Car explosion: deep boom + crackling noise tail. */
+  sfxExplosion() {
+    if (!this._canSfx()) return;
+    this._tone({ freq: 110, freqEnd: 34, type: 'sine', dur: 0.7, vol: 0.32, attack: 0.004 });
+    this._tone({ freq: 72, freqEnd: 28, type: 'square', dur: 0.5, vol: 0.12, attack: 0.004, filter: 'lowpass', cutoff: 420 });
+    this._noise({ dur: 0.75, vol: 0.34, type: 'lowpass', freq: 2400, freqEnd: 260 });
+    this._noise({ dur: 0.3, vol: 0.12, type: 'highpass', freq: 3200, delay: 0.04 });
   }
 
   sfxHazardHit() {

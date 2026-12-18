@@ -1,5 +1,5 @@
 import { setCapsuleBetween, solveTwoBoneIK } from '../utils/three.js';
-import { clamp, damp, saturate, smoothstep } from '../utils/math.js';
+import { clamp, damp, saturate, smoothstep, lerp } from '../utils/math.js';
 import { PELICAN_SCALE } from '../game/constants.js';
 
 const BODY_BASE_Y = 1.235;
@@ -255,11 +255,13 @@ export class PelicanAnimator {
     anim.accel = damp(anim.accel, targetAccel, 6, dt);
     anim.boost = damp(anim.boost, params.boosting ? 1 : 0, 6, dt);
 
-    const speed = params.speed ?? 0;
+    const driving = Boolean(params.driving);
+    const speed = driving ? 0 : params.speed ?? 0;
     const speedAbs = Math.abs(speed);
     const dirSign = speed < -0.25 ? -1 : 1;
     const moveAmt = clamp(speedAbs / 4.6, 0, 1.35);
     const strideAmt = Math.min(1.15, moveAmt);
+    const driveLean = driving ? clamp(params.steer || 0, -1, 1) : 0;
     if (speedAbs > 0.18) anim.walkPhase = (anim.walkPhase || 0) + dt * (3.3 + speedAbs * 1.25) * (dirSign < 0 ? 0.8 : 1);
     const phi = anim.walkPhase || 0;
     anim.boostVis = anim.boost;
@@ -292,10 +294,13 @@ export class PelicanAnimator {
       chompBulge = Math.sin(saturate((cp - 0.3) / 0.58) * Math.PI);
     }
 
-    // ---------- Jump / landing ----------
+    // ---------- Jump / landing / punch ----------
     const airborne = params.grounded === false;
     const jumpVel = params.jumpVel || 0;
     const airPitch = airborne ? -clamp(jumpVel / 5.2, -1, 1) * 0.16 : 0;
+    if (anim.punchT > 0) anim.punchT = Math.max(0, anim.punchT - dt);
+    const punchP = anim.punchT > 0 ? 1 - anim.punchT / anim.punchDur : -1;
+    const punchOut = punchP >= 0 ? Math.sin(Math.min(1, punchP * 1.15) * Math.PI) : 0;
     const landP = anim.landT > 0 ? anim.landT / 0.24 : 0;
     const landSquash = Math.sin(landP * Math.PI);
 
@@ -314,9 +319,9 @@ export class PelicanAnimator {
       hitAmp = anim.hitDur < 0.6 ? 0.62 : 1.0;
     }
 
-    const basePitch = 0.055 + accelUp * 0.1 - brakeDown * 0.05 + anim.boost * 0.18 + moveAmt * 0.035;
+    const basePitch = 0.055 + accelUp * 0.1 - brakeDown * 0.05 + anim.boost * 0.18 + moveAmt * 0.035 + (punchP >= 0 ? punchOut * 0.22 : 0);
     bodyPivot.rotation.x = basePitch + airPitch - (hitP >= 0 ? Math.sin(hitP * Math.PI) * 0.24 * hitAmp : 0);
-    bodyPivot.rotation.z = anim.steer * 0.07 + Math.sin(phi) * 0.055 * strideAmt * dirSign + Math.sin(t * 1.1) * 0.008;
+    bodyPivot.rotation.z = anim.steer * 0.07 + Math.sin(phi) * 0.055 * strideAmt * dirSign + Math.sin(t * 1.1) * 0.008 + driveLean * 0.05;
     bodyPivot.rotation.y = -anim.steer * 0.11 + Math.sin(phi) * 0.075 * strideAmt * dirSign;
 
     // ---------- Head / eyes / beak ----------
@@ -446,15 +451,27 @@ export class PelicanAnimator {
       const shoulderAnchor = key === 'L' ? ped.shoulderL : ped.shoulderR;
       shoulderAnchor.getWorldPosition(V.a);
       tilt.worldToLocal(V.a);
-      V.b.set(side * (0.56 + 0.025 * Math.sin(t * 1.2 + side)), 1.0 + Math.abs(swing) * 0.22 + (airborne ? 0.16 : 0) + anim.boost * 0.14, 0.03 + swing * 1.65 + anim.boost * 0.1);
-      V.pole.set(side * 0.9, -0.12, -0.7);
+      if (driving) {
+        // both wings forward gripping the steering wheel / handlebars of the car
+        V.b.set(side * 0.2, 1.12 + 0.04 * Math.sin(t * 5 + side), 0.36);
+        V.pole.set(side * 0.9, -0.1, -0.5);
+      } else {
+        V.b.set(side * (0.56 + 0.025 * Math.sin(t * 1.2 + side)), 1.0 + Math.abs(swing) * 0.22 + (airborne ? 0.16 : 0) + anim.boost * 0.14, 0.03 + swing * 1.65 + anim.boost * 0.1);
+        if (punchP >= 0 && key === 'R') {
+          // right wing throws a quick jab forward
+          V.b.x = lerp(V.b.x, 0.14, punchOut);
+          V.b.y += 0.16 * punchOut;
+          V.b.z += 0.62 * punchOut;
+        }
+        V.pole.set(side * 0.9, -0.12, -0.7);
+      }
       solveTwoBoneIK(V.a, V.b, 0.4, 0.44, V.pole, V.elbow);
       setCapsuleBetween(ped.armUpper[key], V.a, V.elbow, 0.105);
       setCapsuleBetween(ped.armFore[key], V.elbow, V.b, 0.084);
       ped.elbow[key].position.copy(V.elbow);
       const hand = ped.hands[key];
       hand.position.set(V.b.x, V.b.y + 0.02, V.b.z + 0.02);
-      hand.rotation.set(0.16 + swing * 0.9 + anim.boost * 0.3, side * 0.12, side * 0.16);
+      hand.rotation.set(0.16 + swing * 0.9 + anim.boost * 0.3 + (punchP >= 0 && key === 'R' ? 0.5 * punchOut : 0), side * 0.12, side * 0.16);
     }
   }
 }

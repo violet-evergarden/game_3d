@@ -387,17 +387,65 @@ function buildVan(variant) {
 
 const protoCache = new Map();
 
+/** Police cruiser: white body, blue side panels, roof light bar and POLICE lettering. */
+function buildPolice() {
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const white = paint(0xf3f7fc, { rough: 0.34, metal: 0.26 });
+  const blue = paint(0x1f63c0, { rough: 0.4, metal: 0.2 });
+  const red = paint(0xff3b30, { rough: 0.3, metal: 0.05 });
+  const blueLamp = paint(0x2f7dff, { rough: 0.3, metal: 0.05 });
+  const L = 4.24;
+  const W = 1.86;
+  w.b(white).addRoundedBox(W, 0.62, L, 0.25, white, { pos: [0, 0.64, 0] });
+  w.b(white).addRoundedBox(1.7, 0.17, 1.08, 0.07, white, { pos: [0, 0.955, 1.42] });
+  w.b(white).addRoundedBox(1.7, 0.17, 0.82, 0.07, white, { pos: [0, 0.955, -1.56] });
+  w.b(glassMat).addRoundedBox(1.58, 0.56, 2.12, 0.25, glassMat, { pos: [0, 1.1, -0.1] });
+  w.b(white).addRoundedBox(1.47, 0.13, 1.46, 0.06, white, { pos: [0, 1.405, -0.17] });
+  // Blue side doors + hood & trunk stripes
+  for (const sx of [-0.935, 0.935]) {
+    w.b(blue).addRoundedBox(0.04, 0.4, 2.0, 0.04, blue, { pos: [sx, 0.68, -0.05] });
+  }
+  w.b(blue).addBox(0.5, 0.02, 1.05, blue, { pos: [0, 0.985, 1.42] });
+  w.b(blue).addBox(0.5, 0.02, 0.8, blue, { pos: [0, 0.985, -1.56] });
+  for (const sx of [-0.755, 0.755]) {
+    w.b(white).addRoundedBox(0.075, 0.58, 0.13, 0.03, white, { pos: [sx, 1.1, 0.84], rot: [-0.4, 0, 0] });
+    w.b(white).addRoundedBox(0.075, 0.56, 0.13, 0.03, white, { pos: [sx, 1.1, -1.02], rot: [0.36, 0, 0] });
+    w.b(white).addRoundedBox(0.16, 0.11, 0.22, 0.05, white, { pos: [sx * 1.34, 1.03, 0.8] });
+  }
+  // Bumpers, grille, lights
+  w.b(darkMat).addRoundedBox(1.9, 0.17, 0.2, 0.07, darkMat, { pos: [0, 0.43, L / 2 - 0.07] });
+  w.b(darkMat).addRoundedBox(1.9, 0.17, 0.2, 0.07, darkMat, { pos: [0, 0.43, -L / 2 + 0.07] });
+  w.b(lightMat).addRoundedBox(0.38, 0.17, 0.09, 0.055, lightMat, { pos: [0.58, 0.77, L / 2 - 0.015] });
+  w.b(lightMat).addRoundedBox(0.38, 0.17, 0.09, 0.055, lightMat, { pos: [-0.58, 0.77, L / 2 - 0.015] });
+  w.b(tailMat).addRoundedBox(0.38, 0.15, 0.09, 0.05, tailMat, { pos: [0.6, 0.8, -L / 2 + 0.035] });
+  w.b(tailMat).addRoundedBox(0.38, 0.15, 0.09, 0.05, tailMat, { pos: [-0.6, 0.8, -L / 2 + 0.035] });
+  // Roof light bar (the rotating red/blue glow is added dynamically by the police system)
+  w.b(darkMat).addRoundedBox(0.92, 0.08, 0.3, 0.04, darkMat, { pos: [0, 1.52, -0.12] });
+  w.b(red).addRoundedBox(0.36, 0.13, 0.26, 0.05, red, { pos: [-0.22, 1.62, -0.12] });
+  w.b(blueLamp).addRoundedBox(0.36, 0.13, 0.26, 0.05, blueLamp, { pos: [0.22, 1.62, -0.12] });
+  // POLICE lettering on both front doors
+  const s1 = _signPlane('POLICE', '#1f63c0', '#ffffff', 1.05, 0.26, [0.965, 0.68, -0.05], [0, Math.PI / 2, 0]);
+  const s2 = _signPlane('POLICE', '#1f63c0', '#ffffff', 1.05, 0.26, [-0.965, 0.68, -0.05], [0, -Math.PI / 2, 0]);
+  group.add(s1, s2);
+  w.buildInto(group, 'PoliceBody');
+  const wheels = addWheels(group, [[-0.86, 1.31], [0.86, 1.31], [-0.86, -1.32], [0.86, -1.32]], 0.33, 0.24);
+  return { group, wheels, halfWidth: 0.95, halfLength: 2.08, height: 1.62, wheelRadius: 0.33 };
+}
+
 export const CAR_TYPE_INFO = {
   sedan: { variants: SEDAN_COLORS.length, minSpeed: 4.1, maxSpeed: 5.4, score: 1 },
   taxi: { variants: 1, minSpeed: 4.4, maxSpeed: 5.6, score: 1 },
   sport: { variants: SPORT_COLORS.length, minSpeed: 6.0, maxSpeed: 7.2, score: 2 },
   bus: { variants: BUS_COLORS.length, minSpeed: 3.2, maxSpeed: 4.1, score: 2 },
   delivery: { variants: VAN_COLORS.length, minSpeed: 3.9, maxSpeed: 4.8, score: 1 },
+  police: { variants: 1, minSpeed: 5.2, maxSpeed: 6.4, score: 2 },
 };
 
 const VARIANT_COLORS = {
   sedan: SEDAN_COLORS,
   taxi: [0xf7c531],
+  police: [0xf3f7fc],
   sport: SPORT_COLORS,
   bus: BUS_COLORS,
   delivery: VAN_COLORS,
@@ -411,6 +459,7 @@ export function getCarPrototype(type, variant = 0) {
   if (protoCache.has(key)) return protoCache.get(key);
   let proto;
   if (type === 'taxi') proto = buildSedan({ color: VARIANT_COLORS.taxi[0], taxi: true });
+  else if (type === 'police') proto = buildPolice();
   else if (type === 'sport') proto = buildSport(SPORT_COLORS[v]);
   else if (type === 'bus') proto = buildBus(v);
   else if (type === 'delivery') proto = buildVan(v);

@@ -189,28 +189,35 @@ export class CameraController {
     const fZ = Math.cos(this.fyaw);
     const rX = -Math.cos(this.fyaw);
     const rZ = Math.sin(this.fyaw);
-    // On-foot (GTA-style) camera is closer and lower than the bike chase camera
+    // On-foot (GTA-style) camera is closer & lower; the car camera is wider & higher
     const foot = state.mode === 'foot';
+    const inCar = state.mode === 'car';
     const groundY = (state.groundY || 0) * 0.75;
-    const sp = foot ? clamp((this.fspeed - 0.4) / 8.4, 0, 1.25) : clamp((this.fspeed - 3) / (17.5 - 3), 0, 1.25);
+    const sp = inCar
+      ? clamp((this.fspeed - 2) / 15.5, 0, 1.25)
+      : foot ? clamp((this.fspeed - 0.4) / 8.4, 0, 1.25) : clamp((this.fspeed - 3) / (17.5 - 3), 0, 1.25);
     const jumpY = state.jumpY || 0;
     // Tall screens (phones / tablets in portrait) need a longer lens distance on foot so the pelican stays framed nicely
     const tall = aspect < 0.9;
     const footDist = (tall ? 6.7 : 5.3) + sp * 0.9;
     const footH = (tall ? 3.85 : 3.05) + sp * 0.4;
-    const dist = (foot ? footDist : 7.9 + sp * 1.9) * this.zoom;
-    const camH = (foot ? footH : 4.55 + sp * 0.8) * (0.87 + 0.13 * this.zoom) + jumpY * 0.2 + groundY;
-    const sideShift = foot ? 0.65 : 1.2;
+    const carDist = 8.6 + sp * 1.8;
+    const carH = 4.35 + sp * 0.8;
+    const dist = (inCar ? carDist : foot ? footDist : 7.9 + sp * 1.9) * this.zoom;
+    const camH = (inCar ? carH : foot ? footH : 4.55 + sp * 0.8) * (0.87 + 0.13 * this.zoom) + jumpY * 0.2 + groundY;
+    const sideShift = foot ? 0.65 : inCar ? 1.0 : 1.2;
     _chasePos.set(
       this.fx - fX * dist + rX * this.steerVis * sideShift,
       camH,
       this.fz - fZ * dist + rZ * this.steerVis * sideShift,
     );
-    const ahead = foot ? (tall ? 3.4 : 2.5) + sp * 1.5 + this.boostVis * 0.8 : 4.3 + sp * 2.8 + this.boostVis * 1.0;
-    const lookSide = foot ? 1.2 : 2.1;
+    const ahead = inCar
+      ? 5.4 + sp * 3.2 + this.boostVis * 1.2
+      : foot ? (tall ? 3.4 : 2.5) + sp * 1.5 + this.boostVis * 0.8 : 4.3 + sp * 2.8 + this.boostVis * 1.0;
+    const lookSide = foot ? 1.2 : inCar ? 1.6 : 2.1;
     _chaseLook.set(
       this.fx + fX * ahead + rX * this.steerVis * lookSide,
-      (foot ? 1.45 + sp * 0.12 : 1.7 + sp * 0.3) + jumpY * 0.3 + groundY,
+      (inCar ? 1.9 + sp * 0.3 : foot ? 1.45 + sp * 0.12 : 1.7 + sp * 0.3) + jumpY * 0.3 + groundY,
       this.fz + fZ * ahead + rZ * this.steerVis * lookSide,
     );
     // Keep the camera out of buildings (pull in) and tree canopies (slide around them)
@@ -225,9 +232,11 @@ export class CameraController {
 
     _dPos.copy(_chasePos);
     _dLook.copy(_chaseLook);
-    const fovChase = foot
-      ? 50 + sp * 5 + this.boostVis * 6.5 + (portrait ? 4 : 0)
-      : 55 + sp * 6.5 + this.boostVis * 8.5 + (portrait ? 5 : 0);
+    const fovChase = inCar
+      ? 56 + sp * 7 + this.boostVis * 7.5 + (portrait ? 4 : 0)
+      : foot
+        ? 50 + sp * 5 + this.boostVis * 6.5 + (portrait ? 4 : 0)
+        : 55 + sp * 6.5 + this.boostVis * 8.5 + (portrait ? 5 : 0);
     let fov = fovChase;
     let roll = -this.steerVis * 0.035;
 
@@ -235,9 +244,9 @@ export class CameraController {
       const fovOver = 46;
       const tanH = Math.tan((fovOver * Math.PI) / 360);
       let baseH;
-      // Fit the whole city grid + ring boulevard (radius ≈ 124.6 m) at any aspect ratio.
-      if (aspect >= 1) baseH = Math.max(262, 162 / (tanH * aspect));
-      else baseH = Math.max(150, 144 / (tanH * aspect));
+      // Fit the whole expanded city grid + ring boulevard (radius ≈ 176.6 m) at any aspect ratio.
+      if (aspect >= 1) baseH = Math.max(380, 235 / (tanH * aspect));
+      else baseH = Math.max(150, 209 / (tanH * aspect));
       const oh = baseH * (0.84 + 0.16 * this.zoom) * this.zoom;
       _overPos.set(0, oh, oh * 0.14);
       _overLook.set(0, 0.4, 1.0);

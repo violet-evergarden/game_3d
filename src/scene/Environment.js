@@ -70,7 +70,7 @@ export class Environment {
         }
       `,
     });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), mat);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 20), mat);
     dome.name = 'SkyDome';
     dome.renderOrder = -10;
     dome.frustumCulled = false;
@@ -87,7 +87,7 @@ export class Environment {
       roughness: 1,
       metalness: 0,
     });
-    const geo = new THREE.CircleGeometry(900, 72);
+    const geo = new THREE.CircleGeometry(1100, 72);
     geo.rotateX(-Math.PI / 2);
     const ground = new THREE.Mesh(geo, mat);
     ground.position.y = -0.08;
@@ -97,7 +97,7 @@ export class Environment {
 
     // Tidier mown lawn between the city blocks and the ring boulevard.
     const outerGrass = new THREE.Mesh(
-      new THREE.RingGeometry(78, 108.5, 96, 1),
+      new THREE.RingGeometry(116.5, 159.2, 128, 1),
       new THREE.MeshStandardMaterial({ color: 0x8fce6c, roughness: 1 }),
     );
     outerGrass.rotation.x = -Math.PI / 2;
@@ -119,7 +119,7 @@ export class Environment {
     const count = 24;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * TAU + rng() * 0.14;
-      const r = 380 + rng() * 110;
+      const r = 470 + rng() * 130;
       const rx = 70 + rng() * 60;
       const ry = 18 + rng() * 22;
       const rz = 52 + rng() * 44;

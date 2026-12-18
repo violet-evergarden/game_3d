@@ -143,6 +143,11 @@ export const BIKE_SPOTS = [
   // Apartment row (north-east)
   { x: 41.4, z: -40.3, yaw: Math.PI / 2, color: 'green' },
   { x: 43.1, z: -40.3, yaw: Math.PI / 2, color: 'blue' },
+  // New outer district: street court row (west) & arcade row (north-west)
+  { x: -90.6, z: 6.35, yaw: Math.PI / 2, color: 'coral' },
+  { x: -88.9, z: 6.35, yaw: Math.PI / 2, color: 'teal' },
+  { x: -86.8, z: -74.35, yaw: Math.PI / 2, color: 'purple' },
+  { x: -85.1, z: -74.35, yaw: Math.PI / 2, color: 'yellow' },
 ];
 
 export class ParkedBikes {

@@ -28,81 +28,7 @@ import {
   RING_GATES,
 } from '../game/cityLayout.js';
 import { mulberry32, TAU } from '../utils/math.js';
-
-const TRIM = '#fff7e8';
-const W = {
-  cream: '#fff0d4', butter: '#ffe08a', peach: '#ffc49b', coral: '#ff9e82', rose: '#f8aebf', lilac: '#cdbcf2',
-  mint: '#9be0cf', sky: '#9fd3f3', seafoam: '#84d6c4', softblue: '#a8c2f0', sunny: '#ffd66e', ivory: '#faf1e2',
-};
-const A = {
-  coral: '#ef5f4c', teal: '#0f9b96', orange: '#f08a2c', navy: '#2d5fa8', pink: '#e64f88', green: '#2f8f5b',
-  purple: '#7c5cd6', red: '#d9483b', brown: '#a35c33', sky: '#1e8fd0',
-};
-
-/** Cached facade parameter sets shared by apartments, offices and skyline towers. */
-const CACHED = {
-  'apt-a': { wall: W.sky, accent: A.navy, floors: 6, cols: 5, style: 'apartment', seed: 701 },
-  'apt-b': { wall: W.mint, accent: A.teal, floors: 7, cols: 5, style: 'apartment', seed: 702 },
-  'apt-c': { wall: W.peach, accent: A.coral, floors: 6, cols: 5, style: 'apartment', seed: 703 },
-  'apt-d': { wall: W.cream, accent: A.orange, floors: 7, cols: 5, style: 'apartment', seed: 704 },
-  'apt-e': { wall: W.lilac, accent: A.purple, floors: 6, cols: 5, style: 'apartment', seed: 705 },
-  'office-a': { wall: W.softblue, accent: A.navy, floors: 7, cols: 5, style: 'office', seed: 706 },
-  'tower-a': { wall: W.softblue, accent: A.navy, floors: 11, cols: 6, style: 'office', seed: 801 },
-  'tower-b': { wall: W.mint, accent: A.teal, floors: 10, cols: 6, style: 'office', seed: 802 },
-  'tower-c': { wall: W.lilac, accent: A.purple, floors: 10, cols: 6, style: 'apartment', seed: 803 },
-  'tower-d': { wall: W.cream, accent: A.coral, floors: 11, cols: 6, style: 'apartment', seed: 804 },
-};
-
-/** 4×4 city blocks. Blocks (1,2) and (2,2) are a car park and the central park. */
-const BLOCKS = [
-  // North row (z = -51): fronts face +Z (south, towards z = -34)
-  { ix: 0, iz: 0, double: [
-    { kind: 'shop', sign: '鹈鹕咖啡', wall: W.cream, accent: A.brown, floors: 2, cols: 3, height: 9.4, roof: 'roofTerracotta', seed: 11 },
-    { kind: 'shop', sign: '面包房', wall: W.butter, accent: A.coral, floors: 2, cols: 3, height: 8.8, roof: 'roofCream', seed: 12 },
-  ] },
-  { ix: 1, iz: 0, single: { cacheKey: 'apt-a', style: 'apt', height: 21.0, width: 15.2, depth: 13.0, roof: 'roofSlab' } },
-  { ix: 2, iz: 0, double: [
-    { kind: 'shop', sign: '鲜花店', wall: W.rose, accent: A.green, floors: 2, cols: 3, height: 8.6, roof: 'roofCream', seed: 13 },
-    { kind: 'shop', sign: '书店', wall: W.lilac, accent: A.navy, floors: 2, cols: 3, height: 9.2, roof: 'roofBlue', seed: 14 },
-  ] },
-  { ix: 3, iz: 0, single: { cacheKey: 'apt-b', height: 24.0, width: 15.2, depth: 13.0, roof: 'roofTeal' } },
-
-  // Row z = -17: fronts face +Z (towards z = 0)
-  { ix: 0, iz: 1, single: { cacheKey: 'office-a', height: 26.0, width: 15.2, depth: 13.0, roof: 'roofSlab' } },
-  { ix: 1, iz: 1, double: [
-    { kind: 'shop', sign: '鱼市', wall: W.mint, accent: A.sky, floors: 2, cols: 3, height: 9.0, roof: 'roofTeal', seed: 15 },
-    { kind: 'shop', sign: '单车行', wall: W.peach, accent: A.teal, floors: 3, cols: 3, height: 11.4, roof: 'roofBlue', seed: 16 },
-  ] },
-  { ix: 2, iz: 1, double: [
-    { kind: 'shop', sign: '冰淇淋', wall: W.rose, accent: A.sky, floors: 2, cols: 3, height: 8.6, roof: 'roofCream', seed: 17 },
-    { kind: 'shop', sign: '披萨屋', wall: W.sunny, accent: A.red, floors: 2, cols: 3, height: 9.2, roof: 'roofTerracotta', seed: 18 },
-  ] },
-  { ix: 3, iz: 1, double: [
-    { kind: 'shop', sign: '果汁吧', wall: W.sky, accent: A.orange, floors: 2, cols: 3, height: 8.4, roof: 'roofCream', seed: 19 },
-    { kind: 'shop', sign: '甜品屋', wall: W.seafoam, accent: A.pink, floors: 2, cols: 3, height: 8.8, roof: 'roofCream', seed: 20 },
-  ] },
-
-  // Row z = 17: fronts face -Z (towards z = 0)
-  { ix: 0, iz: 2, single: { cacheKey: 'apt-c', height: 22.0, width: 15.2, depth: 13.0, roof: 'roofTerracotta' } },
-  { ix: 1, iz: 2, special: 'parking' },
-  { ix: 2, iz: 2, special: 'park' },
-  { ix: 3, iz: 2, double: [
-    { kind: 'shop', sign: '玩具屋', wall: W.peach, accent: A.purple, floors: 2, cols: 3, height: 9.0, roof: 'roofBlue', seed: 21 },
-    { kind: 'shop', sign: '寿司屋', wall: W.ivory, accent: A.red, floors: 2, cols: 3, height: 8.8, roof: 'roofTeal', seed: 22 },
-  ] },
-
-  // South row (z = 51): fronts face -Z (towards z = 34)
-  { ix: 0, iz: 3, double: [
-    { kind: 'shop', sign: '清心茶馆', wall: W.mint, accent: A.teal, floors: 2, cols: 3, height: 9.0, roof: 'roofBlue', seed: 23 },
-    { kind: 'shop', sign: '康宁药房', wall: W.cream, accent: A.green, floors: 2, cols: 3, height: 8.8, roof: 'roofTeal', seed: 24 },
-  ] },
-  { ix: 1, iz: 3, single: { cacheKey: 'apt-d', height: 25.0, width: 15.2, depth: 13.0, roof: 'roofBlue' } },
-  { ix: 2, iz: 3, single: { cacheKey: 'apt-e', height: 23.0, width: 15.2, depth: 13.0, roof: 'roofSlab' } },
-  { ix: 3, iz: 3, double: [
-    { kind: 'shop', sign: '星光影院', wall: W.lilac, accent: A.purple, floors: 3, cols: 3, height: 12.6, roof: 'roofBlue', seed: 25 },
-    { kind: 'shop', sign: '鲜果超市', wall: W.butter, accent: A.green, floors: 2, cols: 3, height: 9.6, roof: 'roofTerracotta', seed: 26 },
-  ] },
-];
+import { CACHED, BLOCKS, TRIM, POLICE_CENTER, COURT_CENTER, SITE_CENTER } from '../game/cityBlocks.js';
 
 function cloneTex(tex, rx, ry) {
   const t = tex.clone();
@@ -192,6 +118,8 @@ export class CityGrid {
     this._buildBuildings();
     this._buildPark();
     this._buildParking();
+    this._buildCourtBlock();
+    this._buildSiteBlock();
     this._buildSignals();
     this._buildStreetFurniture();
     this._buildBikeRacks();
@@ -209,17 +137,24 @@ export class CityGrid {
 
   _buildFacadeAtlas() {
     const defs = [];
+    const seen = new Set();
     for (const [key, c] of Object.entries(CACHED)) {
+      const styleKey = `cache-${key}`;
+      if (seen.has(styleKey)) continue;
+      seen.add(styleKey);
       defs.push({
-        key: `cache-${key}`,
-        spec: { wall: c.wall, trim: TRIM, accent: c.accent, style: c.style, floors: c.floors, cols: c.cols, sign: '', seed: c.seed, shop: false },
+        key: styleKey,
+        spec: { wall: c.wall, trim: TRIM, accent: c.accent, style: c.style, floors: c.floors, cols: c.cols, sign: c.sign || '', seed: c.seed, shop: c.shop === true },
       });
     }
     for (const b of BLOCKS) {
       if (!b.double) continue;
       for (const s of b.double) {
+        const styleKey = `shop-${s.seed}`;
+        if (seen.has(styleKey)) continue;
+        seen.add(styleKey);
         defs.push({
-          key: `shop-${s.seed}`,
+          key: styleKey,
           spec: { wall: s.wall, trim: TRIM, accent: s.accent, style: 'shop', floors: s.floors || 2, cols: s.cols || 3, sign: s.sign, seed: s.seed, shop: true },
         });
       }
@@ -406,8 +341,8 @@ export class CityGrid {
     // Direction arrows on all three lanes (CCW traffic)
     for (let lane = 0; lane < RING_LANE_RADII.length; lane++) {
       const r = RING_LANE_RADII[lane];
-      for (let j = 0; j < 8; j++) {
-        const a = (j / 8) * TAU + 0.36 + lane * 0.11;
+      for (let j = 0; j < 12; j++) {
+        const a = (j / 12) * TAU + 0.3 + lane * 0.09;
         white.add(arrow, p.paint, { pos: [Math.cos(a) * r, 0.044, -Math.sin(a) * r], rot: [0, a + Math.PI, 0], scale: 0.9 });
       }
     }
@@ -449,18 +384,19 @@ export class CityGrid {
     }
     // Outer sidewalk strips beyond the outermost streets, split around the two central avenues
     const stripW = SIDEWALK + 0.2;
-    const OUT = STREETS[4] + ROAD_HALF + stripW; // 75.8: outer edge of the strips
+    const EDGE = STREETS[STREETS.length - 1];
+    const OUT = EDGE + ROAD_HALF + stripW;
     const GAP = ROAD_HALF + stripW; // 7.6: strips start beyond the connector sidewalk
     const piece = OUT - GAP; // 68.2 per half strip
     const pc = (OUT + GAP) / 2; // 41.7
     for (const sx of [-1, 1]) {
-      const x = sx * (STREETS[4] + ROAD_HALF + stripW / 2);
+      const x = sx * (EDGE + ROAD_HALF + stripW / 2);
       for (const sz of [-1, 1]) {
         swBatch.addBox(stripW, 0.2, piece, swMat, { pos: [x, 0.1, sz * pc] });
       }
     }
     for (const sz of [-1, 1]) {
-      const z = sz * (STREETS[4] + ROAD_HALF + stripW / 2);
+      const z = sz * (EDGE + ROAD_HALF + stripW / 2);
       for (const sx of [-1, 1]) {
         swBatch.addBox(piece, 0.2, stripW, swMat, { pos: [sx * pc, 0.1, z] });
       }
@@ -608,10 +544,38 @@ export class CityGrid {
     }
   }
 
+  _buildPoliceBlock() {
+    const { x: cx, z: cz } = POLICE_CENTER;
+    const dir = 1; // north-east block: front faces +Z towards the central avenue
+    const s = { cacheKey: 'police', height: 13.5, width: 17.0, depth: 13.0, roof: 'roofBlue' };
+    const z = cz + dir * (BLOCK_INNER / 2 - s.depth / 2);
+    this._pushBuilding({ ...s, kind: 'cached', x: cx, z, yaw: dir > 0 ? 0 : Math.PI });
+    // Rooftop POLICE sign + blue/white bollards along the forecourt
+    const frontZ = z + dir * (s.depth / 2);
+    const mat = new THREE.MeshStandardMaterial({
+      map: makeRoundedSignTexture({ text: 'POLICE', sub: '警察局', bg: '#1f5fb5', fg: '#ffffff', border: '#ffffff', w: 512, h: 128 }),
+      roughness: 0.55, transparent: true, alphaTest: 0.05,
+    });
+    const signGeo = new THREE.PlaneGeometry(5.4, 1.35);
+    const sb = new GeometryBatch();
+    const posts = new GeometryBatch();
+    sb.add(signGeo, mat, { pos: [cx, s.height + 2.1, frontZ - 0.35], rot: [0, 0, 0] });
+    for (const sx of [-2.4, 2.4]) {
+      posts.addBox(0.12, 2.1, 0.12, this.palette.metalDark, { pos: [cx + sx, s.height + 1.0, frontZ - 0.42] });
+    }
+    for (let i = 0; i < 4; i++) {
+      const bx = cx - 6.6 + i * 4.4;
+      posts.addCylinder(0.14, 0.16, 0.7, i % 2 === 0 ? this.palette.roofBlue : this.palette.curbCream, { pos: [bx, 0.55, frontZ + 1.5], segments: 8 });
+    }
+    this.group.add(sb.build({ castShadow: false, receiveShadow: false, name: 'PoliceSign' }));
+    this.group.add(posts.build({ castShadow: true, receiveShadow: false, name: 'PoliceTrim' }));
+  }
+
   _buildBuildings() {
     for (const b of BLOCKS) {
       const cx = BLOCK_CENTERS[b.ix];
       const cz = BLOCK_CENTERS[b.iz];
+      if (b.special === 'police') { this._buildPoliceBlock(); continue; }
       if (b.special) continue;
       const dir = cz < 0 ? 1 : -1; // front (+Z local) faces towards the city centre
       const yaw = dir > 0 ? 0 : Math.PI;
@@ -815,6 +779,123 @@ export class CityGrid {
     group.add(kiosk.build({ castShadow: true, receiveShadow: true, name: 'ParkingKiosk' }));
   }
 
+  /* --------------------- new district landmarks ---------------------- */
+
+  _partyBox(parts, w, h, d, colorHex, pos, rot = [0, 0, 0]) {
+    _ve.set(rot[0], rot[1], rot[2]);
+    _vq.setFromEuler(_ve);
+    _vm.compose(new THREE.Vector3(pos[0], pos[1], pos[2]), _vq, new THREE.Vector3(1, 1, 1));
+    parts.push(tinted(new THREE.BoxGeometry(w, h, d), colorHex, _vm));
+  }
+
+  _partyMesh(parts, name, castShadow = true) {
+    const merged = mergeGeometries(parts, false);
+    merged.computeBoundingSphere();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.name = name;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
+  /** Street basketball court in the west district — the local brawling spot. */
+  _buildCourtBlock() {
+    const { x: cx, z: cz } = COURT_CENTER;
+    const parts = [];
+    const baseY = 0.2;
+    // Concrete apron + painted court
+    this._partyBox(parts, 17.6, 0.08, 11.8, '#d9cfbe', [cx, baseY + 0.04, cz]);
+    this._partyBox(parts, 17.0, 0.06, 11.2, '#3f8f77', [cx, baseY + 0.08, cz]);
+    this._partyBox(parts, 14.6, 0.05, 9.2, '#3d6fb0', [cx, baseY + 0.1, cz]);
+    const ly = baseY + 0.135;
+    // Boundary, half-court line & key boxes
+    this._partyBox(parts, 14.6, 0.02, 0.12, '#f6f4ee', [cx, ly, cz - 4.6]);
+    this._partyBox(parts, 14.6, 0.02, 0.12, '#f6f4ee', [cx, ly, cz + 4.6]);
+    this._partyBox(parts, 0.12, 0.02, 9.2, '#f6f4ee', [cx, ly, cz]);
+    for (const sx of [-1, 1]) {
+      this._partyBox(parts, 3.1, 0.02, 3.6, '#e98a3c', [cx + sx * 5.7, ly, cz]);
+      this._partyBox(parts, 0.12, 0.02, 3.6, '#f6f4ee', [cx + sx * 4.2, ly, cz]);
+    }
+    // Centre circle
+    const ring = new THREE.RingGeometry(1.55, 1.72, 30);
+    ring.rotateX(-Math.PI / 2);
+    parts.push(tinted(ring, '#f6f4ee', new THREE.Matrix4().makeTranslation(cx, ly + 0.005, cz)));
+    // Hoops at both ends
+    for (const sx of [-1, 1]) {
+      const px = cx + sx * 7.9;
+      this._partyBox(parts, 0.18, 2.8, 0.18, '#343c4b', [px, baseY + 1.4, cz]);
+      this._partyBox(parts, 0.1, 0.95, 1.5, '#fbf3e4', [px - sx * 0.3, baseY + 2.95, cz]);
+      this._partyBox(parts, 0.12, 0.46, 0.66, '#ef5f4c', [px - sx * 0.34, baseY + 2.95, cz]);
+      const rim = new THREE.TorusGeometry(0.33, 0.04, 6, 16);
+      rim.rotateX(Math.PI / 2);
+      parts.push(tinted(rim, '#ff8a2a', new THREE.Matrix4().makeTranslation(px - sx * 0.78, baseY + 2.55, cz)));
+      // low team bench along the sideline
+      this._partyBox(parts, 0.5, 0.08, 2.4, '#c58a54', [cx + sx * 8.55, baseY + 0.46, cz + 2.6]);
+      this._partyBox(parts, 0.1, 0.42, 0.42, '#7a5a3a', [cx + sx * 8.55, baseY + 0.23, cz + 1.6]);
+      this._partyBox(parts, 0.1, 0.42, 0.42, '#7a5a3a', [cx + sx * 8.55, baseY + 0.23, cz + 3.6]);
+    }
+    // Colourful mural wall along the south edge (backdrop when viewed from the avenue)
+    const mural = ['#ff8a5c', '#ffd447', '#5eead4', '#b28cff', '#7cc6ff', '#ff7aa8'];
+    for (let i = 0; i < 12; i++) {
+      this._partyBox(parts, 1.35, 1.5, 0.16, mural[i % mural.length], [cx - 8.0 + i * 1.45, baseY + 0.85, cz + 6.55]);
+    }
+    this._partyBox(parts, 17.6, 0.14, 0.24, '#fbf3e4', [cx, baseY + 1.66, cz + 6.55]);
+    this._partyMesh(parts, 'StreetCourt');
+  }
+
+  /** Construction site in the east district: dirt lot, concrete frame, crates and pipes. */
+  _buildSiteBlock() {
+    const { x: cx, z: cz } = SITE_CENTER;
+    const parts = [];
+    const baseY = 0.2;
+    this._partyBox(parts, 17.4, 0.08, 16.6, '#b98a5a', [cx, baseY + 0.04, cz]);
+    this._partyBox(parts, 9.0, 0.07, 7.0, '#a87a4c', [cx - 1.2, baseY + 0.075, cz + 0.6]);
+    // Unfinished concrete frame (6 pillars + top slab + rebar)
+    for (const px of [-5.0, 0, 5.0]) {
+      for (const pz of [-4.0, 4.0]) {
+        this._partyBox(parts, 0.46, 3.5, 0.46, '#cfc8bb', [cx + px, baseY + 0.08 + 1.75, cz + pz]);
+        this._partyBox(parts, 0.56, 0.22, 0.56, '#b7afa0', [cx + px, baseY + 0.08 + 3.5, cz + pz]);
+      }
+    }
+    this._partyBox(parts, 11.0, 0.4, 9.0, '#c4bcae', [cx, baseY + 0.08 + 3.82, cz]);
+    this._partyBox(parts, 5.4, 0.34, 4.2, '#d6cfc2', [cx + 2.4, baseY + 0.08 + 4.2, cz - 1.6]);
+    // Rebar poking out of the slab
+    for (const [rx, rz] of [[-4.6, -3.4], [-4.6, 3.4], [4.6, 3.4], [4.6, -3.4], [0.4, 2.8]]) {
+      this._partyBox(parts, 0.06, 0.9, 0.06, '#6b4a2e', [cx + rx, baseY + 0.08 + 4.55, cz + rz]);
+    }
+    // Wooden crate stack (match footprint rect around +6.65, -4.05)
+    const crates = [
+      [6.25, -3.55, 0.95, 0.9, 0.15], [7.2, -4.35, 0.95, 1.05, -0.1], [6.6, -4.15, 0.9, 1.8, 0.3],
+    ];
+    for (const [ox, oz, sz, sy, ry] of crates) {
+      this._partyBox(parts, sz, sy, sz, sy > 1.2 ? '#a8743f' : '#c58a54', [cx + ox, baseY + 0.08 + sy / 2, cz + oz], [0, ry, 0]);
+      this._partyBox(parts, sz + 0.06, 0.08, sz + 0.06, '#8f6234', [cx + ox, baseY + 0.08 + sy - 0.1, cz + oz], [0, ry, 0]);
+    }
+    // Concrete pipes (match footprint around -7.0, +4.5)
+    for (const [ox, oy] of [[-0.47, 0.44], [0.47, 0.44], [0, 1.2]]) {
+      const g = new THREE.CylinderGeometry(0.42, 0.42, 3.9, 14, 1, false);
+      g.rotateX(Math.PI / 2);
+      _vm.makeTranslation(cx - 7.0 + ox, baseY + 0.08 + oy, cz + 4.5);
+      parts.push(tinted(g, oy > 1 ? '#b7afa0' : '#cfc8bb', _vm.clone()));
+    }
+    // Orange & white safety barriers around the pad
+    const stripeCols = ['#ff8a2a', '#fff8ea'];
+    for (let k = 0; k < 4; k++) {
+      const a = k * (Math.PI / 2) + Math.PI / 4;
+      const bx = cx + Math.cos(a) * 7.6;
+      const bz = cz + Math.sin(a) * 7.6;
+      const yaw = -a + Math.PI / 2;
+      for (let i = 0; i < 4; i++) {
+        const off = (i - 1.5) * 0.5;
+        this._partyBox(parts, 0.5, 0.34, 0.1, stripeCols[i % 2], [bx + Math.cos(yaw) * off, baseY + 0.85, bz - Math.sin(yaw) * off], [0, yaw, 0]);
+      }
+      this._partyBox(parts, 0.1, 0.86, 0.1, '#394150', [bx + Math.cos(yaw) * -0.8, baseY + 0.43, bz - Math.sin(yaw) * -0.8], [0, yaw, 0]);
+      this._partyBox(parts, 0.1, 0.86, 0.1, '#394150', [bx + Math.cos(yaw) * 0.8, baseY + 0.43, bz - Math.sin(yaw) * 0.8], [0, yaw, 0]);
+    }
+    this._partyMesh(parts, 'ConstructionSite');
+  }
+
   /* -------------------------- traffic signals ------------------------- */
 
   _buildSignals() {
@@ -894,7 +975,7 @@ export class CityGrid {
     const lampBatch = new GeometryBatch();
     const glowBatch = new GeometryBatch();
     this.glowPoints = [];
-    const mids = [-51, -17, 17, 51];
+    const mids = BLOCK_CENTERS;
     const pushLamp = (x, y, z, yaw, height = 5.4) => {
       batchStreetLamp(lampBatch, glowBatch, p, [x, y, z], yaw, { height });
       const ax = -Math.sin(yaw);
@@ -913,7 +994,10 @@ export class CityGrid {
     }
     // Lamps along the connector avenues between the city and the ring
     for (const { a } of RING_GATES) {
-      for (const [u, v, yaw] of [[-6.25, 86, a], [6.25, 99, a + Math.PI]]) {
+      for (const [u, v, yaw] of [
+        [-6.25, RING_INNER - 30, a], [6.25, RING_INNER - 30, a + Math.PI],
+        [-6.25, RING_INNER - 15, a], [6.25, RING_INNER - 15, a + Math.PI],
+      ]) {
         const pt = gatePoint(a, u, v);
         pushLamp(pt.x, 0.2, pt.z, yaw);
       }
@@ -965,7 +1049,7 @@ export class CityGrid {
     const glowBatch = new GeometryBatch();
     const pushLamp = this._pushLampFn;
     // 24 promenade lamps around the outer ring sidewalk, arms reaching over the road
-    const LAMPS = 24;
+    const LAMPS = 36;
     for (let i = 0; i < LAMPS; i++) {
       const a = (i / LAMPS) * TAU + 0.06;
       const pt = gatePoint(a, 0, RING_OUTER + 0.75);
@@ -984,8 +1068,8 @@ export class CityGrid {
 
     // Promenade benches (facing the road) + a low planter hedge ring
     const benchBatch = new GeometryBatch();
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * TAU + 0.32;
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * TAU + 0.26;
       const pt = gatePoint(a, 0, RING_WALK_OUTER - 0.85);
       batchBench(benchBatch, p, [pt.x, 0.19, pt.z], a - Math.PI / 2, 0.9);
     }
@@ -1024,13 +1108,14 @@ export class CityGrid {
     const bushBatch = new GeometryBatch();
     this._pondSpots = [];
     this._wedgeTreeSpots = [];
+    const SHIFT = RING_INNER - 110; // green belt moved outwards with the expanded ring
 
     for (let gi = 0; gi < RING_GATES.length; gi++) {
       const a = RING_GATES[gi].a;
       // A small pond tucked to one side of each connector, in the lawn between city and ring
       const side = gi % 2 === 0 ? 1 : -1;
       const pa = a + side * 0.36;
-      const pr = 91.5;
+      const pr = 91.5 + SHIFT;
       const px = Math.cos(pa) * pr;
       const pz = -Math.sin(pa) * pr;
       this._pondSpots.push({ x: px, z: pz, px: 4.6, pz: 3.1, rot: pa * 0.7 + 0.4 });
@@ -1056,7 +1141,8 @@ export class CityGrid {
         batchBush(bushBatch, k % 2 ? p.hedge : p.hedgeLight, [bx, -0.05, bz], 0.42 + rng() * 0.28, k * 7 + gi * 13);
       }
       // Flower clusters by the connector and by the ponds
-      for (const [angOff, rr] of [[-0.26, 88], [0.24, 100], [side * 0.5, 97], [-side * 0.44, 84]]) {
+      for (const [angOff, rr0] of [[-0.26, 88], [0.24, 100], [side * 0.5, 97], [-side * 0.44, 84]]) {
+        const rr = rr0 + SHIFT;
         const fa = a + angOff;
         const cx = Math.cos(fa) * rr;
         const cz = -Math.sin(fa) * rr;
@@ -1068,8 +1154,9 @@ export class CityGrid {
       const cand = [
         [-0.62, 90, 5.6], [-0.5, 102, 6.4], [-0.34, 83, 5.0], [0.5, 102, 6.0], [0.62, 87, 5.4], [0.4, 81, 4.8], [-0.68, 100, 5.2],
       ];
-      for (const [angOff, rr, h] of cand) {
+      for (const [angOff, rr0, h] of cand) {
         const ta = a + angOff;
+        const rr = rr0 + SHIFT;
         const tx = Math.cos(ta) * rr;
         const tz = -Math.sin(ta) * rr;
         if (Math.hypot(tx - px, tz - pz) < 7.4) continue;
@@ -1116,10 +1203,10 @@ export class CityGrid {
   _buildBackdrop() {
     const rng = mulberry32(9191);
     const keys = ['tower-a', 'tower-b', 'tower-c', 'tower-d'];
-    const count = 18;
+    const count = 26;
     for (let i = 0; i < count; i++) {
-      const a = (i / count) * TAU + 0.1 + (rng() - 0.5) * 0.09;
-      const r = 152 + rng() * 26;
+      const a = (i / count) * TAU + 0.1 + (rng() - 0.5) * 0.07;
+      const r = RING_WALK_OUTER + 30 + rng() * 32;
       const x = Math.cos(a) * r;
       const z = -Math.sin(a) * r;
       const key = keys[i % keys.length];
@@ -1130,9 +1217,9 @@ export class CityGrid {
     }
     // Tree ring outside the boulevard promenade
     const outer = [];
-    for (let i = 0; i < 30; i++) {
-      const a = (i / 30) * TAU + 0.17;
-      const r = 136 + rng() * 10;
+    for (let i = 0; i < 44; i++) {
+      const a = (i / 44) * TAU + 0.17;
+      const r = RING_WALK_OUTER + 10 + rng() * 10;
       outer.push({ x: Math.cos(a) * r, z: -Math.sin(a) * r, h: 5.6 + rng() * 2.6, base: -0.05 });
     }
     this._outerTreeSpots = outer;
@@ -1149,8 +1236,8 @@ export class CityGrid {
       spots.push({ x: cx - 4.5, z: cz + o, h: 4.4 + rng() * 0.9, base: 0.14 }, { x: cx + 4.5, z: cz - o, h: 4.4 + rng() * 0.9, base: 0.14 });
     }
     // Promenade tree ring just outside the outer sidewalk
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * TAU + 0.13;
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * TAU + 0.13;
       const r = RING_WALK_OUTER + 3.4 + (i % 2) * 0.7;
       spots.push({ x: Math.cos(a) * r, z: -Math.sin(a) * r, h: 4.8 + rng() * 1.3, base: -0.05 });
     }

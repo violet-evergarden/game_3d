@@ -568,6 +568,8 @@ export class Pelican {
       wheelSpin: 0,
       airT: 0,
       walkPhase: 0,
+      punchT: 0,
+      punchDur: 0.3,
     };
     this.onFoot = false;
     this.animator = new PelicanAnimator(this);
@@ -618,6 +620,10 @@ export class Pelican {
 
   triggerBoost() {
     this.anim.boost = Math.max(this.anim.boost, 0.35);
+  }
+
+  triggerPunch() {
+    this.anim.punchT = this.anim.punchDur;
   }
 
   ringBell() {

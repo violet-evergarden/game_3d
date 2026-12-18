@@ -47,6 +47,8 @@ export class GridCar {
     this.spinDur = 2.2;
     this.spinAngle = 0;
     this.spinSpeed = 6;
+    this.chooser = null;
+    this.ai = true;
     this.vx = 0;
     this.vz = 0;
     this.phase = 0;
@@ -84,12 +86,13 @@ export class GridCar {
     this.detach();
   }
 
-  configure({ type, variant = 0, edge, s, speed, graph }) {
+  configure({ type, variant = 0, edge, s, speed, graph, chooser = null }) {
     this._attach(type, variant);
     this.type = type;
     this.variant = variant;
     this.active = true;
     this.graph = graph;
+    this.chooser = chooser;
     this.baseSpeed = speed;
     this.speed = speed;
     this.edge = edge;
@@ -165,7 +168,7 @@ export class GridCar {
         this.speed = Math.min(this.speed, maxStep / Math.max(dt, 1e-4));
       }
     }
-    advanceAgent(this, step, this.graph, (e) => this.graph.pickNext(e));
+    advanceAgent(this, step, this.graph, (e) => (this.chooser ? this.chooser(e) : this.graph.pickNext(e)));
     const bounce = Math.sin(elapsed * 12 + this.phase) * 0.008;
     this._syncPose(0.03 + bounce);
     g.rotation.z = 0;

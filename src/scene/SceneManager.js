@@ -30,7 +30,7 @@ export class SceneManager {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0xcdeaf8, 118, 330);
 
-    this.camera = new THREE.PerspectiveCamera(56, 1, 0.15, 2600);
+    this.camera = new THREE.PerspectiveCamera(56, 1, 0.15, 3200);
     this.camera.position.set(0, 14, 34);
 
     this.width = window.innerWidth;
