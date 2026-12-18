@@ -147,9 +147,11 @@ export class OuterWorld {
     this.group.add(base);
     // industrial earth patches
     const soilTex = cloneTex(p.textures.grassTex, 26, 36);
-    const soil = new THREE.Mesh(new THREE.BoxGeometry(84, 0.04, 122),
+    // Sits just above the district base but below the road slabs (top ≈ 0.042),
+    // so the industrial earth never covers the asphalt or the lane markings.
+    const soil = new THREE.Mesh(new THREE.BoxGeometry(84, 0.03, 122),
       new THREE.MeshStandardMaterial({ map: soilTex, color: 0xc7a982, roughness: 1 }));
-    soil.position.set(176 + 42, 0.03, 65 + 62);
+    soil.position.set(176 + 42, 0.018, 65 + 62);
     soil.receiveShadow = true;
     this.group.add(soil);
     // quay apron (concrete) with texture
@@ -192,7 +194,8 @@ export class OuterWorld {
 
     // grass strips beside several outer blocks
     const grass = new GeometryBatch();
-    const gs = [[188, -94, 12, 36], [256, -62, 46, 6], [256, 68, 46, 6]];
+    // Kept clear of every road slab (roadsV 196/236/276, roadsH -60/0/60/120/180) and building footprints.
+    const gs = [[185.5, -88, 7, 36], [216, -32, 26, 12], [256, 50, 28, 9], [256, 73.5, 28, 11], [216, 100, 26, 12]];
     for (const [gx, gz, gw, gd] of gs) grass.addBox(gw, 0.05, gd, p.grassPlain, { pos: [gx, 0.055, gz] });
     this.group.add(grass.build({ castShadow: false, receiveShadow: true, name: 'OuterGrass' }));
   }
@@ -207,23 +210,53 @@ export class OuterWorld {
     const slabs = new GeometryBatch();
     const white = new GeometryBatch();
     const warm = new GeometryBatch();
+    // Roads crossing the raised quay apron (top y≈0.16) are lifted by 0.14 on that
+    // stretch so the asphalt, edge lines and crosswalks stay visible above the quay.
+    const Q = OUTER.quay;
+    const RQ = 0.14;
+    const onQuayX = (x) => x >= Q.x0 && x <= Q.x1 && Q.z0 < Q.z1;
     for (const zr of OUTER.roadsH) {
       const x0 = zr === 0 ? 172 : OUTER.roadX0 - 4;
       const x1 = OUTER.roadX1 + 2;
       const len = x1 - x0;
-      slabs.addBox(Math.max(0.02, len), 0.04, H * 2, roadMat, { pos: [(x0 + x1) / 2, 0.02, zr] });
-      // dashed centre line
-      for (let x = x0 + 4; x < x1 - 3; x += 6.0) white.addBox(2.2, 0.02, 0.16, p.paint, { pos: [x, 0.052, zr] });
-      // warm edge lines
-      for (const s of [-1, 1]) warm.addBox(len - 2, 0.02, 0.12, p.paintWarm, { pos: [(x0 + x1) / 2, 0.052, zr + s * (H - 0.45)] });
+      const liftSeg = zr >= Q.z0 && zr <= Q.z1 && x1 > Q.x0;
+      if (liftSeg) {
+        const aLen = Q.x0 - x0, bLen = x1 - Q.x0;
+        slabs.addBox(aLen, 0.04, H * 2, roadMat, { pos: [x0 + aLen / 2, 0.02, zr] });
+        slabs.addBox(bLen, 0.04, H * 2, roadMat, { pos: [Q.x0 + bLen / 2, 0.02 + RQ, zr] });
+        for (let x = x0 + 4; x < x1 - 3; x += 6.0) white.addBox(2.2, 0.02, 0.16, p.paint, { pos: [x, 0.052 + (x >= Q.x0 ? RQ : 0), zr] });
+        for (const s of [-1, 1]) {
+          warm.addBox(aLen - 1, 0.02, 0.12, p.paintWarm, { pos: [x0 + (aLen - 1) / 2, 0.052, zr + s * (H - 0.45)] });
+          warm.addBox(bLen - 1, 0.02, 0.12, p.paintWarm, { pos: [Q.x0 + (bLen - 1) / 2, 0.052 + RQ, zr + s * (H - 0.45)] });
+        }
+      } else {
+        slabs.addBox(Math.max(0.02, len), 0.04, H * 2, roadMat, { pos: [(x0 + x1) / 2, 0.02, zr] });
+        // dashed centre line
+        for (let x = x0 + 4; x < x1 - 3; x += 6.0) white.addBox(2.2, 0.02, 0.16, p.paint, { pos: [x, 0.052, zr] });
+        // warm edge lines
+        for (const s of [-1, 1]) warm.addBox(len - 2, 0.02, 0.12, p.paintWarm, { pos: [(x0 + x1) / 2, 0.052, zr + s * (H - 0.45)] });
+      }
     }
     for (const xr of OUTER.roadsV) {
       const z0 = OUTER.roadsH[0] - 5;
       const z1 = xr === 276 ? 232 : OUTER.roadsH[OUTER.roadsH.length - 1] + 5;
       const len = z1 - z0;
-      slabs.addBox(H * 2, 0.04, len, roadMat, { pos: [xr, 0.022, (z0 + z1) / 2] });
-      for (let z = z0 + 4; z < z1 - 3; z += 6.0) white.addBox(0.16, 0.02, 2.2, p.paint, { pos: [xr, 0.054, z] });
-      for (const s of [-1, 1]) warm.addBox(0.12, 0.02, len - 2, p.paintWarm, { pos: [xr + s * (H - 0.45), 0.054, (z0 + z1) / 2] });
+      const liftSeg = xr >= Q.x0 && xr <= Q.x1 && z0 < Q.z1;
+      if (liftSeg) {
+        const qz = Math.min(Q.z1, z1);
+        const aLen = qz - z0, bLen = z1 - qz;
+        slabs.addBox(H * 2, 0.04, aLen, roadMat, { pos: [xr, 0.022 + RQ, (z0 + qz) / 2] });
+        if (bLen > 0.5) slabs.addBox(H * 2, 0.04, bLen, roadMat, { pos: [xr, 0.022, (qz + z1) / 2] });
+        for (let z = z0 + 4; z < z1 - 3; z += 6.0) white.addBox(0.16, 0.02, 2.2, p.paint, { pos: [xr, 0.054 + (z < qz ? RQ : 0), z] });
+        for (const s of [-1, 1]) {
+          warm.addBox(0.12, 0.02, aLen - 1, p.paintWarm, { pos: [xr + s * (H - 0.45), 0.054 + RQ, z0 + (aLen - 1) / 2] });
+          if (bLen > 0.5) warm.addBox(0.12, 0.02, bLen - 1, p.paintWarm, { pos: [xr + s * (H - 0.45), 0.054, qz + (bLen - 1) / 2] });
+        }
+      } else {
+        slabs.addBox(H * 2, 0.04, len, roadMat, { pos: [xr, 0.022, (z0 + z1) / 2] });
+        for (let z = z0 + 4; z < z1 - 3; z += 6.0) white.addBox(0.16, 0.02, 2.2, p.paint, { pos: [xr, 0.054, z] });
+        for (const s of [-1, 1]) warm.addBox(0.12, 0.02, len - 2, p.paintWarm, { pos: [xr + s * (H - 0.45), 0.054, (z0 + z1) / 2] });
+      }
     }
     // crosswalks on the outer crossroads
     const hasV = (xr) => [196, 236, 276].includes(xr);
@@ -231,9 +264,18 @@ export class OuterWorld {
       for (const xr of OUTER.roadsV) {
         if (zr > 180 && xr !== 276) continue;
         for (const s of [-1, 1]) {
+          // row across the vertical road (bars step along x at fixed z row)
+          const rowZ = zr + s * (H + 1.9);
+          const liftRow = onQuayX(xr) && rowZ >= Q.z0 && rowZ <= Q.z1;
           for (let k = -3; k <= 3; k++) {
-            white.addBox(0.5, 0.02, 2.6, p.paint, { pos: [xr + k * 1.25, 0.056, zr + s * (H + 1.9)] });
-            white.addBox(2.6, 0.02, 0.5, p.paint, { pos: [xr + s * (H + 1.9), 0.056, zr + k * 1.25] });
+            white.addBox(0.5, 0.02, 2.6, p.paint, { pos: [xr + k * 1.25, 0.056 + (liftRow ? RQ : 0), rowZ] });
+          }
+          // column across the horizontal road (bars step along z at fixed x column)
+          const colX = xr + s * (H + 1.9);
+          for (let k = -3; k <= 3; k++) {
+            const bz = zr + k * 1.25;
+            const liftCol = onQuayX(xr) && colX >= Q.x0 && colX <= Q.x1 && zr >= Q.z0 && zr <= Q.z1 && bz <= Q.z1 + 0.5;
+            white.addBox(2.6, 0.02, 0.5, p.paint, { pos: [colX, 0.056 + (liftCol ? RQ : 0), bz] });
           }
         }
       }

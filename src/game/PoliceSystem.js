@@ -116,7 +116,7 @@ export class PoliceSystem {
   _chooseEdge(edge, target) {
     const outs = edge.toNode.out;
     const here = Math.hypot(edge.x1 - target.x, edge.z1 - target.z);
-    const allowUturn = edge.kind === 'grid' && here < 36;
+    const allowUturn = (edge.kind === 'grid' || edge.kind === 'outer') && here < 36;
     // While searching (player hidden) the cruising speed drops; also jitter the pick now and then
     if (this.searching && here < 12 && Math.random() < 0.28) return this.graph.pickNext(edge);
     let best = null;

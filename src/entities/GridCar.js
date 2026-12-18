@@ -105,6 +105,7 @@ export class GridCar {
     this.skidded = false;
     this.spinT = 0;
     this.spinAngle = 0;
+    this.hitSlow = 0; // >0: driver is braking after knocking a pedestrian down
     this.vx = 0;
     this.vz = 0;
     this.phase = Math.random() * Math.PI * 2;
@@ -158,8 +159,13 @@ export class GridCar {
       }
       return;
     }
-    const target = Math.min(this.baseSpeed * speedFactor, speedCap);
-    this.speed = damp(this.speed, target, 2.6, dt);
+    // Briefly brake to a stop after running someone over, so the car does not
+    // roll straight over the knocked-back pelican and hit them a second time.
+    const braking = this.hitSlow > 0;
+    if (braking) this.hitSlow = Math.max(0, this.hitSlow - dt);
+    const target = braking ? 0 : Math.min(this.baseSpeed * speedFactor, speedCap);
+    this.speed = damp(this.speed, target, braking ? 7.5 : 2.6, dt);
+    if (braking && this.speed < 0.08) this.speed = 0;
     let step = this.speed * dt;
     if (gapAhead < Infinity) {
       const maxStep = Math.max(0, gapAhead - 1.3);

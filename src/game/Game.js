@@ -2698,6 +2698,7 @@ export class Game {
 
     // On foot (GTA-style): getting run over throws the pelican back & costs a heart
     if (p.mode === 'foot') {
+      car.hitSlow = 1.6; // the driver slams the brakes after knocking someone down
       this._footImpact(car.x, car.z, car.yaw, hitPos, heavy);
       return;
     }

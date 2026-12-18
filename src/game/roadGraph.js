@@ -8,6 +8,7 @@ import {
   RING_MID,
 } from './cityLayout.js';
 import { wrapAngle } from '../utils/math.js';
+import { OUTER } from './outerZones.js';
 
 const HALF_PI = Math.PI / 2;
 /** Ring arc edges start/end a few metres after each gate so turn curves can blend smoothly. */
@@ -115,6 +116,7 @@ export class RoadGraph {
     this._buildGridEdges();
     this._buildConnectorEdges();
     this._buildRingEdges();
+    this._buildOuterEdges();
     this._finalize();
   }
 
@@ -255,6 +257,59 @@ export class RoadGraph {
           id: `ring:${lane}:${g0.id}->${g1.id}`, physId: `ring:${lane}:${g0.id}`,
           from: `j:${g0.id}`, to: `j:${g1.id}`, r, a0, a1,
           meta: { laneIndex: lane, laneKey: `ring${lane}` },
+        }));
+      }
+    }
+  }
+
+  /**
+   * 2.0: harbor / industrial outer road grid (east of the ring). It is a separate
+   * component of the lane graph, so traffic and cruising patrols spawned near the
+   * player in the harbor circulate on its streets and turn at its crossroads.
+   */
+  _buildOuterEdges() {
+    const OFF = LANE_OFFSET;
+    const R = OUTER.roadHalf;
+    const XS = OUTER.roadsV; // 196, 236, 276
+    const ZS = OUTER.roadsH; // -60, 0, 60, 120, 180
+    for (const x of XS) for (const z of ZS) this._addNode(`o:${x}:${z}`, x, z, 'outer');
+    // Vertical roads (x = sx): northbound at x + OFF, southbound at x - OFF.
+    for (const sx of XS) {
+      for (let i = 0; i < ZS.length - 1; i++) {
+        const zA = ZS[i];
+        const zB = ZS[i + 1];
+        const phys = `ov:${sx}:${zA}`;
+        this._addEdge(makeLineEdge({
+          id: `o:v:${sx}:${zB}->${zA}:N`, kind: 'outer', physId: phys,
+          from: `o:${sx}:${zB}`, to: `o:${sx}:${zA}`,
+          p0: { x: sx + OFF, z: zB - R }, p1: { x: sx + OFF, z: zA + R }, yaw: Math.PI,
+          meta: { axis: 'z', street: sx, dirSign: -1, fixed: sx + OFF, laneKey: `ov${sx}+` },
+        }));
+        this._addEdge(makeLineEdge({
+          id: `o:v:${sx}:${zA}->${zB}:S`, kind: 'outer', physId: phys,
+          from: `o:${sx}:${zA}`, to: `o:${sx}:${zB}`,
+          p0: { x: sx - OFF, z: zA + R }, p1: { x: sx - OFF, z: zB - R }, yaw: 0,
+          meta: { axis: 'z', street: sx, dirSign: 1, fixed: sx - OFF, laneKey: `ov${sx}-` },
+        }));
+      }
+    }
+    // Horizontal roads (z = sz): eastbound at z + OFF, westbound at z - OFF.
+    for (const sz of ZS) {
+      for (let i = 0; i < XS.length - 1; i++) {
+        const xA = XS[i];
+        const xB = XS[i + 1];
+        const phys = `oh:${sz}:${xA}`;
+        this._addEdge(makeLineEdge({
+          id: `o:h:${sz}:${xA}->${xB}:E`, kind: 'outer', physId: phys,
+          from: `o:${xA}:${sz}`, to: `o:${xB}:${sz}`,
+          p0: { x: xA + R, z: sz + OFF }, p1: { x: xB - R, z: sz + OFF }, yaw: HALF_PI,
+          meta: { axis: 'x', street: sz, dirSign: 1, fixed: sz + OFF, laneKey: `oh${sz}+` },
+        }));
+        this._addEdge(makeLineEdge({
+          id: `o:h:${sz}:${xB}->${xA}:W`, kind: 'outer', physId: phys,
+          from: `o:${xB}:${sz}`, to: `o:${xA}:${sz}`,
+          p0: { x: xB - R, z: sz - OFF }, p1: { x: xA + R, z: sz - OFF }, yaw: -HALF_PI,
+          meta: { axis: 'x', street: sz, dirSign: -1, fixed: sz - OFF, laneKey: `oh${sz}-` },
         }));
       }
     }
