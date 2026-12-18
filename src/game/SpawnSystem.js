@@ -1,20 +1,29 @@
 import * as THREE from 'three';
 import { GridCar, CAR_TYPE_INFO } from '../entities/GridCar.js';
-import { GridFish } from '../entities/GridFish.js';
+import { GridFish, FISH_STYLE } from '../entities/GridFish.js';
 import { PowerUp } from '../entities/PowerUp.js';
 import { SpecialObstacle } from '../entities/SpecialObstacle.js';
+import { getFishGeometry } from '../entities/Fish.js';
+import { getWheelGeometry } from '../entities/TrafficCar.js';
 import { FISH_TYPES } from './constants.js';
-import { buildLanes, CITY_LIMIT } from './cityLayout.js';
-import { rand, randInt, pick, clamp } from '../utils/math.js';
+import { RoadGraph } from './roadGraph.js';
+import { RING_INNER, RING_OUTER } from './cityLayout.js';
+import { makeGlowTexture } from '../scene/textures.js';
+import { rand, randInt, pick, clamp, TAU } from '../utils/math.js';
 
 const HALF_LEN = { sedan: 2.08, taxi: 2.08, sport: 2.1, bus: 3.98, delivery: 2.7 };
-const MAX_SHADOWS = 34;
+const MAX_CARS = 18;
+const MAX_SHADOWS = 40;
+const MAX_WHEELS = MAX_CARS * 4;
+const FISH_CAPS = { small: 44, golden: 12, special: 8 };
+const MAX_GLOW = 16;
+const _pose = { x: 0, z: 0, yaw: 0 };
+const _v = { x: 0, z: 0, yaw: 0 };
 
-function laneWorld(lane, along) {
-  return lane.axis === 'x' ? { x: along, z: lane.fixed } : { x: lane.fixed, z: along };
-}
-
-/** Grid-city spawn manager: traffic, fish, power-ups, roadwork carts and blob shadows. */
+/**
+ * Grid-city spawn manager: AI-routed traffic, fish, power-ups, roadwork carts
+ * and all cheap instanced props (body shadows, wheels, fish, fish glow).
+ */
 export class SpawnSystem {
   constructor(scene, difficulty, handlers = {}) {
     this.scene = scene;
@@ -23,7 +32,7 @@ export class SpawnSystem {
     this.group = new THREE.Group();
     this.group.name = 'GridEntities';
     scene.add(this.group);
-    this.lanes = buildLanes();
+    this.graph = new RoadGraph();
 
     this.cars = [];
     this.carPool = [];
@@ -33,9 +42,10 @@ export class SpawnSystem {
     this.powerupPool = [];
     this.obstacles = [];
     this.obstaclePool = [];
+    this._dummy = new THREE.Object3D();
 
-    // Cheap blob shadows for all grid cars & roadwork carts (one draw call)
-    const sg = new THREE.CircleGeometry(1, 18);
+    // ---- Blob shadows for cars & roadwork carts (1 draw call) ----
+    const sg = new THREE.CircleGeometry(1, 16);
     sg.rotateX(-Math.PI / 2);
     this.shadowMesh = new THREE.InstancedMesh(
       sg,
@@ -46,41 +56,74 @@ export class SpawnSystem {
     this.shadowMesh.renderOrder = 1;
     this.shadowMesh.name = 'GridBlobShadows';
     this.group.add(this.shadowMesh);
-    this._dummy = new THREE.Object3D();
 
-    this.reset({ x: 2.4, z: 52, yaw: Math.PI });
+    // ---- All traffic wheels in one InstancedMesh (1 draw call) ----
+    const wheelGeo = getWheelGeometry(1, 0.72);
+    this.wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2 });
+    this.wheelMesh = new THREE.InstancedMesh(wheelGeo, this.wheelMat, MAX_WHEELS);
+    this.wheelMesh.frustumCulled = false;
+    this.wheelMesh.name = 'GridCarWheels';
+    this.group.add(this.wheelMesh);
+
+    // ---- Fish rendered through 3 InstancedMeshes + 1 glow Points batch ----
+    this.fishMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.18, emissive: 0x1a1a22, emissiveIntensity: 0.22 });
+    this.fishMeshes = {};
+    for (const type of ['small', 'golden', 'special']) {
+      const mesh = new THREE.InstancedMesh(getFishGeometry(type), this.fishMat, FISH_CAPS[type]);
+      mesh.frustumCulled = false;
+      mesh.name = `Fish-${type}`;
+      this.group.add(mesh);
+      this.fishMeshes[type] = mesh;
+    }
+    const glowPos = new Float32Array(MAX_GLOW * 3);
+    const glowCol = new Float32Array(MAX_GLOW * 3);
+    for (let i = 0; i < MAX_GLOW; i++) glowPos[i * 3 + 1] = -100;
+    const glowGeo = new THREE.BufferGeometry();
+    glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
+    glowGeo.setAttribute('color', new THREE.BufferAttribute(glowCol, 3));
+    const glowTex = makeGlowTexture(128, 'rgba(255,255,255,0.95)', 'rgba(255,255,255,0.35)');
+    this.fishGlow = new THREE.Points(glowGeo, new THREE.PointsMaterial({
+      map: glowTex, size: 2.7, sizeAttenuation: true, transparent: true, opacity: 0.7,
+      vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    }));
+    this.fishGlow.frustumCulled = false;
+    this.fishGlow.name = 'FishGlow';
+    this.group.add(this.fishGlow);
+
+    this.reset({ x: 2.4, z: 53, yaw: Math.PI });
   }
 
   reset(player) {
     for (const c of this.cars) { c.deactivate(); this.carPool.push(c); }
     this.cars.length = 0;
-    for (const f of this.fish) { f.deactivate(); this.fishPool.push(f); }
+    for (const f of this.fish) f.deactivate();
     this.fish.length = 0;
-    for (const p of this.powerups) { p.deactivate(); this.powerupPool.push(p); }
+    this.fishPool.length = 0;
+    for (const p of this.powerups) p.deactivate();
     this.powerups.length = 0;
-    for (const o of this.obstacles) { o.deactivate(); this.obstaclePool.push(o); }
+    for (const o of this.obstacles) o.deactivate();
     this.obstacles.length = 0;
 
     this.grace = 1.4;
-    this.carTimer = 0.8;
-    this.fishTimer = 2.0;
+    this.carTimer = 0.7;
+    this.fishTimer = 1.8;
     this.powerupTimer = 5.5;
     this.hazardTimer = 3.0;
     this.runTime = 0;
     this.lastSpecialTime = -999;
 
-    // Friendly opening row of fish straight ahead
-    const p = player || { x: 2.4, z: 52, yaw: Math.PI };
+    // Friendly opening row of fish straight ahead on the central avenue
+    const p = player || { x: 2.4, z: 53, yaw: Math.PI };
     const fx = Math.sin(p.yaw);
     const fz = Math.cos(p.yaw);
     for (let i = 0; i < 6; i++) {
-      const d = 8 + i * 2.05;
+      const d = 6.5 + i * 2.05;
       const type = i === 5 ? 'golden' : 'small';
       const f = this.fishPool.pop() || new GridFish();
       f.configure(type, p.x + fx * d, p.z + fz * d, FISH_TYPES[type].score, { y: i === 5 ? 1.0 : 0.95, facing: p.yaw + Math.PI });
-      this.group.add(f.group);
       this.fish.push(f);
     }
+    this._updateFishInstances(0, 0, null);
   }
 
   /* ------------------------------ spawning ---------------------------- */
@@ -106,61 +149,62 @@ export class SpawnSystem {
     return 'sedan';
   }
 
-  _trySpawnCar(player) {
+  _laneClearForCar(edge, s, halfLen) {
+    for (const c of this.cars) {
+      if (!c.active || c.skidded) continue;
+      if (c.edge === edge && c.mode === 'edge' && Math.abs(c.s - s) < halfLen + c.halfLength + 6.0) return false;
+    }
+    return true;
+  }
+
+  _trySpawnCar(player, overhead = false) {
     const type = this._pickCarType();
     const info = CAR_TYPE_INFO[type];
     const variant = randInt(0, info.variants - 1);
     const halfLen = HALF_LEN[type];
-    for (let attempt = 0; attempt < 28; attempt++) {
-      const lane = pick(this.lanes);
-      const pAlong = lane.axis === 'x' ? player.x : player.z;
-      const sign = Math.random() < 0.68 ? lane.dir : -lane.dir;
-      let along = pAlong + sign * rand(17, 54);
-      if (along < -CITY_LIMIT + halfLen + 3) along = -CITY_LIMIT + halfLen + 3 + rand(0, 12);
-      if (along > CITY_LIMIT - halfLen - 3) along = CITY_LIMIT - halfLen - 3 - rand(0, 12);
-      const { x, z } = laneWorld(lane, along);
-      const distP = Math.hypot(x - player.x, z - player.z);
-      if (distP < 15 || distP > 64) continue;
+    const rMin = overhead ? 30 : 20;
+    const rMax = overhead ? 92 : 62;
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const pt = this.graph.pickPointNear(player.x, player.z, rMin, rMax, Math.random, (e, x, z) => {
+        if (Math.hypot(x - player.x, z - player.z) < (overhead ? 28 : 19)) return false;
+        for (const pu of this.powerups) if (pu.active && Math.hypot(pu.x - x, pu.z - z) < 5) return false;
+        return true;
+      }, halfLen + 3.2, 6);
+      if (!pt) continue;
+      if (!this._laneClearForCar(pt.edge, pt.s, halfLen)) continue;
+      // Also keep some breathing room in Euclidean space from other cars
       let ok = true;
-      for (const c of this.cars) {
-        if (!c.active || c.skidded || c.lane.id !== lane.id) continue;
-        if (Math.abs(c.along - along) < halfLen + c.halfLength + 5.5) { ok = false; break; }
+      for (const o of this.cars) {
+        if (o.active && Math.hypot(o.x - pt.x, o.z - pt.z) < 8.5) { ok = false; break; }
       }
       if (!ok) continue;
-      for (const o of this.obstacles) {
-        if (o.active && o.laneId === lane.id && Math.abs(o.along - along) < halfLen + 5) { ok = false; break; }
-      }
-      if (!ok) continue;
-      for (const pu of this.powerups) if (pu.active && Math.hypot(pu.x - x, pu.z - z) < 6) ok = false;
-      if (!ok) continue;
-
       const car = this.carPool.pop() || new GridCar();
-      car.configure({ type, variant, lane, along, speed: rand(info.minSpeed, info.maxSpeed) });
+      car.configure({ type, variant, edge: pt.edge, s: pt.s, speed: rand(info.minSpeed, info.maxSpeed), graph: this.graph });
       this.group.add(car.group);
       this.cars.push(car);
-      this._clearFishNear(x, z, halfLen + 2.6);
+      this._clearFishNear(pt.x, pt.z, halfLen + 2.8);
       return true;
     }
     return false;
   }
 
   _canPlaceFish(x, z) {
-    if (Math.abs(x) > CITY_LIMIT - 2.5 || Math.abs(z) > CITY_LIMIT - 2.5) return false;
+    if (Math.abs(x) > RING_OUTER + 2 || Math.abs(z) > RING_OUTER + 2) return false;
     for (const c of this.cars) {
       if (!c.active || c.skidded) continue;
       const dx = x - c.x;
       const dz = z - c.z;
-      const yaw = c.group.rotation.y;
-      const cs = Math.cos(yaw);
-      const sn = Math.sin(yaw);
+      if (dx * dx + dz * dz > 64) continue;
+      const cs = Math.cos(c.yaw);
+      const sn = Math.sin(c.yaw);
       const lx = dx * cs - dz * sn;
       const lz = dx * sn + dz * cs;
       if (Math.abs(lx) < c.halfWidth + 1.5 && Math.abs(lz) < c.halfLength + 2.3) return false;
     }
     for (const o of this.obstacles) {
       if (!o.active) continue;
-      const dx = x - o.group.position.x;
-      const dz = z - o.group.position.z;
+      const dx = x - o.gx;
+      const dz = z - o.gz;
       if (dx * dx + dz * dz < 3.2 * 3.2) return false;
     }
     for (const f of this.fish) {
@@ -173,77 +217,70 @@ export class SpawnSystem {
     return true;
   }
 
-  _spawnFish(lane, along, type, y) {
-    const { x, z } = laneWorld(lane, along);
-    if (!this._canPlaceFish(x, z)) return false;
+  _spawnFishAt(edge, s, type, y) {
+    if (s < 1.5 || s > edge.length - 1.5) return false;
+    this.graph.posOnEdge(edge, s, _pose);
+    if (!this._canPlaceFish(_pose.x, _pose.z)) return false;
     const f = this.fishPool.pop() || new GridFish();
-    f.configure(type, x, z, FISH_TYPES[type].score, { y, facing: lane.yaw });
-    this.group.add(f.group);
+    f.configure(type, _pose.x, _pose.z, FISH_TYPES[type].score, { y, facing: _pose.yaw });
     this.fish.push(f);
     return true;
+  }
+
+  _pickFishEdge(player, span) {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const pt = this.graph.pickPointNear(player.x, player.z, 14, 40, Math.random, null, span + 3, 4);
+      if (!pt) continue;
+      // keep the whole trail inside this edge
+      const s0 = clamp(pt.s - span / 2, 2.5, pt.edge.length - 2.5 - span);
+      if (s0 < 2.5 || s0 + span > pt.edge.length - 2.5) continue;
+      return { edge: pt.edge, s0, dir: Math.random() < 0.78 ? 1 : -1 };
+    }
+    return null;
   }
 
   _trySpawnFishPattern(player) {
     const t = this.runTime;
     const step = 2.05;
 
-    const chooseLane = (count) => {
-      for (let attempt = 0; attempt < 10; attempt++) {
-        const lane = pick(this.lanes);
-        const pAlong = lane.axis === 'x' ? player.x : player.z;
-        const sign = Math.random() < 0.7 ? lane.dir : -lane.dir;
-        const span = (count - 1) * step;
-        const center = pAlong + sign * rand(16, 38);
-        const first = center - (sign * span) / 2;
-        const last = center + (sign * span) / 2;
-        if (Math.abs(first) > CITY_LIMIT - 5 || Math.abs(last) > CITY_LIMIT - 5) continue;
-        let free = 0;
-        for (let i = 0; i < count; i++) {
-          const w = laneWorld(lane, first + sign * i * step);
-          if (this._canPlaceFish(w.x, w.z)) free++;
-        }
-        if (free >= Math.min(2, count)) return { lane, sign, first, center };
-      }
-      return null;
-    };
-
     // Rare "fish king" trail
     if (t > 15 && t - this.lastSpecialTime > 22 && Math.random() < 0.55) {
-      const c = chooseLane(5);
+      const span = 4 * step;
+      const c = this._pickFishEdge(player, span);
       if (!c) return false;
       const types = ['small', 'small', 'special', 'small', 'small'];
       let any = false;
       for (let i = 0; i < 5; i++) {
         const ty = types[i];
-        if (this._spawnFish(c.lane, c.first + c.sign * i * step, ty, ty === 'special' ? 1.15 : 0.95)) any = true;
+        if (this._spawnFishAt(c.edge, c.s0 + c.dir * i * step, ty, ty === 'special' ? 1.5 : 0.95)) any = true;
       }
       if (any) this.lastSpecialTime = t;
       return any;
     }
 
     const roll = Math.random();
-    if (roll < 0.64) {
-      const count = roll < 0.34 ? randInt(5, 7) : 4;
-      const c = chooseLane(count);
-      if (!c) return false;
-      let any = false;
-      if (roll < 0.34) {
-        for (let i = 0; i < count; i++) if (this._spawnFish(c.lane, c.first + c.sign * i * step, 'small', 0.95)) any = true;
-        if (any && t > 6 && Math.random() < 0.42) this._spawnFish(c.lane, c.first + c.sign * count * step, 'golden', 1.0);
-      } else {
-        for (let i = 0; i < count; i++) {
-          const ty = i === count - 1 ? 'golden' : 'small';
-          if (this._spawnFish(c.lane, c.first + c.sign * i * step, ty, ty === 'golden' ? 1.0 : 0.95)) any = true;
-        }
-      }
-      return any;
+    let count;
+    let spacing = step;
+    let withGolden = false;
+    if (roll < 0.34) {
+      count = randInt(5, 7);
+      withGolden = t > 6 && Math.random() < 0.42;
+    } else if (roll < 0.64) {
+      count = 4;
+      withGolden = true;
+    } else {
+      count = 6;
+      spacing = step + 0.4;
     }
-    // Wider-spaced small fish arc
-    const count = 6;
-    const c = chooseLane(count);
+    const span = (count - 1) * spacing + (withGolden ? spacing : 0);
+    const c = this._pickFishEdge(player, span);
     if (!c) return false;
     let any = false;
-    for (let i = 0; i < count; i++) if (this._spawnFish(c.lane, c.first + c.sign * i * (step + 0.4), 'small', 0.95)) any = true;
+    for (let i = 0; i < count; i++) {
+      const ty = withGolden && i === count - 1 ? 'golden' : 'small';
+      if (this._spawnFishAt(c.edge, c.s0 + c.dir * i * spacing, ty, ty === 'golden' ? 1.0 : 0.95)) any = true;
+    }
+    if (withGolden) this._spawnFishAt(c.edge, c.s0 + c.dir * count * spacing, 'golden', 1.0);
     return any;
   }
 
@@ -259,19 +296,17 @@ export class SpawnSystem {
       if (roll <= 0) { type = types[i]; break; }
     }
     for (let attempt = 0; attempt < 16; attempt++) {
-      const lane = pick(this.lanes);
-      const pAlong = lane.axis === 'x' ? player.x : player.z;
-      const sign = Math.random() < 0.7 ? lane.dir : -lane.dir;
-      const along = Math.max(-CITY_LIMIT + 6, Math.min(CITY_LIMIT - 6, pAlong + sign * rand(16, 42)));
-      const { x, z } = laneWorld(lane, along);
+      const pt = this.graph.pickPointNear(player.x, player.z, 15, 40, Math.random, null, 3, 4);
+      if (!pt) continue;
+      const { x, z } = pt;
       if (Math.hypot(x - player.x, z - player.z) < 11) continue;
       let ok = true;
       for (const c of this.cars) {
         if (!c.active || c.skidded) continue;
-        if ((c.lane.id === lane.id && Math.abs(c.along - along) < c.halfLength + 6) || Math.hypot(c.x - x, c.z - z) < 5.5) { ok = false; break; }
+        if ((c.edge === pt.edge && Math.abs(c.s - pt.s) < c.halfLength + 6) || Math.hypot(c.x - x, c.z - z) < 5.5) { ok = false; break; }
       }
       if (!ok) continue;
-      for (const o of this.obstacles) if (o.active && Math.hypot(o.group.position.x - x, o.group.position.z - z) < 7) ok = false;
+      for (const o of this.obstacles) if (o.active && Math.hypot(o.gx - x, o.gz - z) < 7) ok = false;
       if (!ok) continue;
       for (const pu of this.powerups) if (pu.active && Math.hypot(pu.x - x, pu.z - z) < 9) ok = false;
       if (!ok) continue;
@@ -286,45 +321,45 @@ export class SpawnSystem {
     return false;
   }
 
-  _trySpawnHazard(player) {
+  _trySpawnHazard(player, overhead = false) {
     const d = this.difficulty;
     const type = Math.random() < 0.55 ? 'barrier' : 'cones';
     for (let attempt = 0; attempt < 20; attempt++) {
-      const lane = pick(this.lanes);
-      const pAlong = lane.axis === 'x' ? player.x : player.z;
-      const sign = Math.random() < 0.72 ? lane.dir : -lane.dir;
-      const along = Math.max(-CITY_LIMIT + 8, Math.min(CITY_LIMIT - 8, pAlong + sign * rand(20, 46)));
-      const w = laneWorld(lane, along);
-      if (Math.hypot(w.x - player.x, w.z - player.z) < 16) continue;
+      const pt = this.graph.pickPointNear(player.x, player.z, 20, 50, Math.random, null, 4, 5);
+      if (!pt) continue;
+      const { x, z } = pt;
+      if (Math.hypot(x - player.x, z - player.z) < 16) continue;
       let ok = true;
       for (const c of this.cars) {
         if (!c.active || c.skidded) continue;
-        if ((c.lane.id === lane.id && Math.abs(c.along - along) < c.halfLength + 8) || Math.hypot(c.x - w.x, c.z - w.z) < 6.5) { ok = false; break; }
+        if ((c.edge === pt.edge && Math.abs(c.s - pt.s) < c.halfLength + 8) || Math.hypot(c.x - x, c.z - z) < 6.5) { ok = false; break; }
       }
       if (!ok) continue;
-      for (const o of this.obstacles) if (o.active && Math.hypot(o.group.position.x - w.x, o.group.position.z - w.z) < 12) ok = false;
+      for (const o of this.obstacles) if (o.active && Math.hypot(o.gx - x, o.gz - z) < 12) ok = false;
       if (!ok) continue;
-      for (const pu of this.powerups) if (pu.active && Math.hypot(pu.x - w.x, pu.z - w.z) < 6) ok = false;
+      for (const pu of this.powerups) if (pu.active && Math.hypot(pu.x - x, pu.z - z) < 6) ok = false;
+      if (!ok) continue;
+      for (const f of this.fish) if (f.active && !f.collecting && Math.hypot(f.x - x, f.z - z) < 3) ok = false;
       if (!ok) continue;
       const speed = 1.7 + 0.5 * d.trafficSpeedMul;
-      const start = along - lane.dir * 1.0;
-      const s = laneWorld(lane, start);
       const ob = this.obstaclePool.pop() || new SpecialObstacle();
-      ob.configureGrid(type, s.x, s.z, lane.yaw, speed);
-      ob.laneId = lane.id;
-      ob.along = start;
-      ob.gridLane = lane;
+      ob.configureGridRoute(type, pt.edge, pt.s, speed, this.graph);
       this.group.add(ob.group);
       this.obstacles.push(ob);
-      this._clearFishNear(s.x, s.z, 3.0);
+      this._clearFishNear(x, z, 3.2);
       return true;
     }
     return false;
   }
 
   _clearFishNear(x, z, range) {
+    const r2 = range * range;
     for (const f of this.fish) {
-      if (f.active && Math.hypot(f.x - x, f.z - z) < range) f.deactivate();
+      if (f.active && !f.collecting) {
+        const dx = f.x - x;
+        const dz = f.z - z;
+        if (dx * dx + dz * dz < r2) f.deactivate();
+      }
     }
   }
 
@@ -347,7 +382,7 @@ export class SpawnSystem {
     for (const c of this.cars) {
       if (!c.active || c.skidded) continue;
       if (Math.hypot(c.x - x, c.z - z) < range) {
-        c.skid(Math.random() < 0.5 ? -1 : 1);
+        c.skid();
         out.push(c);
       }
     }
@@ -360,36 +395,58 @@ export class SpawnSystem {
     this.runTime = elapsed;
     const d = this.difficulty;
     const magnet = Boolean(activeEffects.magnet);
+    const overhead = Boolean(activeEffects.overhead);
     const speedFactor = d.trafficSpeedMul;
 
-    // ---- Cars ---- (per-lane car-following keeps cars from driving through each other)
-    const laneGroups = new Map();
+    // ---- Traffic: per-edge car-following constraints (including turning cars) ----
+    const groups = new Map();
+    const addTo = (edgeId, car, s) => {
+      let arr = groups.get(edgeId);
+      if (!arr) { arr = []; groups.set(edgeId, arr); }
+      arr.push({ car, s });
+    };
+    for (const c of this.cars) {
+      if (!c.active || c.skidded) continue;
+      if (c.mode === 'edge') addTo(c.edge.id, c, c.s);
+      else {
+        addTo(c.prevEdge.id, c, c.prevEdge.length + c.turnS);
+        addTo(c.nextEdge.id, c, -(c.turn.length - c.turnS));
+      }
+    }
+    const caps = new Map();
+    for (const arr of groups.values()) {
+      if (arr.length > 1) arr.sort((a, b) => a.s - b.s);
+      for (let i = 0; i < arr.length; i++) {
+        const cur = arr[i];
+        let ahead = null;
+        for (let j = i + 1; j < arr.length; j++) {
+          if (arr[j].car !== cur.car) { ahead = arr[j]; break; }
+        }
+        if (!ahead) continue;
+        const gap = ahead.s - ahead.car.halfLength - (cur.s + cur.car.halfLength);
+        const cap = ahead.car.speed * clamp((gap - 2.4) / 7, 0.1, 1);
+        const prev = caps.get(cur.car);
+        if (!prev || gap < prev.gap) caps.set(cur.car, { cap, gap });
+      }
+    }
     for (const c of this.cars) {
       if (!c.active) continue;
       if (c.skidded) { c.update(dt, elapsed, speedFactor); continue; }
-      let arr = laneGroups.get(c.lane.id);
-      if (!arr) { arr = []; laneGroups.set(c.lane.id, arr); }
-      arr.push(c);
+      const con = caps.get(c);
+      c.update(dt, elapsed, speedFactor, con ? con.cap : Infinity, con ? con.gap : Infinity);
     }
-    for (const arr of laneGroups.values()) {
-      if (arr.length > 1) arr.sort((a, b) => (b.along - a.along) * a.lane.dir);
-      let front = null;
-      for (const c of arr) {
-        let cap = Infinity;
-        let gap = Infinity;
-        if (front) {
-          gap = (front.along - c.along) * c.lane.dir - front.halfLength - c.halfLength;
-          cap = front.speed * clamp((gap - 2.4) / 7, 0.12, 1);
-        }
-        c.update(dt, elapsed, speedFactor, cap, gap);
-        front = c;
-      }
-    }
+    // Despawn: only far away or well behind the rider (never pops in view)
+    const fy = Math.sin(player.yaw || 0);
+    const fz = Math.cos(player.yaw || 0);
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
-      const far = Math.hypot(c.x - player.x, c.z - player.z) > 92;
-      const off = Math.abs(c.along) > CITY_LIMIT - 0.6 && !c.skidded;
-      if (!c.active || far || off) {
+      const dx = c.x - player.x;
+      const dz = c.z - player.z;
+      const dist = Math.hypot(dx, dz);
+      const behindDot = dx * fy + dz * fz;
+      const moving = (player.speed || 0) > 2.5;
+      const gone = overhead ? dist > 145 : dist > 105 || (moving && behindDot < -8 && dist > 56);
+      if (!c.active || gone) {
         if (c.active) c.deactivate();
         this.cars.splice(i, 1);
         this.carPool.push(c);
@@ -401,8 +458,11 @@ export class SpawnSystem {
       this.carTimer -= dt;
       if (this.carTimer <= 0) {
         const n = this.cars.filter((c) => c.active && !c.skidded).length;
-        if (n < d.targetCars && this._trySpawnCar(player)) this.carTimer = d.spawnInterval * rand(0.8, 1.2);
-        else this.carTimer = 0.35;
+        if (n < d.targetCars && this._trySpawnCar(player, overhead)) {
+          // Fill up quickly when traffic is sparse, then settle to the phase rhythm
+          const fill = n < d.targetCars * 0.55 ? 0.42 : 1;
+          this.carTimer = d.spawnInterval * fill * rand(0.8, 1.2);
+        } else this.carTimer = 0.35;
       }
     }
 
@@ -418,11 +478,12 @@ export class SpawnSystem {
     for (let i = this.fish.length - 1; i >= 0; i--) {
       const f = this.fish[i];
       if (!f.active || (!f.collecting && Math.hypot(f.x - player.x, f.z - player.z) > 64)) {
-        if (f.active) f.deactivate();
+        f.deactivate();
         this.fish.splice(i, 1);
         this.fishPool.push(f);
       }
     }
+    this._updateFishInstances(dt, elapsed, player);
 
     // ---- Power-ups ----
     this.powerupTimer -= dt;
@@ -448,19 +509,23 @@ export class SpawnSystem {
       if (this.hazardTimer <= 0) {
         let n = 0;
         for (const o of this.obstacles) if (o.active) n++;
-        if (n < 3 && this._trySpawnHazard(player)) this.hazardTimer = rand(3.2, 5.0) / Math.max(0.2, d.hazardChance * 4.2);
+        if (n < 3 && this._trySpawnHazard(player, overhead)) this.hazardTimer = rand(3.2, 5.0) / Math.max(0.2, d.hazardChance * 4.2);
         else this.hazardTimer = 0.9;
       }
     }
     for (const o of this.obstacles) {
       if (!o.active) continue;
       o.update(dt, elapsed);
-      if (o.gridLane) o.along = o.gridLane.axis === 'x' ? o.gx : o.gz;
     }
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const o = this.obstacles[i];
-      const far = Math.hypot(o.group.position.x - player.x, o.group.position.z - player.z) > 86;
-      if (!o.active || far || Math.abs(o.along ?? 0) > CITY_LIMIT - 0.5) {
+      const dx = o.gx - player.x;
+      const dz = o.gz - player.z;
+      const dist = Math.hypot(dx, dz);
+      const behindDot = dx * fy + dz * fz;
+      const moving = (player.speed || 0) > 2.5;
+      const gone = overhead ? dist > 145 : dist > 100 || (moving && behindDot < -8 && dist > 58);
+      if (!o.active || gone) {
         o.deactivate();
         this.obstacles.splice(i, 1);
         this.obstaclePool.push(o);
@@ -468,6 +533,49 @@ export class SpawnSystem {
     }
 
     this._updateShadows();
+    this._updateWheels();
+  }
+
+  /* --------------------------- instanced rendering --------------------- */
+
+  _updateFishInstances(dt, elapsed, player) {
+    const dummy = this._dummy;
+    const counts = { small: 0, golden: 0, special: 0 };
+    const glowPos = this.fishGlow.geometry.attributes.position;
+    const glowCol = this.fishGlow.geometry.attributes.color;
+    let gi = 0;
+    for (const f of this.fish) {
+      if (!f.active) continue;
+      const mesh = this.fishMeshes[f.type];
+      const idx = counts[f.type];
+      if (!mesh || idx >= FISH_CAPS[f.type]) continue;
+      counts[f.type] = idx + 1;
+      dummy.position.set(f.x, f.y, f.z);
+      dummy.rotation.set(f.pitch, f.yaw, f.roll);
+      dummy.scale.setScalar(f.scale);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(idx, dummy.matrix);
+      const style = FISH_STYLE[f.type];
+      if (style.glow && gi < MAX_GLOW) {
+        glowPos.setXYZ(gi, f.x, f.y + 0.12, f.z);
+        const c = style.glow;
+        glowCol.setXYZ(gi, ((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255);
+        gi++;
+      }
+    }
+    for (const type of ['small', 'golden', 'special']) {
+      const mesh = this.fishMeshes[type];
+      const n = counts[type];
+      dummy.position.set(0, -50, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(0.0001);
+      dummy.updateMatrix();
+      for (let i = n; i < FISH_CAPS[type]; i++) mesh.setMatrixAt(i, dummy.matrix);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    for (let i = gi; i < MAX_GLOW; i++) glowPos.setXYZ(i, 0, -100, 0);
+    glowPos.needsUpdate = true;
+    glowCol.needsUpdate = true;
   }
 
   _updateShadows() {
@@ -475,17 +583,16 @@ export class SpawnSystem {
     let i = 0;
     for (const c of this.cars) {
       if (!c.active || c.skidded || i >= MAX_SHADOWS) continue;
-      const k = c.group.scale.x;
       dummy.position.set(c.x, 0.049, c.z);
-      dummy.rotation.set(0, c.group.rotation.y, 0);
-      dummy.scale.set(c.halfWidth * 1.22 * k, 1, c.halfLength * 1.03 * k);
+      dummy.rotation.set(0, c.yaw, 0);
+      dummy.scale.set(c.halfWidth * 1.22, 1, c.halfLength * 1.03);
       dummy.updateMatrix();
       this.shadowMesh.setMatrixAt(i++, dummy.matrix);
     }
     for (const o of this.obstacles) {
       if (!o.active || i >= MAX_SHADOWS) continue;
-      dummy.position.set(o.group.position.x, 0.049, o.group.position.z);
-      dummy.rotation.set(0, o.group.rotation.y, 0);
+      dummy.position.set(o.gx, 0.049, o.gz);
+      dummy.rotation.set(0, o.gyaw, 0);
       dummy.scale.set(o.halfWidth * 1.15, 1, o.halfLength * 1.6);
       dummy.updateMatrix();
       this.shadowMesh.setMatrixAt(i++, dummy.matrix);
@@ -499,9 +606,38 @@ export class SpawnSystem {
     this.shadowMesh.instanceMatrix.needsUpdate = true;
   }
 
-  findCarCollision(px, pz, radius, skip = null) {
+  _updateWheels() {
+    const dummy = this._dummy;
+    let i = 0;
     for (const c of this.cars) {
       if (!c.active) continue;
+      const cy = Math.cos(c.yaw);
+      const sy = Math.sin(c.yaw);
+      const r = c.wheelRadius;
+      for (const w of c.wheels) {
+        if (i >= MAX_WHEELS) break;
+        const lx = w[0];
+        const lz = w[1];
+        dummy.position.set(c.x + lx * cy + lz * sy, r + (c.group.position.y - 0.03), c.z - lx * sy + lz * cy);
+        dummy.rotation.set(c.spin, c.yaw, 0, 'YXZ');
+        dummy.scale.setScalar(r);
+        dummy.updateMatrix();
+        this.wheelMesh.setMatrixAt(i++, dummy.matrix);
+      }
+    }
+    dummy.rotation.set(0, 0, 0, 'XYZ');
+    dummy.position.set(0, -50, 0);
+    dummy.scale.setScalar(0.0001);
+    dummy.updateMatrix();
+    for (let k = i; k < MAX_WHEELS; k++) this.wheelMesh.setMatrixAt(k, dummy.matrix);
+    this.wheelMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /* ------------------------------- queries ---------------------------- */
+
+  findCarCollision(px, pz, radius, skip = null) {
+    for (const c of this.cars) {
+      if (!c.active || c.skidded) continue;
       if (skip && skip(c)) continue;
       if (c.collidesCircle(px, pz, radius)) return c;
     }
@@ -522,7 +658,9 @@ export class SpawnSystem {
     for (const f of this.fish) {
       if (!f.active || f.collecting) continue;
       const rr = attractRadius + (f.type === 'special' ? 0.28 : f.type === 'golden' ? 0.1 : 0);
-      if (Math.hypot(f.x - px, f.z - pz) < rr) found.push(f);
+      const dx = f.x - px;
+      const dz = f.z - pz;
+      if (dx * dx + dz * dz < rr * rr) found.push(f);
     }
     return found;
   }
@@ -530,7 +668,9 @@ export class SpawnSystem {
   findPowerUpCollision(px, pz, radius = 1.75) {
     for (const p of this.powerups) {
       if (!p.active) continue;
-      if (Math.hypot(p.x - px, p.z - pz) < radius) return p;
+      const dx = p.x - px;
+      const dz = p.z - pz;
+      if (dx * dx + dz * dz < radius * radius) return p;
     }
     return null;
   }

@@ -38,8 +38,8 @@ import {
   JUMP_STUNT_BONUS,
   FISH_TYPES,
 } from './constants.js';
-import { isRoad, INTERSECTIONS, LANE_OFFSET, menuPose, MENU_LOOP_LENGTH } from './cityLayout.js';
-import { clamp, damp, pick, rand } from '../utils/math.js';
+import { isRoad, isOnRing, DISCOVERY_SPOTS, LANE_OFFSET, menuPose, MENU_LOOP_LENGTH } from './cityLayout.js';
+import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
 import { loadSettings, saveSettings, saveBestScore, loadStats, saveStats } from '../utils/storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -249,7 +249,7 @@ export class Game {
       speed: PLAYER_BASE_SPEED, steerInput: 0, steerVis: 0, accelVisual: 0.2,
       lives: MAX_LIVES, invulnerable: 0, shieldT: 0, magnetT: 0, boostT: 0, boostCooldown: 0,
       jumpY: 0, jumpVel: 0, grounded: true, boosting: false,
-      visited: new Set(), curbCooldown: 0,
+      visited: new Set(), curbCooldown: 0, seenRing: false,
     };
   }
 
@@ -435,6 +435,7 @@ export class Game {
     p.boosting = false;
     p.visited = new Set();
     p.curbCooldown = 0;
+    p.seenRing = false;
     this._jumpOver.clear();
     this._floaterSide = 0;
     this._resetInputs();
@@ -461,7 +462,7 @@ export class Game {
     this.audio.setScene('PLAYING');
     this.audio.sfxStart();
     this.audio.setRiding(true, 0.35, 0);
-    this.hud.toast({ title: '出发！', sub: '自由探索整座城市，发现全部 25 个路口', icon: 'flag', variant: 'lap', duration: 2000 });
+    this.hud.toast({ title: '出发！', sub: `自由探索整座城市与环城大道，发现全部 ${DISCOVERY_SPOTS.length} 个路口`, icon: 'flag', variant: 'lap', duration: 2200 });
   }
 
   restartRun() {
@@ -664,7 +665,7 @@ export class Game {
 
   _frame(dt) {
     this.time += dt;
-    this.env.update(dt, this.time);
+    this.env.update(dt, this.time, this.cameraCtrl.overheadBlend);
     this.cityGrid.update(dt, this.time);
     this.pedestrians.update(dt, this.time);
     this.lighting.follow(this.player.x, this.player.z);
@@ -790,6 +791,20 @@ export class Game {
     const steerFactor = clamp(p.speed / 4.2, 0, 1) * (p.grounded ? 1 : 0.4);
     p.yaw -= p.steerVis * 1.95 * steerFactor * (p.speed > 10.5 ? 0.82 : 1) * simDt;
 
+    // Ring boulevard riding assist: with no steering input while riding with the
+    // counter-clockwise flow on the ring, gently follow the curve of the road so
+    // the pelican can cruise around the whole city hands-free.
+    if (!this.dying && steerIn === 0 && p.grounded && p.speed > 1 && isOnRing(p.x, p.z)) {
+      const r = Math.hypot(p.x, p.z) || 1;
+      const tx = p.z / r; // CCW tangent = (z, −x) / r
+      const tz = -p.x / r;
+      const fwdDot = Math.sin(p.yaw) * tx + Math.cos(p.yaw) * tz;
+      if (fwdDot > 0.2) {
+        const targetYaw = Math.atan2(tx, tz);
+        p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, simDt * 2.8);
+      }
+    }
+
     // ---------- Movement with kerb / city-edge constraint ----------
     const fx = Math.sin(p.yaw);
     const fz = Math.cos(p.yaw);
@@ -852,8 +867,15 @@ export class Game {
       }
     }
 
-    // ---------- Crossroad discovery ----------
-    if (!this.dying) this._discoverCrossroads();
+    // ---------- Ring boulevard welcome + crossroad discovery ----------
+    if (!this.dying) {
+      if (!p.seenRing && isOnRing(p.x, p.z)) {
+        p.seenRing = true;
+        this.hud.toast({ title: '驶入环城环岛！', sub: '三车道单向环城大道，沿着它骑一圈看看整座城市吧', icon: 'flag', variant: 'phase', duration: 2800 });
+        this.audio.sfxBell();
+      }
+      this._discoverCrossroads();
+    }
 
     // ---------- Collisions & pickups ----------
     this.collision.updatePlayer(p.x, p.z, p.yaw);
@@ -870,7 +892,7 @@ export class Game {
     }
 
     // ---------- Entities ----------
-    this.spawn.update(simDt, this.elapsed, p, { magnet: p.magnetT > 0 });
+    this.spawn.update(simDt, this.elapsed, p, { magnet: p.magnetT > 0, overhead: this.cameraCtrl.overhead });
 
     // ---------- Camera ----------
     this.cameraCtrl.update(dt, this._viewState(p.steerVis, p.boosting ? 1 : 0));
@@ -885,7 +907,7 @@ export class Game {
       score: this.score.score,
       best: Math.max(this.score.best, this.score.score),
       laps: p.visited.size,
-      lapProgress: p.visited.size / INTERSECTIONS.length,
+      lapProgress: p.visited.size / DISCOVERY_SPOTS.length,
       time: this.elapsed,
       speed: p.speed,
       phaseName: d.phase.name,
@@ -926,21 +948,20 @@ export class Game {
 
   _discoverCrossroads() {
     const p = this.player;
-    const R2 = 6.2 * 6.2;
-    for (let i = 0; i < INTERSECTIONS.length; i++) {
-      const it = INTERSECTIONS[i];
+    for (let i = 0; i < DISCOVERY_SPOTS.length; i++) {
+      const it = DISCOVERY_SPOTS[i];
       if (p.visited.has(i)) continue;
       const dx = p.x - it.x;
       const dz = p.z - it.z;
-      if (dx * dx + dz * dz > R2) continue;
+      if (dx * dx + dz * dz > it.r * it.r) continue;
       p.visited.add(i);
       const bonus = this.score.addDiscover(20);
       const wp = this._v.hit.set(it.x, 0.9, it.z);
       this.effects.ring(wp, [0xffe066, 0x7be8ff, 0xffffff], 2.2, 12);
       this.effects.burst(wp, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.2], up: 3.2, size: [0.16, 0.3], life: [0.4, 0.65], gravity: 5, radius: 0.5 });
       this.audio.sfxStunt();
-      this._floaterWorld({ text: `新路口 +${bonus}`, sub: `${p.visited.size} / ${INTERSECTIONS.length}`, variant: 'bonus', world: wp, lift: 1.6 });
-      if (p.visited.size === INTERSECTIONS.length) {
+      this._floaterWorld({ text: it.ring ? `环城入口 +${bonus}` : `新路口 +${bonus}`, sub: `${p.visited.size} / ${DISCOVERY_SPOTS.length}`, variant: 'bonus', world: wp, lift: 1.6 });
+      if (p.visited.size === DISCOVERY_SPOTS.length) {
         const full = this.score.addStunt(CITY_COMPLETE_BONUS);
         this.hud.toast({ title: '全城路口探索完成！', sub: `额外奖励 +${full} 分，继续自由骑行吧`, icon: 'flag', variant: 'record', duration: 3000 });
         this.effects.lapBurst(wp);
@@ -960,7 +981,7 @@ export class Game {
       fish.beginCollect();
       const def = FISH_TYPES[fish.type] || FISH_TYPES.small;
       const pts = this.score.addFish(fish.type);
-      const pos = fish.group.position.clone();
+      const pos = new THREE.Vector3(fish.x, fish.y || 1, fish.z);
       this.effects.collectFish(pos, fish.type);
       this.audio.sfxCollect(fish.type);
       this.pelican.triggerChomp(def.color, fish.type !== 'small');
@@ -1001,8 +1022,7 @@ export class Game {
       const cars = this.spawn.skidCarsNear(p.x, p.z, 34);
       this.audio.sfxBananaSkid();
       cars.forEach((car, i) => {
-        const cp = car.group.position;
-        this.effects.confetti(this._v.hit.set(cp.x, 0.8, cp.z), [0xffd21f, 0xffffff, 0xfff3a6, 0x9ca3af]);
+        this.effects.confetti(this._v.hit.set(car.x, 0.8, car.z), [0xffd21f, 0xffffff, 0xfff3a6, 0x9ca3af]);
         if (i < 3) this.effects.smoke(this._v.hit, 0xd1d5db, 0.7);
       });
       if (cars.length > 0) {
@@ -1034,7 +1054,7 @@ export class Game {
 
   _handleCarCollision(car) {
     const p = this.player;
-    const cp = car.group.position;
+    const cp = car;
     const hitPos = this._v.hit.set(cp.x, 0.9, cp.z);
     const dir = Math.random() < 0.5 ? -1 : 1;
 

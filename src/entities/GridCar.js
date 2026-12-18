@@ -1,12 +1,18 @@
 import { getCarPrototype, CAR_TYPE_INFO } from './TrafficCar.js';
 import { clamp, damp } from '../utils/math.js';
+import { advanceAgent, agentPose } from '../game/roadGraph.js';
 
 let _uid = 0;
+const _pose = { x: 0, z: 0, yaw: 0 };
 
 /**
- * A traffic car driving straight along one city-street lane. Reuses the detailed
- * car prototypes from TrafficCar.js, with grid-lane kinematics, spinning wheels,
- * banana-peel spin-outs and oriented-box vs circle collision.
+ * A traffic car that follows the city lane graph (grid streets, connector
+ * avenues and the ring boulevard), taking smooth turn curves at junctions so it
+ * never drives into a wall or pops out of existence in view.
+ *
+ * Rendering: one vertex-coloured body mesh per car (prototype geometry shared
+ * across all cars of the same type+variant); wheels are drawn by the spawner's
+ * single instanced wheel mesh.
  */
 export class GridCar {
   constructor() {
@@ -15,40 +21,57 @@ export class GridCar {
     this.group = null;
     this.wheels = [];
     this.type = 'sedan';
+    this.variant = 0;
     this.halfWidth = 0.95;
     this.halfLength = 2.08;
     this.height = 1.48;
     this.wheelRadius = 0.33;
-    this.lane = null;
-    this.along = 0;
-    this.fixed = 0;
+    this.spin = 0;
+    // route state
+    this.graph = null;
+    this.edge = null;
+    this.s = 0;
+    this.mode = 'edge';
+    this.turn = null;
+    this.turnS = 0;
+    this.prevEdge = null;
+    this.nextEdge = null;
+    // kinematics
     this.speed = 4;
     this.baseSpeed = 4;
+    this.x = 0;
+    this.z = 0;
+    this.yaw = 0;
     this.skidded = false;
     this.spinT = 0;
-    this.spinDur = 2.1;
+    this.spinDur = 2.2;
     this.spinAngle = 0;
     this.spinSpeed = 6;
+    this.vx = 0;
+    this.vz = 0;
     this.phase = 0;
+    this._groupKey = '';
   }
 
   _attach(type, variant) {
+    const key = `${type}:${variant}`;
+    if (this.group && this._groupKey === key) return;
     const proto = getCarPrototype(type, variant);
     if (this.group) this.detach();
     this.group = proto.group.clone(true);
     this.group.name = `GridCar-${type}-${this.id}`;
-    this.wheels = [];
     this.group.traverse((c) => {
       if (c.isMesh) {
         c.castShadow = false;
         c.receiveShadow = false;
       }
-      if (c.name && c.name.startsWith('wheel')) this.wheels.push(c);
     });
+    this.wheels = proto.wheels;
     this.halfWidth = proto.halfWidth;
     this.halfLength = proto.halfLength;
     this.height = proto.height;
     this.wheelRadius = proto.wheelRadius;
+    this._groupKey = key;
   }
 
   detach() {
@@ -57,55 +80,75 @@ export class GridCar {
 
   deactivate() {
     this.active = false;
+    this.skidded = false;
     this.detach();
   }
 
-  configure({ type, variant = 0, lane, along, speed }) {
+  configure({ type, variant = 0, edge, s, speed, graph }) {
     this._attach(type, variant);
     this.type = type;
+    this.variant = variant;
     this.active = true;
-    this.lane = lane;
-    this.along = along;
-    this.fixed = lane.fixed;
+    this.graph = graph;
     this.baseSpeed = speed;
     this.speed = speed;
+    this.edge = edge;
+    this.s = clamp(s, 0, edge.length - 0.01);
+    this.mode = 'edge';
+    this.turn = null;
+    this.turnS = 0;
+    this.prevEdge = null;
+    this.nextEdge = null;
     this.skidded = false;
     this.spinT = 0;
     this.spinAngle = 0;
+    this.vx = 0;
+    this.vz = 0;
     this.phase = Math.random() * Math.PI * 2;
-    this._apply(0);
+    this._syncPose(0.03);
     return this;
   }
 
-  _apply(timeBounce = 0) {
+  _syncPose(y = 0.03) {
+    agentPose(this, this.graph, _pose);
+    this.x = _pose.x;
+    this.z = _pose.z;
+    this.yaw = _pose.yaw;
     const g = this.group;
-    const lane = this.lane;
-    const bounce = this.skidded ? 0 : Math.sin(timeBounce * 12 + this.phase) * 0.008;
-    if (lane.axis === 'x') g.position.set(this.along, 0.03 + bounce, this.fixed);
-    else g.position.set(this.fixed, 0.03 + bounce, this.along);
-    g.rotation.set(0, lane.yaw + (this.skidded ? this.spinAngle : 0), 0);
-    if (this.skidded) g.rotation.z = Math.sin(this.spinAngle * 0.8) * 0.1;
+    if (g) {
+      g.position.set(this.x, y, this.z);
+      g.rotation.set(0, this.yaw, 0);
+    }
   }
 
-  skid(dir = 1) {
+  skid() {
     if (!this.active || this.skidded) return;
     this.skidded = true;
     this.spinT = this.spinDur;
-    this.spinSpeed = (5.2 + Math.random() * 2.5) * (dir < 0 ? -1 : 1);
+    this.spinSpeed = (5.2 + Math.random() * 2.5) * (Math.random() < 0.5 ? -1 : 1);
+    // keep sliding along the current heading while spinning out
+    this.vx = Math.sin(this.yaw) * this.speed * 0.8;
+    this.vz = Math.cos(this.yaw) * this.speed * 0.8;
+    this.spinAngle = 0;
   }
 
   update(dt, elapsed, speedFactor = 1, speedCap = Infinity, gapAhead = Infinity) {
     if (!this.active) return;
+    const g = this.group;
     if (this.skidded) {
       this.spinT -= dt;
       this.spinAngle += this.spinSpeed * dt;
-      this.speed = damp(this.speed, 0.4, 2.0, dt);
-      this.along += this.lane.dir * this.speed * dt;
-      // drift sideways toward the kerb while spinning out
-      this.fixed += (this.phase > Math.PI ? 1 : -1) * 0.7 * dt;
-      this._apply();
-      this.group.position.y += Math.abs(Math.sin((1 - this.spinT / this.spinDur) * Math.PI * 3)) * 0.16 * clamp(this.spinT / this.spinDur, 0, 1);
-      for (const w of this.wheels) w.rotation.x += 8 * dt;
+      const k = Math.exp(-1.7 * dt);
+      this.vx *= k;
+      this.vz *= k;
+      this.x += this.vx * dt;
+      this.z += this.vz * dt;
+      this.yaw += this.spinSpeed * dt;
+      const life = clamp(this.spinT / this.spinDur, 0, 1);
+      const hop = Math.abs(Math.sin((1 - life) * Math.PI * 3)) * 0.16 * life;
+      g.position.set(this.x, 0.03 + hop, this.z);
+      g.rotation.set(0, this.yaw, Math.sin(this.spinAngle * 0.8) * 0.1);
+      this.spin += 5 * dt;
       if (this.spinT <= 0) {
         this.active = false;
         this.detach();
@@ -113,36 +156,27 @@ export class GridCar {
       return;
     }
     const target = Math.min(this.baseSpeed * speedFactor, speedCap);
-    this.speed = damp(this.speed, target, 2.2, dt);
-    let step = this.lane.dir * this.speed * dt;
-    // Never drive through the car ahead: keep a small bumper-to-bumper gap.
+    this.speed = damp(this.speed, target, 2.6, dt);
+    let step = this.speed * dt;
     if (gapAhead < Infinity) {
       const maxStep = Math.max(0, gapAhead - 1.3);
-      if (step * this.lane.dir > maxStep) {
-        step = this.lane.dir * maxStep;
+      if (step > maxStep) {
+        step = maxStep;
         this.speed = Math.min(this.speed, maxStep / Math.max(dt, 1e-4));
       }
     }
-    this.along += step;
-    this._apply(elapsed);
-    const spin = (this.speed * dt) / this.wheelRadius;
-    for (const w of this.wheels) w.rotation.x += spin;
-  }
-
-  get x() {
-    return this.group ? this.group.position.x : 0;
-  }
-  get z() {
-    return this.group ? this.group.position.z : 0;
+    advanceAgent(this, step, this.graph, (e) => this.graph.pickNext(e));
+    const bounce = Math.sin(elapsed * 12 + this.phase) * 0.008;
+    this._syncPose(0.03 + bounce);
+    g.rotation.z = 0;
+    this.spin += (this.speed * dt) / this.wheelRadius;
   }
 
   collidesCircle(px, pz, radius) {
     if (!this.active || this.skidded) return false;
-    const x = this.group.position.x;
-    const z = this.group.position.z;
-    const dx = px - x;
-    const dz = pz - z;
-    const yaw = this.group.rotation.y;
+    const dx = px - this.x;
+    const dz = pz - this.z;
+    const yaw = this.yaw;
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
     const lx = dx * c - dz * s;

@@ -70,7 +70,7 @@ export class Environment {
         }
       `,
     });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(480, 32, 20), mat);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), mat);
     dome.name = 'SkyDome';
     dome.renderOrder = -10;
     dome.frustumCulled = false;
@@ -80,14 +80,14 @@ export class Environment {
 
   _buildGround() {
     const grass = makeGrassTexture();
-    grass.repeat.set(46, 46);
+    grass.repeat.set(110, 110);
     const mat = new THREE.MeshStandardMaterial({
       map: grass,
       color: 0xd9f0c2,
       roughness: 1,
       metalness: 0,
     });
-    const geo = new THREE.CircleGeometry(320, 64);
+    const geo = new THREE.CircleGeometry(900, 72);
     geo.rotateX(-Math.PI / 2);
     const ground = new THREE.Mesh(geo, mat);
     ground.position.y = -0.08;
@@ -95,9 +95,9 @@ export class Environment {
     ground.name = 'BaseGround';
     this.group.add(ground);
 
-    // A soft radial "city plaza" disc under the city ring so the horizon blends nicely.
+    // Tidier mown lawn between the city blocks and the ring boulevard.
     const outerGrass = new THREE.Mesh(
-      new THREE.RingGeometry(94, 130, 72, 1),
+      new THREE.RingGeometry(78, 108.5, 96, 1),
       new THREE.MeshStandardMaterial({ color: 0x8fce6c, roughness: 1 }),
     );
     outerGrass.rotation.x = -Math.PI / 2;
@@ -119,10 +119,10 @@ export class Environment {
     const count = 24;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * TAU + rng() * 0.14;
-      const r = 188 + rng() * 48;
-      const rx = 36 + rng() * 34;
-      const ry = 11 + rng() * 13;
-      const rz = 28 + rng() * 24;
+      const r = 380 + rng() * 110;
+      const rx = 70 + rng() * 60;
+      const ry = 18 + rng() * 22;
+      const rz = 52 + rng() * 44;
       batch.add(dome, mats[i % mats.length], {
         pos: [Math.cos(a) * r, -2.5, -Math.sin(a) * r],
         rot: [0, -a + rng() * 0.8, 0],
@@ -130,7 +130,7 @@ export class Environment {
       });
       if (i % 3 === 0) {
         const a2 = a + 0.1;
-        const r2 = r + 30;
+        const r2 = r + 55;
         batch.add(dome, mats[(i + 1) % mats.length], {
           pos: [Math.cos(a2) * r2, -2.5, -Math.sin(a2) * r2],
           rot: [0, -a2 + rng(), 0],
@@ -173,8 +173,8 @@ export class Environment {
       }
       const cloud = batch.build({ castShadow: false, receiveShadow: false, name: 'Cloud' });
       const angle = (i / count) * TAU + rng() * 0.5;
-      const radius = 52 + rng() * 95;
-      const y = 34 + rng() * 18;
+      const radius = 70 + rng() * 170;
+      const y = 40 + rng() * 24;
       cloud.position.set(Math.cos(angle) * radius, y, -Math.sin(angle) * radius);
       cloud.userData = {
         speed: 0.55 + rng() * 0.65,
@@ -214,9 +214,9 @@ export class Environment {
       gull.add(wingL, wingR);
       gull.scale.setScalar(0.85 + (i % 2) * 0.2);
       gull.userData = {
-        radius: 26 + i * 9,
-        height: 21 + i * 3.5,
-        speed: 0.11 + i * 0.018,
+        radius: 46 + i * 17,
+        height: 30 + i * 4.5,
+        speed: 0.085 + i * 0.015,
         phase: i * 1.6,
         flap: 5.2 + i * 0.5,
       };
@@ -225,15 +225,23 @@ export class Environment {
     }
   }
 
-  update(dt, elapsed) {
+  update(dt, elapsed, overheadBlend = 0) {
     this.time += dt;
     const t = this.time;
+
+    // Clouds drift between the camera and the map in overhead view: fade them out.
+    const cloudVis = Math.max(0, 1 - overheadBlend * 1.3);
+    const cloudOp = 0.94 * cloudVis;
+    if (Math.abs(cloudOp - this.cloudMaterial.opacity) > 0.01) {
+      this.cloudMaterial.opacity = cloudOp;
+      this.cloudMaterial.visible = cloudOp > 0.02;
+    }
 
     // Drifting clouds
     for (const cloud of this.clouds) {
       const u = cloud.userData;
       cloud.position.x += u.speed * dt;
-      if (cloud.position.x > 170) cloud.position.x = -170;
+      if (cloud.position.x > 300) cloud.position.x = -300;
       cloud.position.y = u.baseY + Math.sin(t * 0.25 + u.bob) * 0.8;
     }
 

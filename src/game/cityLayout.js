@@ -1,33 +1,77 @@
 /**
- * City street grid layout shared by the scene builder, gameplay physics and
- * traffic spawning. Five north–south streets cross five east–west streets,
- * producing 25 signalised crossroads and 16 city blocks.
+ * City layout shared by the scene builder, gameplay physics, traffic routing
+ * and spawning.
+ *
+ *  - A 5×5 street grid (25 signalised crossroads, 16 blocks) in the middle.
+ *  - The two central streets (x = 0 and z = 0) continue outwards as radial
+ *    connector avenues that feed into…
+ *  - …the Ring Boulevard ("环城环岛"): a three-lane, one-way counter-clockwise
+ *    circular roundabout (inner radius 110 m, outer 121.4 m) encircling the
+ *    whole city, with four junctions at the cardinal points (E / N / W / S).
  */
 export const GRID_SPACING = 34;
 export const STREETS = [-68, -34, 0, 34, 68];
 export const ROAD_HALF = 5.2; // 10.4 m wide two-way streets
 export const SIDEWALK = 2.2;
 export const LANE_OFFSET = 2.4; // lane centre offset from the street centreline
-export const CITY_LIMIT = 74; // road ends / edge of the playable grid
+export const CITY_LIMIT = 74; // outer end of the 16 dead-end side-street stubs
 export const PLAYER_LIMIT = CITY_LIMIT - 1.0;
 export const BLOCK_CENTERS = STREETS.slice(0, 4).map((v) => v + GRID_SPACING / 2); // -51,-17,17,51
 export const BLOCK_SIZE = GRID_SPACING - 2 * ROAD_HALF; // 23.6 (block incl. sidewalks)
 export const BLOCK_INNER = GRID_SPACING - 2 * (ROAD_HALF + SIDEWALK); // 19.2 (building / lawn zone)
 
+/* ------------------------------- ring road ------------------------------- */
+export const RING_INNER = 110; // inner asphalt edge
+export const RING_LANES = 3;
+export const RING_LANE_WIDTH = 3.8;
+export const RING_OUTER = RING_INNER + RING_LANES * RING_LANE_WIDTH; // 121.4
+export const RING_MID = (RING_INNER + RING_OUTER) / 2; // 115.7
+export const RING_LANE_RADII = [0, 1, 2].map((i) => RING_INNER + RING_LANE_WIDTH * (i + 0.5)); // 111.9, 115.7, 119.5
+export const RING_WALK_INNER = RING_INNER - 2.4; // 107.6
+export const RING_WALK_OUTER = RING_OUTER + 3.2; // 124.6
+export const CONNECTOR_END = RING_INNER - 0.7; // 109.3: where connector lanes hand over to the ring
+export const CONNECTOR_REACH = RING_INNER + 1.4; // drivable overlap of connector with ring
+
+/** The four ring junctions in counter-clockwise order (travel direction). */
+export const RING_GATES = [
+  { id: 'E', a: 0 },
+  { id: 'N', a: Math.PI / 2 },
+  { id: 'W', a: Math.PI },
+  { id: 'S', a: (Math.PI * 3) / 2 },
+];
+
 export const INTERSECTIONS = [];
 for (const x of STREETS) for (const z of STREETS) INTERSECTIONS.push({ x, z });
 
-/** Is (x,z) inside the drivable asphalt corridor? margin keeps wheels off the kerb. */
+/** Everything that counts as a "discovered crossroads": 25 grid crossroads + 4 ring gates. */
+export const DISCOVERY_SPOTS = [
+  ...INTERSECTIONS.map(({ x, z }) => ({ x, z, r: 6.2, ring: false })),
+  ...RING_GATES.map(({ id, a }) => ({ x: Math.cos(a) * RING_MID, z: -Math.sin(a) * RING_MID, r: 11, ring: true, gate: id })),
+];
+
+/** Is (x,z) inside the drivable asphalt? margin keeps wheels off the kerb. */
 export function isRoad(x, z, margin = 0.55) {
   const half = ROAD_HALF - margin;
-  const lim = PLAYER_LIMIT;
-  if (Math.abs(z) <= lim) {
-    for (const sx of STREETS) if (Math.abs(x - sx) <= half) return true;
+  // Circular ring boulevard
+  const r = Math.hypot(x, z);
+  if (r >= RING_INNER + margin && r <= RING_OUTER - margin) return true;
+  for (const sx of STREETS) {
+    if (Math.abs(x - sx) > half) continue;
+    const lim = sx === 0 ? CONNECTOR_REACH : PLAYER_LIMIT;
+    if (Math.abs(z) <= lim) return true;
   }
-  if (Math.abs(x) <= lim) {
-    for (const sz of STREETS) if (Math.abs(z - sz) <= half) return true;
+  for (const sz of STREETS) {
+    if (Math.abs(z - sz) > half) continue;
+    const lim = sz === 0 ? CONNECTOR_REACH : PLAYER_LIMIT;
+    if (Math.abs(x) <= lim) return true;
   }
   return false;
+}
+
+/** True while riding on the ring boulevard itself (not on a connector). */
+export function isOnRing(x, z) {
+  const r = Math.hypot(x, z);
+  return r >= RING_INNER - 0.6 && r <= RING_OUTER + 0.6;
 }
 
 /** Distance from a point to the closest street centreline on each axis. */
@@ -44,31 +88,21 @@ export function nearestStreet(v) {
   return { value: best, dist: bd };
 }
 
-/** All 20 directed traffic lanes (2 per street). */
-export function buildLanes() {
-  const lanes = [];
-  for (const s of STREETS) {
-    // Horizontal (east–west) streets: eastbound z = s + off, westbound z = s - off
-    lanes.push({ id: `h${s}+`, axis: 'x', fixed: s + LANE_OFFSET, dir: 1, yaw: Math.PI / 2, street: s });
-    lanes.push({ id: `h${s}-`, axis: 'x', fixed: s - LANE_OFFSET, dir: -1, yaw: -Math.PI / 2, street: s });
-    // Vertical (north–south) streets: southbound x = s - off, northbound x = s + off
-    lanes.push({ id: `v${s}+`, axis: 'z', fixed: s - LANE_OFFSET, dir: 1, yaw: 0, street: s });
-    lanes.push({ id: `v${s}-`, axis: 'z', fixed: s + LANE_OFFSET, dir: -1, yaw: Math.PI, street: s });
-  }
-  return lanes;
+/** Polar (angle, radius) → world XZ for the ring (same convention as the old roundabout). */
+export function ringXZ(a, r, out = { x: 0, z: 0 }) {
+  out.x = Math.cos(a) * r;
+  out.z = -Math.sin(a) * r;
+  return out;
 }
 
 /**
  * Rounded rectangular loop around the central park block, used by the pelican
- * for the menu showcase ride. Returns { x, z, yaw, speed } by distance along it.
+ * for the menu showcase ride. Returns { x, z, yaw } by distance along it.
  */
 function buildMenuLoop() {
   const lo = 0 + LANE_OFFSET; // 2.4
   const hi = GRID_SPACING - LANE_OFFSET; // 31.6
   const r = 3.4;
-  const corners = [
-    { x: lo, z: lo, in: [1, 0], out: [0, 1] }, // enter from west heading east? built below sequentially
-  ];
   // Clockwise loop around block [0,34]²: east along z=lo → south along x=hi → west along z=hi → north along x=lo
   const pts = [];
   const pushSegment = (ax, az, bx, bz, n = 8) => {

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { polarXZ, tangentYaw } from '../game/constants.js';
 import { roundedBox } from '../utils/three.js';
 import { TAU, wrapAngle } from '../utils/math.js';
 import { BLOCK_CENTERS } from '../game/cityLayout.js';
@@ -10,13 +9,7 @@ const HAIR = [0x3b2a20, 0x6b4423, 0xd9a441, 0x1f2937, 0xb4532a, 0x4b5563];
 const SHIRTS = [0xff6b6b, 0x18a7a0, 0xffc93c, 0x4ea8f5, 0xa78bfa, 0x53c26b, 0xff9f43, 0xff8fb3, 0xf8fafc];
 const PANTS = [0x334155, 0x1e3a8a, 0x6b4f3a, 0x3f4a5c, 0x475569, 0x2f5d50];
 const HATS = [0xfff3d9, 0xffd980, 0xef6a5a, 0x4ea8f5];
-
-const matCache = new Map();
-function mat(hex, rough = 0.85) {
-  const key = `${hex}-${rough}`;
-  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color: hex, roughness: rough }));
-  return matCache.get(key);
-}
+const DARK = 0x1f2530;
 
 let geos = null;
 function getGeos() {
@@ -41,127 +34,47 @@ function getGeos() {
   e2.translate(0.065, 0, 0);
   const eyes = mergeGeometries([e1, e2], false);
   const bag = roundedBox(0.32, 0.36, 0.16, 0.06, 2);
-  // Pre-merged hats (crown + brim) so each hat is a single mesh
+  // Pre-merged hats (crown + brim) so each hat is a single geometry
   const capCrownM = capCrown.clone().translate(0, 0.15, 0);
   const capBrimM = capBrim.clone().rotateX(0.08).translate(0, 0.1, 0.19);
   const capFull = mergeGeometries([capCrownM.toNonIndexed(), capBrimM.toNonIndexed()], false);
   const hatBrimM2 = hatBrim.clone().translate(0, 0.11, 0);
   const hatCrownM = hatCrown.clone().translate(0, 0.2, 0);
   const hatFull = mergeGeometries([hatBrimM2.toNonIndexed(), hatCrownM.toNonIndexed()], false);
-  geos = { leg, arm, torso, head, hair, bun, capCrown, capBrim, hatBrim, hatCrown, capFull, hatFull, eyes, bag };
+  geos = { leg, arm, torso, head, hair, bun, capFull, hatFull, eyes, bag };
   return geos;
 }
 
-function buildPedestrian(seed, rng) {
-  const g = getGeos();
-  const skin = mat(SKIN[seed % SKIN.length]);
-  const hairMat = mat(HAIR[(seed * 3 + 1) % HAIR.length]);
-  const shirtMat = mat(SHIRTS[(seed * 5 + 2) % SHIRTS.length]);
-  const pantsMat = mat(PANTS[(seed * 2 + 1) % PANTS.length]);
-  const dark = mat(0x1f2530, 0.6);
+const _mRoot = new THREE.Matrix4();
+const _mBody = new THREE.Matrix4();
+const _mHead = new THREE.Matrix4();
+const _mLocal = new THREE.Matrix4();
+const _mOut = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _v = new THREE.Vector3();
+const _s1 = new THREE.Vector3(1, 1, 1);
+const _one = new THREE.Vector3(1, 1, 1);
 
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-
-  // Legs (pivot at hip)
-  const legL = new THREE.Group();
-  legL.position.set(0.105, 0.7, 0);
-  const legMeshL = new THREE.Mesh(g.leg, pantsMat);
-  legMeshL.castShadow = true;
-  legL.add(legMeshL);
-  const legR = legL.clone();
-  legR.position.x = -0.105;
-  body.add(legL, legR);
-
-  // Torso
-  const torso = new THREE.Mesh(g.torso, shirtMat);
-  torso.position.y = 1.0;
-  torso.castShadow = true;
-  body.add(torso);
-
-  // Arms (pivot at shoulder)
-  const armL = new THREE.Group();
-  armL.position.set(0.285, 1.22, 0);
-  const armMeshL = new THREE.Mesh(g.arm, shirtMat);
-  armMeshL.castShadow = false;
-  armL.add(armMeshL);
-  armL.rotation.z = 0.12;
-  const armR = new THREE.Group();
-  armR.position.set(-0.285, 1.22, 0);
-  const armMeshR = new THREE.Mesh(g.arm, shirtMat);
-  armMeshR.castShadow = false;
-  armR.add(armMeshR);
-  armR.rotation.z = -0.12;
-  body.add(armL, armR);
-
-  // Head + hair / hat
-  const headGroup = new THREE.Group();
-  headGroup.position.y = 1.47;
-  const head = new THREE.Mesh(g.head, skin);
-  head.castShadow = true;
-  headGroup.add(head);
-  const style = seed % 4;
-  let hatMatRef = null;
-  if (style === 0) {
-    const hair = new THREE.Mesh(g.hair, hairMat);
-    hair.position.set(0, 0.025, -0.02);
-    hair.castShadow = false;
-    headGroup.add(hair);
-  } else if (style === 1) {
-    const hair = new THREE.Mesh(g.hair, hairMat);
-    hair.position.set(0, 0.025, -0.02);
-    hair.castShadow = false;
-    headGroup.add(hair);
-    const bun = new THREE.Mesh(g.bun, hairMat);
-    bun.position.set(0, 0.13, -0.17);
-    headGroup.add(bun);
-  } else if (style === 2) {
-    const hair = new THREE.Mesh(g.hair, hairMat);
-    hair.position.set(0, 0.025, -0.02);
-    headGroup.add(hair);
-    hatMatRef = mat(HATS[(seed + 1) % HATS.length]);
-    const cap = new THREE.Mesh(g.capFull, hatMatRef);
-    cap.castShadow = false;
-    headGroup.add(cap);
-  } else {
-    const hair = new THREE.Mesh(g.hair, hairMat);
-    hair.position.set(0, 0.02, -0.05);
-    headGroup.add(hair);
-    hatMatRef = mat(HATS[seed % HATS.length]);
-    const hat = new THREE.Mesh(g.hatFull, hatMatRef);
-    hat.castShadow = false;
-    headGroup.add(hat);
-  }
-  const eyes = new THREE.Mesh(g.eyes, dark);
-  eyes.position.set(0, 0.02, 0.172);
-  headGroup.add(eyes);
-  body.add(headGroup);
-
-  // Backpack for some
-  let bag = null;
-  if (seed % 3 === 0) {
-    bag = new THREE.Mesh(g.bag, mat(SHIRTS[(seed * 7 + 3) % SHIRTS.length]));
-    bag.position.set(0, 1.02, -0.2);
-    bag.castShadow = false;
-    body.add(bag);
-  }
-
-  const s = 0.92 + rng() * 0.16;
-  root.scale.setScalar(s);
-  return { root, body, legL, legR, armL, armR, headGroup };
+function trs(out, x, y, z, rx, ry, rz) {
+  _e.set(rx, ry, rz);
+  _q.setFromEuler(_e);
+  return out.compose(_v.set(x, y, z), _q, _one);
 }
 
 /**
- * Charming low-poly townsfolk strolling around the island, in the pocket park
- * and along the shopping promenade.
+ * Charming low-poly townsfolk strolling along block sidewalks and park paths.
+ * Every body part is an InstancedMesh with per-instance colour, so all ten
+ * pedestrians together cost only ~10 draw calls and 1 material.
  */
 export class Pedestrians {
   constructor(scene) {
     this.group = new THREE.Group();
     this.group.name = 'Pedestrians';
     scene.add(this.group);
-    this.list = [];
+    const g = getGeos();
+    this.material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+
     let seed = 1;
     const rng = () => {
       seed += 0.618;
@@ -175,26 +88,85 @@ export class Pedestrians {
       { ax: B[2] - 7.4, az: B[0] + o, bx: B[2] + 7.4, bz: B[0] + o, y: 0.2, speed: 1.12, phase: 4.0 },
       { ax: B[3] - o, az: B[0] - 7.4, bx: B[3] - o, bz: B[0] + 7.4, y: 0.2, speed: 0.9, phase: 1.2 },
       { ax: B[0] + o, az: B[1] - 7.4, bx: B[0] + o, bz: B[1] + 7.4, y: 0.2, speed: 1.0, phase: 3.3 },
-      { ax: B[3] - 7.4, az: B[2] - o, bx: B[3] + 7.4, bz: B[2] - o, y: 0.2, speed: 1.08, phase: 5.1 },
-      { ax: B[0] - 7.4, az: B[3] + o, bx: B[0] + 7.4, bz: B[3] + o, y: 0.2, speed: 0.92, phase: 0.9 },
-      { ax: B[3] - o, az: B[3] - 7.4, bx: B[3] - o, bz: B[3] + 7.4, y: 0.2, speed: 1.06, phase: 2.8 },
       // Central park paths (walking through the flower-lined park)
       { ax: 11.2, az: 13.4, bx: 22.8, bz: 13.4, y: 0.28, speed: 0.8, phase: 0.4 },
       { ax: 20.6, az: 11.2, bx: 20.6, bz: 22.8, y: 0.28, speed: 0.78, phase: 2.4 },
+      { ax: B[3] - 7.4, az: B[2] - o, bx: B[3] + 7.4, bz: B[2] - o, y: 0.2, speed: 1.08, phase: 5.1 },
+      { ax: B[0] - 7.4, az: B[3] + o, bx: B[0] + 7.4, bz: B[3] + o, y: 0.2, speed: 0.92, phase: 0.9 },
+      { ax: B[3] - o, az: B[3] - 7.4, bx: B[3] - o, bz: B[3] + 7.4, y: 0.2, speed: 1.06, phase: 2.8 },
     ];
-    for (const d of defs) {
-      const model = buildPedestrian(this.list.length + 1, rng);
-      this.group.add(model.root);
-      const p = { ...d, ...model, yaw: 0, cycle: rng() * TAU };
+    const n = defs.length;
+    const make = (geo, count, castShadow) => {
+      const mesh = new THREE.InstancedMesh(geo, this.material, count);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      return mesh;
+    };
+    const styles = defs.map((_, i) => (i + 1) % 4);
+    const bunCount = styles.filter((s) => s === 1).length;
+    const capCount = styles.filter((s) => s === 2).length;
+    const hatCount = styles.filter((s) => s === 3).length;
+    const bagCount = defs.map((_, i) => i + 1).filter((s) => s % 3 === 0).length;
+    this.meshes = {
+      legs: make(g.leg, n * 2, true),
+      arms: make(g.arm, n * 2, false),
+      torso: make(g.torso, n, true),
+      head: make(g.head, n, true),
+      hair: make(g.hair, n, false),
+      eyes: make(g.eyes, n, false),
+      bun: make(g.bun, Math.max(1, bunCount), false),
+      cap: make(g.capFull, Math.max(1, capCount), false),
+      hat: make(g.hatFull, Math.max(1, hatCount), false),
+      bag: make(g.bag, Math.max(1, bagCount), false),
+    };
+    // Hide unused optional instances
+    const hidden = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001);
+    const m = this.meshes;
+    for (let i = bunCount; i < m.bun.count; i++) m.bun.setMatrixAt(i, hidden);
+    for (let i = capCount; i < m.cap.count; i++) m.cap.setMatrixAt(i, hidden);
+    for (let i = hatCount; i < m.hat.count; i++) m.hat.setMatrixAt(i, hidden);
+    for (let i = bagCount; i < m.bag.count; i++) m.bag.setMatrixAt(i, hidden);
+
+    const col = new THREE.Color();
+    const setC = (mesh, idx, hex) => mesh.setColorAt(idx, col.setHex(hex));
+    let bi = 0;
+    let ci = 0;
+    let hi = 0;
+    let bgi = 0;
+    this.list = [];
+    defs.forEach((d, i) => {
+      const s = i + 1;
+      const skinHex = SKIN[s % SKIN.length];
+      const hairHex = HAIR[(s * 3 + 1) % HAIR.length];
+      const shirtHex = SHIRTS[(s * 5 + 2) % SHIRTS.length];
+      const pantsHex = PANTS[(s * 2 + 1) % PANTS.length];
+      setC(m.legs, i * 2, pantsHex); setC(m.legs, i * 2 + 1, pantsHex);
+      setC(m.arms, i * 2, shirtHex); setC(m.arms, i * 2 + 1, shirtHex);
+      setC(m.torso, i, shirtHex);
+      setC(m.head, i, skinHex);
+      setC(m.hair, i, hairHex);
+      setC(m.eyes, i, DARK);
+      const style = styles[i];
+      const idx = { bun: -1, cap: -1, hat: -1, bag: -1 };
+      if (style === 1) { idx.bun = bi; setC(m.bun, bi++, hairHex); }
+      else if (style === 2) { idx.cap = ci; setC(m.cap, ci++, HATS[(s + 1) % HATS.length]); }
+      else if (style === 3) { idx.hat = hi; setC(m.hat, hi++, HATS[s % HATS.length]); }
+      if (s === 3 || s === 6 || s === 9) { idx.bag = bgi; setC(m.bag, bgi++, SHIRTS[(s * 7 + 3) % SHIRTS.length]); }
+      const scale = 0.92 + rng() * 0.16;
+      const p = { ...d, yaw: 0, cycle: rng() * TAU, scale, style, idx, item: i };
       p.yaw = Math.atan2(d.bx - d.ax, d.bz - d.az);
-      p.root.position.set(d.ax, d.y, d.az);
-      p.root.rotation.y = p.yaw;
       this.list.push(p);
-    }
+    });
+    for (const mesh of Object.values(this.meshes)) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    this.update(0, 0);
   }
 
   update(dt, elapsed) {
+    const m = this.meshes;
     for (const p of this.list) {
+      const i = p.item;
       const dx = p.bx - p.ax;
       const dz = p.bz - p.az;
       const len = Math.hypot(dx, dz) || 1;
@@ -209,16 +181,59 @@ export class Pedestrians {
       p.cycle += p.speed * 4.1 * moving * dt;
       const sw = Math.sin(p.cycle) * 0.56 * moving;
       const bob = Math.abs(Math.sin(p.cycle)) * 0.045 * moving;
-      p.root.position.set(x, p.y + bob, z);
-      p.root.rotation.y = p.yaw;
-      p.legL.rotation.x = sw;
-      p.legR.rotation.x = -sw;
-      p.armL.rotation.x = -sw * 0.8;
-      p.armR.rotation.x = sw * 0.8;
-      p.body.position.y = bob;
-      p.body.rotation.z = Math.sin(p.cycle) * 0.035 * moving;
-      p.body.rotation.x = 0.05;
-      p.headGroup.rotation.z = -Math.sin(p.cycle) * 0.03 * moving;
+      const rollBody = Math.sin(p.cycle) * 0.035 * moving;
+
+      // root → body
+      trs(_mRoot, x, p.y + bob, z, 0, p.yaw, 0);
+      _mRoot.scale(_v.set(p.scale, p.scale, p.scale));
+      trs(_mBody, 0, bob, 0, 0.05, 0, rollBody);
+      _mBody.premultiply(_mRoot);
+
+      // legs (pivot at hip)
+      for (const side of [-1, 1]) {
+        const rot = side < 0 ? sw : -sw;
+        trs(_mLocal, side * 0.105, 0.7, 0, rot, 0, 0);
+        _mOut.multiplyMatrices(_mBody, _mLocal);
+        m.legs.setMatrixAt(i * 2 + (side < 0 ? 0 : 1), _mOut);
+      }
+      // arms (pivot at shoulder, slight outward tilt)
+      for (const side of [-1, 1]) {
+        const rotX = side < 0 ? -sw * 0.8 : sw * 0.8;
+        const rotZ = side < 0 ? 0.12 : -0.12;
+        trs(_mLocal, side * 0.285, 1.22, 0, rotX, 0, rotZ);
+        _mOut.multiplyMatrices(_mBody, _mLocal);
+        m.arms.setMatrixAt(i * 2 + (side < 0 ? 0 : 1), _mOut);
+      }
+      // torso
+      trs(_mLocal, 0, 1.0, 0, 0, 0, 0);
+      _mOut.multiplyMatrices(_mBody, _mLocal);
+      m.torso.setMatrixAt(i, _mOut);
+
+      // head group (nods slightly while walking) + attachments
+      trs(_mLocal, 0, 1.47, 0, 0, 0, -Math.sin(p.cycle) * 0.03 * moving);
+      _mHead.multiplyMatrices(_mBody, _mLocal);
+      m.head.setMatrixAt(i, _mHead);
+      trs(_mLocal, 0, p.style === 3 ? 0.02 : 0.025, p.style === 3 ? -0.05 : -0.02, 0, 0, 0);
+      _mOut.multiplyMatrices(_mHead, _mLocal);
+      m.hair.setMatrixAt(i, _mOut);
+      trs(_mLocal, 0, 0.02, 0.172, 0, 0, 0);
+      _mOut.multiplyMatrices(_mHead, _mLocal);
+      m.eyes.setMatrixAt(i, _mOut);
+      if (p.idx.bun >= 0) {
+        trs(_mLocal, 0, 0.13, -0.17, 0, 0, 0);
+        _mOut.multiplyMatrices(_mHead, _mLocal);
+        m.bun.setMatrixAt(p.idx.bun, _mOut);
+      } else if (p.idx.cap >= 0) {
+        m.cap.setMatrixAt(p.idx.cap, _mHead);
+      } else if (p.idx.hat >= 0) {
+        m.hat.setMatrixAt(p.idx.hat, _mHead);
+      }
+      if (p.idx.bag >= 0) {
+        trs(_mLocal, 0, 1.02, -0.2, 0, 0, 0);
+        _mOut.multiplyMatrices(_mBody, _mLocal);
+        m.bag.setMatrixAt(p.idx.bag, _mOut);
+      }
     }
+    for (const mesh of Object.values(m)) mesh.instanceMatrix.needsUpdate = true;
   }
 }

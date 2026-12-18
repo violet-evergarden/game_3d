@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { polarXZ, tangentYaw } from '../game/constants.js';
+import { advanceAgent, agentPose } from '../game/roadGraph.js';
 import { makeCanvas, toTexture } from '../scene/textures.js';
 
 function colored(geometry, colorHex, pos = [0, 0, 0], scale = [1, 1, 1], rot = [0, 0, 0]) {
@@ -134,6 +135,8 @@ export class SpecialObstacle {
     this.halfLength = 0.45;
     this.phase = 0;
     this._pos = new THREE.Vector3();
+    this.speed = 2;
+    this._route = { mode: 'edge', edge: null, s: 0, turn: null, turnS: 0, prevEdge: null, nextEdge: null };
     if (!barrierGeo) barrierGeo = buildBarrierGeometry();
     if (!conesGeo) conesGeo = buildConesGeometry();
   }
@@ -210,6 +213,36 @@ export class SpecialObstacle {
     return this;
   }
 
+  /** City-street mode with graph routing: follow lanes & turns like traffic. */
+  configureGridRoute(type, edge, s, speed, graph) {
+    this.mode = 'grid';
+    this._build(type);
+    this.active = true;
+    this.isObstacle = true;
+    this.graph = graph;
+    this.speed = speed;
+    this.baseSpeed = speed;
+    const r = this._route;
+    r.mode = 'edge';
+    r.edge = edge;
+    r.s = s;
+    r.turn = null;
+    r.turnS = 0;
+    r.prevEdge = null;
+    r.nextEdge = null;
+    this.phase = Math.random() * 6;
+    this.hitT = 0;
+    this.group.visible = true;
+    this.group.scale.setScalar(1);
+    const pose = agentPose(r, graph, { x: 0, z: 0, yaw: 0 });
+    this.gx = pose.x;
+    this.gz = pose.z;
+    this.gyaw = pose.yaw;
+    this.group.position.set(this.gx, 0, this.gz);
+    this.group.rotation.set(0, this.gyaw, 0);
+    return this;
+  }
+
   deactivate() {
     this.active = false;
     if (this.group && this.group.parent) this.group.parent.remove(this.group);
@@ -219,8 +252,13 @@ export class SpecialObstacle {
   update(dt, elapsed, omega = this.omega) {
     if (!this.active) return;
     if (this.mode === 'grid') {
-      this.gx += this.vx * dt;
-      this.gz += this.vz * dt;
+      if (this._route && this._route.edge && this.graph) {
+        advanceAgent(this._route, this.speed * dt, this.graph, (e) => this.graph.pickNext(e));
+        const pose = agentPose(this._route, this.graph, this._pose2 || (this._pose2 = { x: 0, z: 0, yaw: 0 }));
+        this.gx = pose.x;
+        this.gz = pose.z;
+        this.gyaw = pose.yaw;
+      }
       const hop = Math.abs(Math.sin(elapsed * 7.5 + this.phase)) * 0.014;
       this.group.position.set(this.gx, hop, this.gz);
       this.group.rotation.set(0, this.gyaw, Math.sin(elapsed * 7.5 + this.phase) * 0.008);

@@ -196,11 +196,12 @@ export class CameraController {
       const fovOver = 46;
       const tanH = Math.tan((fovOver * Math.PI) / 360);
       let baseH;
-      if (aspect >= 1) baseH = Math.max(136, 86 / (tanH * aspect));
-      else baseH = Math.max(150, 78 / (tanH * aspect));
+      // Fit the whole city grid + ring boulevard (radius ≈ 124.6 m) at any aspect ratio.
+      if (aspect >= 1) baseH = Math.max(262, 162 / (tanH * aspect));
+      else baseH = Math.max(150, 144 / (tanH * aspect));
       const oh = baseH * (0.84 + 0.16 * this.zoom) * this.zoom;
-      _overPos.set(0, oh, oh * 0.16);
-      _overLook.set(0, 0.4, 2.0);
+      _overPos.set(0, oh, oh * 0.14);
+      _overLook.set(0, 0.4, 1.0);
       const b = smoothstep(0, 1, this.overheadBlend);
       _dPos.lerpVectors(_chasePos, _overPos, b);
       _dLook.lerpVectors(_chaseLook, _overLook, b);

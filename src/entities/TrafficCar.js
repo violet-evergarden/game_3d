@@ -52,7 +52,7 @@ function coloredGeometry(geometry, colorHex, matrix) {
   return g;
 }
 
-function getWheelGeometry(radius, width) {
+export function getWheelGeometry(radius, width) {
   const key = `${radius}-${width}`;
   if (wheelGeoCache.has(key)) return wheelGeoCache.get(key);
   const m = new THREE.Matrix4();
@@ -87,6 +87,13 @@ function getWheelGeometry(radius, width) {
 /* Model builders                                                       */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Shared material for all traffic vehicles. Every car body is baked into ONE
+ * vertex-coloured mesh (paint, glass, lights, trim), so each vehicle costs a
+ * single draw call and a single shared material / geometry per type+variant.
+ */
+export const carBodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.16 });
+
 function batchWriter() {
   const map = new Map();
   return {
@@ -95,17 +102,41 @@ function batchWriter() {
       return map.get(mat);
     },
     buildInto(group, name) {
-      let i = 0;
+      const parts = [];
       for (const [mat, batch] of map) {
-        // Only the first two material buckets (body paint + cabin glass) cast shadows,
-        // keeping the shadow pass light while the silhouette stays grounded.
-        const g = batch.build({ castShadow: i < 2, receiveShadow: i < 2, name: `${name}-${i++}` });
-        group.add(g);
+        const col = mat.color || WHITE;
+        for (const list of batch.buckets.values()) {
+          for (const g of list) {
+            const count = g.attributes.position.count;
+            const colors = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+              colors[i * 3] = col.r;
+              colors[i * 3 + 1] = col.g;
+              colors[i * 3 + 2] = col.b;
+            }
+            g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            if (g.attributes.uv) g.deleteAttribute('uv');
+            parts.push(g);
+          }
+          list.length = 0;
+        }
       }
       map.clear();
+      if (!parts.length) return;
+      const merged = parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
+      if (!merged) return;
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, carBodyMat);
+      mesh.name = name;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = true;
+      group.add(mesh);
     },
   };
 }
+
+const WHITE = new THREE.Color(0xffffff);
 
 const SEDAN_COLORS = [0xef5350, 0x4f8ff7, 0x4fd1b5, 0xf5f2ea, 0xa78bfa, 0xff9f43, 0x38bdf8];
 const BUS_COLORS = [0x16a69e, 0xef5f4c, 0x3b82f6, 0xf59e0b];
@@ -113,17 +144,9 @@ const VAN_COLORS = [0x16a69e, 0xf08a2c, 0x3b82f6, 0xef5f4c];
 const SPORT_COLORS = [0xff4d8d, 0x22d3ee, 0xa3e635, 0xff7a1a];
 
 function addWheels(group, defs, radius, width) {
-  const geo = getWheelGeometry(radius, width);
-  const wheels = [];
-  defs.forEach(([x, z, name], i) => {
-    const w = new THREE.Mesh(geo, wheelMat);
-    w.position.set(x, radius, z);
-    w.name = name || `wheel${i}`;
-    w.castShadow = true;
-    group.add(w);
-    wheels.push(w);
-  });
-  return wheels;
+  // Wheel meshes are drawn by the spawner's single instanced wheel batch (one
+  // draw call for every wheel in the scene); prototypes only keep their offsets.
+  return defs.map(([x, z]) => [x, z]);
 }
 
 function buildSedan({ color, taxi = false }) {
