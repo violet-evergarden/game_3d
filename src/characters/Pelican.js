@@ -438,7 +438,8 @@ export class Pelican {
     this.root.add(this.tilt);
 
     // ---------- Bicycle ----------
-    this.bike = createBicycle();
+    this.bike = createBicycle('standard');
+    this.bikeCache = new Map([['standard', this.bike]]);
     this.tilt.add(this.bike.group);
 
     // ---------- Materials (unified PBR: velvet-sheen feathers, clear-coated bill & eyes) ----------
@@ -1062,6 +1063,26 @@ export class Pelican {
       this.helmetMat.color.setHex(def.scarf);
     }
     for (const [k, h] of Object.entries(this.hats)) h.visible = def.hat === k;
+  }
+
+  /**
+   * 4.0: swap the visible bicycle model to one of the 10 bike types.
+   * Models are built lazily and cached, so switching back and forth is free.
+   */
+  setBikeType(typeId = 'standard') {
+    const id = typeId && this.bikeCache.has(typeId) ? typeId : (typeId || 'standard');
+    if (this.bike && this.bike.type === id) return this.bike;
+    let b = this.bikeCache.get(id);
+    if (!b) {
+      b = createBicycle(id);
+      b.group.visible = false;
+      this.tilt.add(b.group);
+      this.bikeCache.set(id, b);
+    }
+    if (this.bike) this.bike.group.visible = false;
+    this.bike = b;
+    b.group.visible = !this.onFoot;
+    return b;
   }
 
   /** Switch the rig between riding the bicycle and walking on foot (hides / shows the bike). */

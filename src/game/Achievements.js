@@ -1,0 +1,209 @@
+/**
+ * Pelican City Ride 4.0 — achievements (探索 / 驾驶 / 骑行 / 战斗 / 收集 / 任务 / 隐藏).
+ *
+ * Each achievement listens to a gameplay event (or a polled economy metric):
+ *   metric 'sum'  → progress accumulates (`notify(event, value)`)
+ *   metric 'max'  → progress keeps the highest value seen (`notify` / polled)
+ *   metric 'flag' → progress becomes 1 once the event happens
+ * Definitions & manager logic are plain JS (unit-testable without THREE / DOM).
+ */
+export const ACH_CATEGORIES = {
+  explore: { label: '探索', color: '#22d3ee' },
+  drive: { label: '驾驶', color: '#facc15' },
+  riding: { label: '骑行', color: '#a78bfa' },
+  combat: { label: '战斗', color: '#ff6b6b' },
+  collect: { label: '收集', color: '#ff9f43' },
+  mission: { label: '任务', color: '#4ade80' },
+  job: { label: '职业', color: '#fb7185' },
+  hidden: { label: '隐藏', color: '#f472b6' },
+};
+
+const A = (id, cat, name, desc, event, target, opts = {}) => ({
+  id, cat, name, desc, event, target,
+  metric: opts.metric || (target === 1 ? 'flag' : 'sum'),
+  hidden: Boolean(opts.hidden),
+  reward: { coins: opts.coins ?? 40, xp: opts.xp ?? 25, sp: opts.sp ?? 0 },
+  icon: opts.icon || 'trophy',
+});
+
+export const ACHIEVEMENTS = [
+  /* ------------------------------ 探索 explore ----------------------------- */
+  A('exp_street', 'explore', '初次上街', '步行累计 100 米', 'walkDist', 100, { coins: 30, xp: 20, icon: 'flag' }),
+  A('exp_walker', 'explore', '城市漫步', '步行累计 2000 米', 'walkDist', 2000, { coins: 80, xp: 60 }),
+  A('exp_cross10', 'explore', '十字路口猎人', '累计发现 10 个路口或环城入口', 'visited', 10, { metric: 'max', coins: 70, xp: 50 }),
+  A('exp_cross53', 'explore', '全城地图大师', '发现全部 53 个路口与环城入口', 'visited', 53, { metric: 'max', coins: 250, xp: 200, sp: 1 }),
+  A('exp_harbor', 'explore', '海港来客', '第一次踏入东侧海港新区', 'visitHarbor', 1, { coins: 40, xp: 30 }),
+  A('exp_beach', 'explore', '沙滩假日', '到访阳光沙滩', 'visitBeach', 1, { coins: 40, xp: 30 }),
+  A('exp_landmarks', 'explore', '城市打卡王', '到访 8 处不同地标（公园、球场、影院、沙滩、码头、灯塔、隧道、海港）', 'landmarkKinds', 8, { metric: 'max', coins: 160, xp: 110 }),
+  A('exp_nightowl', 'explore', '深夜观察员', '凌晨 0–4 点仍在城市街头游荡', 'nightOwl', 1, { hidden: true, coins: 60, xp: 40 }),
+
+  /* ------------------------------- 驾驶 drive ------------------------------ */
+  A('drv_firstcar', 'drive', '第一辆车', '第一次坐进驾驶座', 'carEnter', 1, { coins: 30, xp: 20, icon: 'car' }),
+  A('drv_speed50', 'drive', '公路飞驰', '驾车时速达到 50 km/h', 'speedCar', 50, { metric: 'max', coins: 60, xp: 40, icon: 'gauge' }),
+  A('drv_speed65', 'drive', '极速狂飙', '驾车时速达到 65 km/h', 'speedCar', 65, { metric: 'max', coins: 120, xp: 90, icon: 'gauge' }),
+  A('drv_drift200', 'drive', '漂移新星', '累计漂移积分达到 200', 'drift', 200, { coins: 60, xp: 45 }),
+  A('drv_drift1500', 'drive', '漂移大师', '累计漂移积分达到 1500', 'drift', 1500, { coins: 180, xp: 140 }),
+  A('drv_fly1', 'drive', '飞越达人', '骑自行车飞跃一辆汽车 1 次', 'flyover', 1, { coins: 50, xp: 35 }),
+  A('drv_fly5', 'drive', '飞越狂人', '骑自行车飞跃汽车 5 次', 'flyover', 5, { coins: 140, xp: 100 }),
+  A('drv_dist3000', 'drive', '长途司机', '驾车累计行驶 3000 米', 'driveDist', 3000, { coins: 100, xp: 80 }),
+  A('drv_night800', 'drive', '夜行者', '夜间驾车累计行驶 800 米', 'nightDrive', 800, { coins: 90, xp: 70 }),
+  A('drv_cars3', 'drive', '车库收藏家', '车库里拥有 3 辆不同类型的汽车', 'ownedCars', 3, { metric: 'max', coins: 150, xp: 90 }),
+
+  /* ------------------------------ 骑行 riding ------------------------------ */
+  A('rid_500', 'riding', '单车少年', '骑自行车累计行驶 500 米', 'bikeDist', 500, { coins: 40, xp: 30, icon: 'bike' }),
+  A('rid_5000', 'riding', '骑行达人', '骑自行车累计行驶 5000 米', 'bikeDist', 5000, { coins: 130, xp: 100, icon: 'bike' }),
+  A('rid_air12', 'riding', '腾空时刻', '骑自行车腾空累计 12 秒', 'airTime', 12, { coins: 90, xp: 60 }),
+  A('rid_jumps20', 'riding', '空中飞人', '骑自行车跳跃 20 次', 'bikeJump', 20, { coins: 80, xp: 55 }),
+  A('rid_speed55', 'riding', '极速单车', '骑车时速达到 55 km/h', 'bikeSpeed', 55, { metric: 'max', coins: 100, xp: 70, icon: 'gauge' }),
+
+  /* ------------------------------ 战斗 combat ------------------------------ */
+  A('cmb_ko1', 'combat', '初试拳脚', '击倒 1 个街头混混', 'ko', 1, { coins: 40, xp: 25, icon: 'fist' }),
+  A('cmb_ko10', 'combat', '街头清道夫', '累计击倒 10 个混混', 'ko', 10, { coins: 140, xp: 100, icon: 'fist' }),
+  A('cmb_punch50', 'combat', '拳拳到肉', '出拳命中 50 次（混混、路人或车辆）', 'punchHit', 50, { coins: 100, xp: 80, icon: 'fist' }),
+  A('cmb_wanted1', 'combat', '警笛初响', '第一次被通缉', 'wanted', 1, { metric: 'max', coins: 40, xp: 25, icon: 'star' }),
+  A('cmb_wanted3', 'combat', '通缉要犯', '通缉等级达到 ★★★', 'wanted', 3, { metric: 'max', coins: 100, xp: 80, icon: 'star' }),
+  A('cmb_wanted5', 'combat', '五星通缉', '通缉等级达到 ★★★★★', 'wanted', 5, { metric: 'max', coins: 220, xp: 180, icon: 'star' }),
+  A('cmb_escape1', 'combat', '甩掉尾巴', '第一次成功解除通缉', 'escaped', 1, { coins: 60, xp: 45, icon: 'check' }),
+  A('cmb_escape5', 'combat', '逃脱大师', '累计解除通缉 5 次', 'escaped', 5, { coins: 180, xp: 140, icon: 'check' }),
+
+  /* ------------------------------ 收集 collect ----------------------------- */
+  A('col_fish10', 'collect', '小鱼收集者', '累计收集 10 条鱼', 'fish', 10, { coins: 40, xp: 25, icon: 'fish' }),
+  A('col_fish100', 'collect', '鱼类收藏家', '累计收集 100 条鱼', 'fish', 100, { coins: 150, xp: 110, icon: 'fish' }),
+  A('col_gold5', 'collect', '金鱼猎手', '捕获 5 条金鱼', 'goldenFish', 5, { coins: 80, xp: 60, icon: 'fish' }),
+  A('col_special1', 'collect', '稀有发现', '捕获 1 条稀有鱼王', 'specialFish', 1, { coins: 90, xp: 70, icon: 'fish' }),
+  A('col_chest1', 'collect', '寻宝新人', '打开 1 个隐藏宝箱', 'chest', 1, { coins: 50, xp: 35, icon: 'trophy' }),
+  A('col_chest8', 'collect', '宝箱猎人', '打开全部 8 个隐藏宝箱', 'chest', 8, { coins: 240, xp: 180, sp: 1, icon: 'trophy' }),
+  A('col_souv1', 'collect', '纪念品新人', '收集 1 件城市纪念品', 'souvenir', 1, { coins: 40, xp: 30 }),
+  A('col_souv10', 'collect', '城市记忆', '集齐全部 10 件城市纪念品', 'souvenir', 10, { coins: 260, xp: 190, sp: 1 }),
+  A('col_specialveh', 'collect', '隐藏座驾', '发现任意一辆特殊载具', 'specialVehicle', 1, { coins: 100, xp: 70 }),
+  A('col_bikes5', 'collect', '单车收藏家', '单车行拥有 5 种不同自行车', 'ownedBikes', 5, { metric: 'max', coins: 130, xp: 90, icon: 'bike' }),
+  A('col_bikes10', 'collect', '单车行老板', '集齐全部 10 种自行车', 'ownedBikes', 10, { metric: 'max', coins: 350, xp: 260, sp: 1, icon: 'bike' }),
+
+  /* ------------------------------ 任务 mission ----------------------------- */
+  A('mis_first', 'mission', '初来乍到', '完成 1 个城市任务', 'mission', 1, { coins: 50, xp: 35, icon: 'flag' }),
+  A('mis_ten', 'mission', '城市之星', '累计完成 10 个任务', 'mission', 10, { coins: 200, xp: 160, icon: 'flag' }),
+  A('mis_race1', 'mission', '竞速新人', '完成 1 场正式比赛', 'raceFinish', 1, { coins: 60, xp: 45, icon: 'flag' }),
+  A('mis_racewin1', 'mission', '城市冠军', '在任意比赛中夺得第 1 名', 'raceWin', 1, { coins: 120, xp: 90, icon: 'trophy' }),
+  A('mis_racewin3', 'mission', '三冠王', '累计赢得 3 场比赛', 'raceWin', 3, { coins: 220, xp: 170, icon: 'trophy' }),
+  A('mis_racekinds', 'mission', '全能车手', '在 3 种不同类型的比赛中夺冠', 'raceKinds', 3, { metric: 'max', coins: 260, xp: 200, sp: 1, icon: 'trophy' }),
+  A('mis_level5', 'mission', '成长之路', '角色等级达到 Lv.5', 'level', 5, { metric: 'max', coins: 80, xp: 0, icon: 'star' }),
+  A('mis_level10', 'mission', '城市传奇', '角色等级达到 Lv.10', 'level', 10, { metric: 'max', coins: 200, xp: 0, icon: 'star' }),
+
+  /* ------------------------------ 职业 job (4.1) --------------------------- */
+  A('job_taxi1', 'job', '出租车新星', '完成 1 次出租车载客', 'taxiFare', 1, { coins: 50, xp: 40, icon: 'car' }),
+  A('job_taxi8', 'job', '金牌司机', '累计完成 8 次出租车载客', 'taxiFare', 8, { coins: 200, xp: 150, sp: 1, icon: 'car' }),
+  A('job_del1', 'job', '配送新手', '完成 1 单快递配送', 'deliveryDone', 1, { coins: 50, xp: 40, icon: 'bolt' }),
+  A('job_del8', 'job', '闪送之王', '累计完成 8 单快递配送', 'deliveryDone', 8, { coins: 200, xp: 150, sp: 1, icon: 'bolt' }),
+  A('job_combo5', 'job', '连击达人', '快递配送连击达到 5 连', 'deliveryCombo', 5, { metric: 'max', coins: 150, xp: 110, icon: 'sparkles' }),
+
+  /* ------------------------------ 隐藏 hidden ------------------------------ */
+  A('hid_golden', 'hidden', '黄金骑士', '解锁并骑上传说中的黄金自行车', 'rideGolden', 1, { hidden: true, coins: 120, xp: 90, icon: 'trophy' }),
+  A('hid_storm', 'hidden', '风暴骑士', '在雷暴天气中开车狂飙', 'stormDrive', 1, { hidden: true, coins: 80, xp: 60, icon: 'bolt' }),
+  A('hid_pier', 'hidden', '码头尽头的秘密', '走到木栈码头的最深处', 'visitPier', 1, { hidden: true, coins: 60, xp: 40, icon: 'flag' }),
+  A('hid_swim', 'hidden', '泳者', '跳进东侧大海里畅游一番', 'swim', 1, { hidden: true, coins: 60, xp: 40, icon: 'fish' }),
+  A('hid_spender', 'hidden', '挥金如土', '累计消费 5000 金币', 'spent', 5000, { metric: 'max', hidden: true, coins: 150, xp: 100, icon: 'coin' }),
+];
+
+export const ACHIEVEMENT_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
+
+/** Pure helper: compute the next progress value for an achievement record. */
+export function advanceProgress(def, current, value) {
+  const cur = Number.isFinite(current) ? current : 0;
+  const v = Number(value) || 0;
+  if (def.metric === 'sum') return Math.min(def.target, cur + v);
+  if (def.metric === 'max') return Math.max(cur, v);
+  return Math.max(cur, v >= 1 ? 1 : 0); // flag
+}
+
+export class AchievementsManager {
+  constructor(game) {
+    this.game = game;
+    this.eco = game.economy;
+    this._byEvent = new Map();
+    for (const def of ACHIEVEMENTS) {
+      let arr = this._byEvent.get(def.event);
+      if (!arr) { arr = []; this._byEvent.set(def.event, arr); }
+      arr.push(def);
+    }
+    this._pollT = 0;
+    this._recent = []; // unlock history (debug / tests)
+  }
+
+  get data() { return this.eco.data.achievements; }
+
+  record(id) {
+    let rec = this.data[id];
+    if (!rec) { rec = { progress: 0, unlocked: false }; this.data[id] = rec; }
+    return rec;
+  }
+
+  progressOf(id) { return this.data[id]?.progress || 0; }
+  isUnlocked(id) { return Boolean(this.data[id]?.unlocked); }
+  unlockedCount() { return ACHIEVEMENTS.reduce((n, a) => n + (this.isUnlocked(a.id) ? 1 : 0), 0); }
+
+  /** Feed a gameplay event into every achievement listening to it. */
+  notify(event, value = 1) {
+    const defs = this._byEvent.get(event);
+    if (!defs) return;
+    for (const def of defs) this._apply(def, value);
+  }
+
+  _apply(def, value) {
+    const rec = this.record(def.id);
+    if (rec.unlocked) return;
+    rec.progress = advanceProgress(def, rec.progress, value);
+    if (rec.progress >= def.target) this._unlock(def, rec);
+  }
+
+  _unlock(def, rec) {
+    rec.unlocked = true;
+    rec.progress = def.target;
+    rec.t = Math.round((this.game.elapsed || 0) * 10) / 10;
+    this._recent.push(def.id);
+    if (this._recent.length > 30) this._recent.shift();
+    // rewards: coins + XP (+ optional skill point)
+    if (def.reward.coins > 0) this.eco.addCoins(def.reward.coins);
+    if (def.reward.sp > 0) {
+      this.eco.data.progression.skillPoints = (this.eco.data.progression.skillPoints || 0) + def.reward.sp;
+    }
+    this.eco.save();
+    this.game.onAchievementUnlocked?.(def);
+    if (def.reward.xp > 0) this.game.addXp?.(def.reward.xp, 'achievement');
+  }
+
+  /** Polled metrics + ambient checks (level, visits, owned collections, night owl…). */
+  update(dt) {
+    this._pollT -= dt;
+    if (this._pollT > 0) return;
+    this._pollT = 0.5;
+    const eco = this.eco;
+    const s = eco.data.stats || {};
+    this.notify('level', eco.data.progression.level || 1);
+    this.notify('spent', s.spent || 0);
+    this.notify('ownedCars', new Set((eco.data.owned || []).map((o) => o.type)).size);
+    this.notify('ownedBikes', (eco.data.bikes?.owned || []).length);
+    const visited = Object.keys(s.visits || {}).length;
+    this.notify('visited', visited);
+    const kinds = ['park', 'court', 'cinema', 'police', 'arcade', 'beach', 'pier', 'lighthouse', 'tunnel', 'harbor']
+      .filter((k) => s.visits?.[k]).length;
+    this.notify('landmarkKinds', kinds);
+    const wins = s.raceWins || {};
+    this.notify('raceKinds', Object.keys(wins).filter((k) => wins[k] > 0).length);
+    const g = this.game;
+    if (g?.state === 'PLAYING' && g.sky) {
+      const h = g.sky.hour;
+      if (h >= 0 && h < 4 && !g.player?.inside) this.notify('nightOwl', 1);
+    }
+  }
+
+  /** Data for the achievements tab UI. */
+  summary() {
+    const cats = {};
+    for (const def of ACHIEVEMENTS) {
+      const c = cats[def.cat] || (cats[def.cat] = { total: 0, unlocked: 0 });
+      c.total++;
+      if (this.isUnlocked(def.id)) c.unlocked++;
+    }
+    return { unlocked: this.unlockedCount(), total: ACHIEVEMENTS.length, cats };
+  }
+}

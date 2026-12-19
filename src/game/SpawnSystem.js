@@ -13,11 +13,11 @@ import { rand, randInt, pick, clamp, TAU } from '../utils/math.js';
 
 const HALF_LEN = { sedan: 2.08, taxi: 2.08, sport: 2.1, bus: 3.98, delivery: 2.7, police: 2.08, suv: 2.25, moto: 1.2, truck: 3.55, ambulance: 2.85, firetruck: 4.5 };
 const MAX_CARS = 58;
-const MAX_SHADOWS = 104;
-const MAX_WHEELS = 440;
+const MAX_SHADOWS = 200;
+const MAX_WHEELS = 720;
 const FISH_CAPS = { small: 44, golden: 12, special: 8 };
 const MAX_GLOW = 16;
-const MAX_HALOS = MAX_CARS * 4;
+const MAX_HALOS = 480; // up to 120 vehicles (covers 100-car stress runs)
 const _pose = { x: 0, z: 0, yaw: 0 };
 const _v = { x: 0, z: 0, yaw: 0 };
 
@@ -86,7 +86,7 @@ export class SpawnSystem {
     this.haloMesh.name = 'TrafficLightHalos';
     const hc = new THREE.Color();
     const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
-    for (let k = 0; k < MAX_CARS; k++) {
+    for (let k = 0; k < MAX_HALOS / 4; k++) {
       for (let j = 0; j < 4; j++) {
         const idx = k * 4 + j;
         this.haloMesh.setMatrixAt(idx, zeroM);

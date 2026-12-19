@@ -138,7 +138,10 @@ export class Pedestrians {
     ];
     // 3.0: daily-scheduled ambient citizens (home/commercial/park/restaurant/entertainment/harbor)
     // + two extra night-patrol officers (hidden until evening/night).
-    defs.push(...buildAmbientNpcDefs(132), ...buildNightOfficerDefs());
+    // 4.0: stress-test hook — window.__PELICAN_EXTRA_NPCS__ adds extra ambient
+    // residents (e.g. 42 → 200 NPCs total) with the same InstancedMesh pipeline.
+    const extraNpcs = Math.max(0, Math.min(200, Math.floor(Number(globalThis.__PELICAN_EXTRA_NPCS__) || 0)));
+    defs.push(...buildAmbientNpcDefs(132 + extraNpcs), ...buildNightOfficerDefs());
     this.list = [];
     const n = defs.length;
     const make = (geo, count, castShadow) => {
@@ -338,6 +341,46 @@ export class Pedestrians {
       let y = p.wy;
       p.wy = groundHeightAt(p.wx, p.wz, p.wy || 0);
       y = p.wy;
+
+      // ---------- 4.1 city jobs: hailing / boarding / leaving passengers (JobsManager) ----------
+      if (p.jobState) {
+        if (p.jobState === 'hailing') {
+          if (player && Math.hypot(player.x - p.wx, player.z - p.wz) < 30) targetYaw = Math.atan2(player.x - p.wx, player.z - p.wz);
+          else targetYaw = Math.PI * 0.12 + Math.sin(t * 0.7 + p.phase) * 0.4;
+          p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, dt * 6);
+          p.holdUmb = rain > 0.3 && p.outdoor;
+          // wave the arm high to flag down the taxi
+          this._placeItem(p, i, y, 0.12, 0.55 + Math.sin(t * 9 + p.phase) * 0.55, true);
+          this._updateUmbrella(p, i, y, dt);
+          continue;
+        }
+        if (p.jobState === 'boarding' || p.jobState === 'leaving') {
+          const tgt = p.jobTarget;
+          if (tgt) {
+            const dx = tgt.x - p.wx, dz = tgt.z - p.wz;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.22) {
+              const sp = p.jobState === 'boarding' ? 3.1 : 1.35;
+              const step = Math.min(d, sp * dt);
+              this._move(p, (dx / d) * step, (dz / d) * step, 0.28);
+              p.yaw += wrapAngle(Math.atan2(dx, dz) - p.yaw) * Math.min(1, dt * 8);
+              p.cycle += sp * 4.2 * dt;
+              moving = p.jobState === 'boarding' ? 0.95 : 0.55;
+            } else {
+              moving = 0.12;
+              p.cycle += dt * 1.2;
+            }
+          }
+          p.holdUmb = false;
+          this._placeItem(p, i, y, moving, 0, true);
+          this._updateUmbrella(p, i, y, dt);
+          continue;
+        }
+        if (p.jobState === 'riding') {
+          this._hideItem(p, i);
+          continue;
+        }
+      }
 
       // ---------- officers: chase the on-foot wanted pelican ----------
       if (p.officer) {

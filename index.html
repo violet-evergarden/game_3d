@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride 3.1：一座会自己运转、拥有电影级光影的 GTA 风格 3D 卡通开放世界——ACES Filmic 色调映射、动态天空 IBL、晴 / 阴 / 雨 / 夜四套环境状态、漂移烟雾 / 火花 / 爆炸 / 水波等完整特效与四档画质；车辆有目的地并按红绿灯通行，公交沿固定线路停靠，居民按早中晚作息出行，街头随机发生赛车、事故、堵车、抢劫、斗殴、警匪追逐、消防与救护出勤、节日庆典与天气突变！" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.1：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.1 新增出租车司机与快递配送职业、感应式自适应红绿灯与紧急车辆优先、真实拖车清理事故、雷达点击导航点，以及随区域 / 时段 / 赛事 / 追捕变化的自适应音乐与海浪环境声；配合等级技能树、全城收集图鉴、10 种自行车、6 类带 AI 对手的竞速联赛、60 项成就与可导入导出的版本化存档。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -120,6 +120,8 @@
             <div class="coin-row" id="coin-row">
               <span class="coin-chip" id="coin-chip" title="金币"><span class="coin-ico"></span><b id="hud-coins">500</b></span>
               <span class="env-chip" id="env-chip" title="时间与天气"><span class="env-ico" id="env-ico">☀</span><span id="env-time">09:00</span><span class="env-dot">·</span><span id="env-label">晴天</span></span>
+              <span class="level-chip" id="level-chip" title="角色等级与经验值"><span class="lv-badge" id="level-num">Lv.1</span><span class="xp-bar"><i id="xp-fill"></i></span><small id="xp-text">0/70</small></span>
+              <button type="button" class="wp-chip" id="wp-chip" hidden title="点击清除导航点（点击雷达设置导航点）"><span data-icon="flag"></span><b id="wp-dist">0m</b><i>✕</i></button>
             </div>
           </div>
 
@@ -136,6 +138,10 @@
 
           <div class="hud-right">
             <div class="hud-actions">
+              <button id="btn-profile" class="icon-btn icon-btn-wide" type="button" aria-label="成长与图鉴" title="成长 · 图鉴 · 成就 · 比赛 · 存档 (K)">
+                <span data-icon="trophy"></span>
+                <span class="view-tag">成长 K</span>
+              </button>
               <button id="btn-missions" class="icon-btn icon-btn-wide" type="button" aria-label="任务面板" title="任务面板 (M)">
                 <span data-icon="flag"></span>
                 <span class="view-tag">任务 M</span>
@@ -175,6 +181,18 @@
           <div class="mt-step" id="mt-step">任务目标</div>
           <div class="mt-bar"><span id="mt-fill"></span></div>
           <div class="mt-foot"><span id="mt-prog">0 / 1</span><span id="mt-timer" class="mt-timer"></span><span id="mt-dist" class="mt-dist"></span></div>
+        </div>
+        <div class="race-tracker" id="race-tracker" aria-live="polite">
+          <div class="mt-head"><span class="mt-cat" id="rt-cat">比赛</span><b id="rt-name">比赛名称</b><span class="mt-reward" id="rt-rank">第 1 / 4 名</span></div>
+          <div class="mt-step" id="rt-step">检查点</div>
+          <div class="mt-bar"><span id="rt-fill"></span></div>
+          <div class="mt-foot"><span id="rt-prog">0 / 8</span><span class="mt-timer" id="rt-timer"></span><span class="mt-dist" id="rt-dist"></span></div>
+        </div>
+        <div class="race-tracker job-tracker" id="job-tracker" aria-live="polite">
+          <div class="mt-head"><span class="mt-cat" id="jt-cat">职业</span><b id="jt-name">工作</b><span class="mt-reward" id="jt-reward">+¥0</span></div>
+          <div class="mt-step" id="jt-step">…</div>
+          <div class="mt-bar"><span id="jt-fill"></span></div>
+          <div class="mt-foot"><span id="jt-prog"></span><span class="mt-timer" id="jt-timer"></span><span class="mt-dist" id="jt-dist"></span></div>
         </div>
         <div class="event-banner" id="event-banner" aria-live="polite">
           <span class="eb-ico" id="eb-ico" data-icon="flag"></span>

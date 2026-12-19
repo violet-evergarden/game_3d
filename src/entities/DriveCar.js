@@ -4,6 +4,25 @@ import { groundHeightAt } from '../game/walkArea.js';
 import { clamp, damp } from '../utils/math.js';
 import { makeGlowTexture } from '../scene/textures.js';
 
+// ---- 4.0: shared drive-rig resources (one geometry / texture per shape, not per car) ----
+const _rigBoxCache = new Map();
+const _rigHaloTex = { tex: null };
+function rigBox(w, h, d) {
+  const key = `${w.toFixed(3)}x${h.toFixed(3)}x${d.toFixed(3)}`;
+  let geo = _rigBoxCache.get(key);
+  if (!geo) { geo = new THREE.BoxGeometry(w, h, d); _rigBoxCache.set(key, geo); }
+  return geo;
+}
+function rigShared(key, make) {
+  let v = _rigBoxCache.get('s:' + key);
+  if (!v) { v = make(); _rigBoxCache.set('s:' + key, v); }
+  return v;
+}
+function rigHaloTexture() {
+  if (!_rigHaloTex.tex) _rigHaloTex.tex = makeGlowTexture(128, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+  return _rigHaloTex.tex;
+}
+
 /**
  * Handling, durability & economy stats for every drivable vehicle type.
  * max / reverse in m/s, accel / turn as responsiveness, mass scales collision
@@ -21,11 +40,16 @@ export const VEHICLE_STATS = {
   police: { max: 15.4, reverse: 5.2, accel: 5.8, turn: 2.05, hp: 120, mass: 1.1, grip: 1.08, fuel: 55, engine: 'car' },
   ambulance: { max: 13.4, reverse: 4.7, accel: 4.9, turn: 1.72, hp: 150, mass: 1.6, grip: 1.02, fuel: 65, engine: 'van' },
   firetruck: { max: 11.8, reverse: 4.2, accel: 4.2, turn: 1.35, hp: 220, mass: 2.8, grip: 1.05, fuel: 90, engine: 'bus' },
+  // 4.0 special collectible vehicles (not sold in the shop — found in the city)
+  gold_sport: { max: 19.2, reverse: 5.4, accel: 7.2, turn: 2.2, hp: 95, mass: 0.85, grip: 0.86, fuel: 55, engine: 'sport' },
+  classic_sedan: { max: 14.6, reverse: 5.0, accel: 5.4, turn: 2.0, hp: 110, mass: 1.05, grip: 1.08, fuel: 50, engine: 'car' },
+  tow: { max: 11.4, reverse: 4.0, accel: 4.1, turn: 1.5, hp: 170, mass: 2.0, grip: 1.05, fuel: 75, engine: 'truck' },
 };
 
 export const CAR_LABELS = {
   sedan: '轿车', taxi: '出租车', sport: '跑车', suv: '越野车', moto: '摩托车', delivery: '快递车',
   truck: '货车', bus: '公交车', police: '警车', ambulance: '救护车', firetruck: '消防车',
+  gold_sport: '黄金跑车', classic_sedan: '经典老爷车', tow: '拖车',
 };
 
 /** Showroom prices (coins) for the garage / car shop. */
@@ -202,6 +226,16 @@ export class ParkedCars {
     return car;
   }
 
+  /** 4.0: remove a temporary (loaner / race) car entry from the world. */
+  removeById(id) {
+    const i = this.list.findIndex((c) => c.id === id);
+    if (i < 0) return false;
+    const c = this.list[i];
+    if (c.mesh && c.mesh.parent) c.mesh.parent.remove(c.mesh);
+    this.list.splice(i, 1);
+    return true;
+  }
+
   reset() {
     // Remove ad-hoc cars parked from stolen traffic cars; restore the original home cars
     for (let i = this.list.length - 1; i >= 0; i--) {
@@ -294,7 +328,7 @@ export class DriveCar {
     const rig = new THREE.Group();
     rig.name = 'DriveRig';
     const box = (w, h, d, mat, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      const m = new THREE.Mesh(rigBox(w, h, d), mat);
       m.position.set(x, y, z);
       rig.add(m);
       return m;
@@ -331,12 +365,14 @@ export class DriveCar {
     this.headSpot = null;
 
     // 4.0: additive lamp halos — glowing headlights & tail lights at night / in storms
-    const haloTex = makeGlowTexture(128, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    const haloTex = rigHaloTexture();
     this.haloHeadMat = new THREE.MeshBasicMaterial({ map: haloTex, color: 0xfff0c2, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
     this.haloTailMat = new THREE.MeshBasicMaterial({ map: haloTex, color: 0xff3a28, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
     this.halos = [];
+    const haloPlane = rigShared('haloPlane', () => new THREE.PlaneGeometry(1, 1));
     const addHalo = (mat, x, y, z, w, h, flip) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      const m = new THREE.Mesh(haloPlane, mat);
+      m.scale.set(w, h, 1);
       m.position.set(x, y, z);
       if (flip) m.rotation.y = Math.PI;
       m.renderOrder = 6;
@@ -362,9 +398,9 @@ export class DriveCar {
       const pivot = new THREE.Group();
       pivot.position.set(0, Math.min(1.16, this.height * 0.56), hl * 0.13);
       pivot.rotation.x = -0.5;
-      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.028, 7, 18), new THREE.MeshStandardMaterial({ color: 0x2b3340, roughness: 0.6 }));
+      const wheel = new THREE.Mesh(rigShared('steerWheel', () => new THREE.TorusGeometry(0.19, 0.028, 7, 18)), rigShared('steerWheelMat', () => new THREE.MeshStandardMaterial({ color: 0x2b3340, roughness: 0.6 })));
       wheel.castShadow = false;
-      const hub = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.03, 0.03), new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.5 }));
+      const hub = new THREE.Mesh(rigShared('steerHub', () => new THREE.BoxGeometry(0.26, 0.03, 0.03)), rigShared('steerHubMat', () => new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.5 })));
       wheel.add(hub);
       pivot.add(wheel);
       g.add(pivot);

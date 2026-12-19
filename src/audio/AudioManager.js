@@ -54,6 +54,25 @@ export class AudioManager {
     this._loops = null;
     this._noiseBuffer = null;
     this._lastHornTime = 0;
+    // 4.1 adaptive music & regional ambience state
+    this.musicCtx = { region: 'city', night: 0, chase: 0, race: 0 };
+    this.region = 'city';
+    this.wavesLevel = 0;
+    this._gullT = 4;
+    this._foghornT = 14;
+  }
+
+  /**
+   * 4.1: drive the adaptive arrangement & ambience blending.
+   * ctx: { region: 'city'|'park'|'harbor'|'beach'|'pier'|'tunnel'|'inside', night: 0..1, chase: 0..1, race: 0|1 }
+   */
+  setMusicContext(ctx = {}) {
+    const c = this.musicCtx;
+    if (ctx.region !== undefined) c.region = ctx.region;
+    if (ctx.night !== undefined) c.night = Math.max(0, Math.min(1, ctx.night));
+    if (ctx.chase !== undefined) c.chase = ctx.chase ? 1 : 0;
+    if (ctx.race !== undefined) c.race = ctx.race ? 1 : 0;
+    this.region = c.region;
   }
 
   /** Must be called from a user gesture (click / keydown / touch). */
@@ -283,52 +302,114 @@ export class AudioManager {
     const dest = this.musicGain;
     const section = Math.floor(step / 16) % 2;
 
+    // --- 4.1 adaptive arrangement: region / time-of-day / race / pursuit layers ---
+    const mctx = this.musicCtx || { region: 'city', night: 0, chase: 0, race: 0 };
+    const region = mctx.region || 'city';
+    const coast = region === 'beach' || region === 'pier';
+    const harbor = region === 'harbor';
+    const park = region === 'park';
+    const tunnel = region === 'tunnel';
+    const nightK = mctx.night || 0;
+    const racing = Boolean(mctx.race);
+    const chasing = Boolean(mctx.chase) && !racing;
+    const sparse = nightK > 0.55 && !racing && !chasing; // dreamy night arrangement
+    const mellow = coast && !racing && !chasing;
+
     // --- Bass ---
     const bp = BASS_PATTERN[inBar];
     if (bp >= 0) {
       const bassNotes = [chord.root, chord.fifth, chord.root + 12];
       const f = mtof(bassNotes[bp]);
-      this._tone({ freq: f, type: 'triangle', t, dur: bp === 0 ? 0.42 : 0.24, vol: 0.15, attack: 0.012, filter: 'lowpass', cutoff: 560, q: 0.5, dest });
-      this._tone({ freq: f, type: 'sine', t, dur: bp === 0 ? 0.38 : 0.22, vol: 0.1, attack: 0.01, dest });
+      const bv = racing ? 1.18 : chasing ? 1.1 : mellow ? 0.72 : tunnel ? 0.9 : 1;
+      this._tone({ freq: f, type: 'triangle', t, dur: bp === 0 ? 0.42 : 0.24, vol: 0.15 * bv, attack: 0.012, filter: 'lowpass', cutoff: racing || chasing ? 720 : 560, q: 0.5, dest });
+      this._tone({ freq: f, type: 'sine', t, dur: bp === 0 ? 0.38 : 0.22, vol: 0.1 * bv, attack: 0.01, dest });
+    }
+    // Race: driving 8th-note bass pulse; pursuit: urgent off-beat pulse
+    if (racing && inBar % 2 === 1) {
+      this._tone({ freq: mtof(chord.root + 12), type: 'triangle', t, dur: 0.11, vol: 0.07, attack: 0.006, dest, filter: 'lowpass', cutoff: 900, q: 0.6 });
+    }
+    if (chasing && inBar % 2 === 0) {
+      this._tone({ freq: mtof(chord.root + (inBar === 4 ? 7 : 0)), type: 'sawtooth', t, dur: 0.12, vol: 0.045, attack: 0.005, dest, filter: 'lowpass', cutoff: 520, q: 1.1 });
+    }
+    // Harbor / industrial: distant metallic clank on the back-beat
+    if (harbor && (inBar === 2 || inBar === 6)) {
+      this._noise({ t, dur: 0.06, vol: 0.022, type: 'bandpass', freq: 1150, q: 3.2, dest, pan: -0.35 });
+      this._tone({ freq: 236, freqEnd: 180, type: 'square', t, dur: 0.06, vol: 0.016, attack: 0.003, dest, filter: 'bandpass', cutoff: 900, q: 2.2, pan: -0.3 });
+    }
+    // Tunnel: subtle echoing filtered melody doubling
+    if (tunnel && inBar === 3) {
+      this._noise({ t, dur: 0.16, vol: 0.02, type: 'bandpass', freq: 640, q: 1.4, dest, pan: 0.3 });
     }
 
     // --- Mallet chord arpeggio ---
     const ap = ARP_PATTERN[inBar];
     if (ap >= 0) {
       const f = mtof(chord.notes[ap]);
-      this._mallet(f, t, 0.052, dest, ap % 2 === 0 ? -0.22 : 0.2);
+      const av = sparse ? 0.75 : mellow ? 0.9 : 1;
+      this._mallet(f, t, 0.052 * av, dest, ap % 2 === 0 ? -0.22 : 0.2);
+    }
+    // Coast: breezy syncopated marimba fifth on the off-beats
+    if (coast && (inBar === 2 || inBar === 5 || inBar === 7)) {
+      this._mallet(mtof(chord.notes[(inBar + 1) % chord.notes.length] + 12), t, mellow ? 0.034 : 0.026, dest, inBar === 5 ? -0.35 : 0.32);
+    }
+    // Park: bird-like grace note answering the melody
+    if (park && (inBar === 1 || inBar === 5)) {
+      const f = mtof(chord.notes[inBar % chord.notes.length] + 24);
+      this._tone({ freq: f, freqEnd: f * 1.22, type: 'sine', t, dur: 0.09, vol: 0.018, attack: 0.01, dest, pan: 0.36 });
+    }
+    // Night: soft bell pad at the top of each bar
+    if (sparse && inBar === 0) {
+      const f = mtof(chord.notes[0] + 12);
+      this._tone({ freq: f, type: 'sine', t, dur: 0.9, vol: 0.035, attack: 0.06, dest, pan: -0.2 });
+      this._tone({ freq: mtof(chord.notes[2] + 12), type: 'sine', t, dur: 0.8, vol: 0.024, attack: 0.08, dest, pan: 0.25, delay: 0.12 });
     }
 
     // --- Melody ---
     const mel = MELODY[step];
     if (mel > 0) {
       const f = mtof(mel);
+      const mv = sparse ? 0.72 : mellow ? 0.82 : racing ? 1.08 : 1;
       // Warm triangle lead + soft square shimmer
-      this._tone({ freq: f, type: 'triangle', t, dur: 0.3, vol: 0.075, attack: 0.012, dest, pan: -0.05 });
-      this._tone({ freq: f * 2, type: 'sine', t, dur: 0.18, vol: 0.018, attack: 0.01, dest, pan: 0.15 });
-      if (section === 1) {
+      this._tone({ freq: f, type: 'triangle', t, dur: 0.3, vol: 0.075 * mv, attack: 0.012, dest, pan: -0.05 });
+      this._tone({ freq: f * 2, type: 'sine', t, dur: 0.18, vol: 0.018 * mv, attack: 0.01, dest, pan: 0.15 });
+      if (section === 1 && !mellow && !sparse) {
         this._tone({ freq: f, type: 'square', t, dur: 0.16, vol: 0.014, attack: 0.012, dest, filter: 'lowpass', cutoff: 1600, q: 0.4, pan: 0.12 });
+      }
+      if (racing && inBar % 2 === 0) {
+        this._tone({ freq: f * 1.5, type: 'sawtooth', t, dur: 0.08, vol: 0.015, attack: 0.008, dest, filter: 'lowpass', cutoff: 1800, q: 0.6, pan: 0.2, delay: STEP * 0.5 });
       }
     }
 
-    // --- Soft four-on-the-floor-ish groove ---
-    if (inBar === 0 || inBar === 4) {
-      // kick drum: pitch-dropping sine
-      this._tone({ freq: 118, freqEnd: 46, type: 'sine', t, dur: 0.19, vol: 0.17, attack: 0.004, dest });
+    // --- Groove (arrangement varies by region / night / race / chase) ---
+    const kickBeats = racing ? [0, 2, 4, 6] : sparse ? [0] : mellow ? [0, 4] : [0, 4];
+    for (const kb of kickBeats) {
+      if (inBar === kb) {
+        const kv = sparse ? 0.09 : racing ? 0.19 : mellow ? 0.12 : 0.17;
+        this._tone({ freq: 118, freqEnd: 46, type: 'sine', t, dur: 0.19, vol: kv, attack: 0.004, dest });
+      }
     }
-    if (inBar === 2 || inBar === 6) {
+    if (!sparse && !mellow && (inBar === 2 || inBar === 6)) {
       // brushed snare / snap
-      this._noise({ t, dur: 0.09, vol: 0.045, type: 'bandpass', freq: 1900, q: 0.9, dest });
-      this._tone({ freq: 190, freqEnd: 150, type: 'triangle', t, dur: 0.07, vol: 0.035, attack: 0.003, dest });
+      const sv = racing || chasing ? 1.25 : 1;
+      this._noise({ t, dur: 0.09, vol: 0.045 * sv, type: 'bandpass', freq: 1900, q: 0.9, dest });
+      this._tone({ freq: 190, freqEnd: 150, type: 'triangle', t, dur: 0.07, vol: 0.035 * sv, attack: 0.003, dest });
     }
-    // Shaker on every eighth
-    this._noise({ t, dur: 0.035, vol: inBar % 2 === 1 ? 0.03 : 0.018, type: 'highpass', freq: 6800, q: 0.6, dest, pan: 0.22 });
+    // Shaker on every eighth (lighter at night / coast)
+    const shakerV = sparse ? 0.01 : mellow ? 0.014 : 0.025;
+    this._noise({ t, dur: 0.035, vol: inBar % 2 === 1 ? shakerV * 1.4 : shakerV, type: 'highpass', freq: 6800, q: 0.6, dest, pan: 0.22 });
+    // Pursuit: extra tight snare ticks; race: double-time hats
+    if (chasing && inBar % 2 === 1) {
+      this._noise({ t, dur: 0.05, vol: 0.03, type: 'bandpass', freq: 2600, q: 1.2, dest, pan: -0.2 });
+    }
+    if (racing) {
+      this._noise({ t: t + STEP * 0.5, dur: 0.03, vol: 0.022, type: 'highpass', freq: 7600, q: 0.7, dest, pan: -0.25 });
+    }
     // Playful woodblock on off-beats
-    if (inBar === 3 || inBar === 7) {
-      this._tone({ freq: 920, freqEnd: 760, type: 'sine', t, dur: 0.055, vol: 0.032, attack: 0.002, dest, pan: -0.25 });
+    if (!sparse && (inBar === 3 || inBar === 7)) {
+      this._tone({ freq: 920, freqEnd: 760, type: 'sine', t, dur: 0.055, vol: mellow ? 0.02 : 0.032, attack: 0.002, dest, pan: -0.25 });
     }
     // Section sparkle: tiny high tick at bar starts of the variation section
-    if (section === 1 && inBar === 0 && bar % 2 === 0) {
+    if (section === 1 && inBar === 0 && bar % 2 === 0 && !tunnel) {
       this._tone({ freq: mtof(96), type: 'sine', t, dur: 0.5, vol: 0.02, attack: 0.01, dest, pan: 0.3 });
     }
   }
@@ -463,13 +544,30 @@ export class AudioManager {
     cityGain.connect(this.sfxGain);
     citySrc.start();
 
+    // 4.1: ocean waves (coast / pier) — low-passed noise with a slow swell
+    const waveSrc = ctx.createBufferSource();
+    waveSrc.buffer = this._noiseBuffer;
+    waveSrc.loop = true;
+    const waveFilter = ctx.createBiquadFilter();
+    waveFilter.type = 'lowpass';
+    waveFilter.frequency.value = 480;
+    waveFilter.Q.value = 0.4;
+    const waveGain = ctx.createGain();
+    waveGain.gain.value = 0.0001;
+    waveSrc.connect(waveFilter);
+    waveFilter.connect(waveGain);
+    waveGain.connect(this.sfxGain);
+    waveSrc.start();
+
     this._loops = {
       rollSrc, rollFilter, rollGain, boostSrc, boostFilter, boostGain, sirenOsc, sirenLfo, sirenFilter, sirenGain,
       engOsc1, engOsc2, engFilter, engGain, rainSrc, rainFilter, rainGain, windSrc, windFilter, windGain, citySrc, cityFilter, cityGain,
+      waveSrc, waveFilter, waveGain,
     };
     this._birdT = 3 + Math.random() * 4;
     this._ambT = 0;
     this._rainVol = 0;
+    this.wavesLevel = 0;
   }
 
   /** Engine loop: different timbre & pitch range per vehicle type. */
@@ -495,27 +593,70 @@ export class AudioManager {
   }
 
   /** Weather & environment ambience: rain, wind, city murmur, bird chirps. */
-  setAmbient(dt, sky, carSpeed01 = 0) {
+  setAmbient(dt, sky, carSpeed01 = 0, ctx = {}) {
     if (!this._loops || !this.ctx || !sky) return;
     const L = this._loops;
     const t = this.ctx.currentTime;
     const on = this.sfxOn;
+    const region = ctx.region || this.region || 'city';
+    const day = (sky.daylight || 0) > 0.4;
+    const dry = (sky.rain || 0) < 0.25;
     const rainTarget = on ? Math.min(1.3, sky.rain || 0) * 0.085 : 0;
     this._rainVol += (rainTarget - this._rainVol) * Math.min(1, dt * 1.5);
     L.rainGain.gain.setTargetAtTime(Math.max(0.0001, this._rainVol), t, 0.25);
-    const windVol = on ? 0.012 + 0.02 * (sky.wind || 0.5) + 0.045 * carSpeed01 + (sky.storm || 0) * 0.04 : 0.0001;
+    const windVol = on ? 0.012 + 0.02 * (sky.wind || 0.5) + 0.045 * carSpeed01 + (sky.storm || 0) * 0.04 + (region === 'beach' || region === 'pier' ? 0.01 : 0) : 0.0001;
     L.windGain.gain.setTargetAtTime(Math.max(0.0001, windVol), t, 0.3);
     L.windFilter.frequency.setTargetAtTime(420 + 380 * (sky.wind || 0.5) + 520 * carSpeed01, t, 0.3);
-    const cityVol = on ? 0.014 + 0.006 * Math.sin(t * 0.3) : 0.0001;
-    L.cityGain.gain.setTargetAtTime(Math.max(0.0001, cityVol), t, 0.5);
-    // occasional birdsong during the day when it is not raining
+    // city bed drops as you reach the coast / park / tunnel
+    const cityK = region === 'beach' || region === 'pier' ? 0.3 : region === 'park' ? 0.45 : region === 'tunnel' ? 0.25 : region === 'harbor' ? 0.75 : region === 'inside' ? 0.15 : 1;
+    const cityVol = on ? (0.014 + 0.006 * Math.sin(t * 0.3)) * cityK : 0.0001;
+    L.cityGain.gain.setTargetAtTime(Math.max(0.0001, cityVol), t, 0.6);
+    // 4.1 regional ambience: ocean swell near the beach / pier / harbor coast
+    const seaK = region === 'beach' || region === 'pier' ? 1 : region === 'harbor' ? 0.38 : region === 'tunnel' || region === 'inside' ? 0 : region === 'park' ? 0.06 : 0.04;
+    const waveTarget = on ? seaK * (0.05 + 0.018 * Math.sin(t * 0.55) + 0.008 * Math.sin(t * 0.21 + 1.3)) * (1 + (sky.storm || 0) * 0.8) : 0;
+    this.wavesLevel += (waveTarget - this.wavesLevel) * Math.min(1, dt * (seaK > 0.5 ? 0.8 : 1.4));
+    if (L.waveGain) L.waveGain.gain.setTargetAtTime(Math.max(0.0001, this.wavesLevel), t, 0.4);
+    if (L.waveFilter) L.waveFilter.frequency.setTargetAtTime(380 + 160 * Math.sin(t * 0.55) + 220 * (sky.storm || 0), t, 0.4);
+    // occasional birdsong during the day when it is not raining (more in the park)
     this._birdT -= dt;
     if (this._birdT <= 0) {
-      const day = (sky.daylight || 0) > 0.4;
-      const dry = (sky.rain || 0) < 0.25;
-      this._birdT = day && dry ? 3.5 + Math.random() * 5 : 6 + Math.random() * 6;
-      if (day && dry && on) this.sfxBird?.();
+      const parkK = region === 'park' ? 0.55 : region === 'city' || region === 'inside' ? 1 : 1.6;
+      this._birdT = (day && dry ? 3.5 + Math.random() * 5 : 6 + Math.random() * 8) * parkK;
+      if (day && dry && on && region !== 'tunnel' && region !== 'inside' && region !== 'harbor') this.sfxBird?.();
     }
+    // seagulls over the coast during the day
+    this._gullT -= dt;
+    if (this._gullT <= 0) {
+      this._gullT = 5 + Math.random() * 8;
+      if (on && day && dry && seaK > 0.3) this.sfxGull?.();
+    }
+    // distant harbor foghorn, more frequent at night / in fog / storms
+    this._foghornT -= dt;
+    if (this._foghornT <= 0) {
+      const harborK = region === 'harbor' ? 1 : region === 'beach' || region === 'pier' ? 0.6 : region === 'city' ? 0.25 : 0;
+      this._foghornT = (day ? 26 : 15) + Math.random() * 22;
+      if (on && harborK > 0 && (region === 'harbor' || (sky.night || 0) > 0.4 || (sky.storm || 0) > 0.3 || (sky.rain || 0) > 0.4)) this.sfxFoghorn?.(harborK);
+    }
+  }
+
+  /** 4.1: seagull cry (coast / harbor ambience). */
+  sfxGull() {
+    if (!this._canSfx()) return;
+    const base = 1500 + Math.random() * 320;
+    const n = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < n; i++) {
+      const f0 = base + (Math.random() - 0.5) * 120;
+      this._tone({ freq: f0, freqEnd: f0 * 0.62, type: 'sine', dur: 0.22, vol: 0.028, attack: 0.02, vib: 38, vibRate: 26, pan: Math.random() * 1.4 - 0.7, delay: i * 0.2 });
+      this._tone({ freq: f0 * 1.5, freqEnd: f0 * 0.9, type: 'triangle', dur: 0.16, vol: 0.01, attack: 0.02, pan: Math.random() * 1.2 - 0.6, delay: i * 0.2 });
+    }
+  }
+
+  /** 4.1: distant harbor foghorn (low, warm, far away). */
+  sfxFoghorn(gain = 1) {
+    if (!this._canSfx()) return;
+    const v = 0.05 * Math.max(0.3, Math.min(1, gain));
+    this._tone({ freq: 88, freqEnd: 84, type: 'sawtooth', dur: 1.5, vol: v, attack: 0.25, filter: 'lowpass', cutoff: 320, q: 0.5, pan: -0.35 });
+    this._tone({ freq: 131, freqEnd: 126, type: 'triangle', dur: 1.4, vol: v * 0.55, attack: 0.3, pan: -0.25, delay: 0.05 });
   }
 
   sfxBird() {

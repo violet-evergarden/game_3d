@@ -1,0 +1,360 @@
+# Pelican City Ride 4.0 — 代码审计、性能压力测试与自动化测试报告
+
+> 审计对象：`game_3d` 仓库（v4.0.0，含 4.0 成长 / 收集 / 自行车 / 竞速 / 成就 / 存档 + 3.1 视觉引擎 + 3.0 城市生态）。
+> 方法：静态依赖分析（`tests/tools/dep-graph.mjs`）+ 逐模块人工审读 + 真实浏览器运行探针（headless Chromium "Google Chrome for Testing" · Metal ANGLE · 1440×900，硬件加速）。
+> 工具：`vitest@3.2.7`（单元测试 + v8 覆盖率）、`@playwright/test@1.56.1`（浏览器端到端）、`tests/tools/stress.mjs`（压力测试）、`tests/tools/dep-graph.mjs`（依赖/循环依赖/规模分析）。
+
+---
+
+## 1. 代码审计报告
+
+### 1.1 静态分析结果（`node tests/tools/dep-graph.mjs`）
+
+| 指标 | 结果 |
+| --- | --- |
+| 模块数（`src/**/*.js`） | **76** |
+| 内部依赖边 | **229** |
+| 循环依赖（Tarjan SCC） | **0** |
+| 自引用 | **0** |
+| 无法解析的相对导入 | **0** |
+| 外部依赖 | 仅 `three`（39 个模块）及其 addons（BufferGeometryUtils 14、后处理 7、RoundedBoxGeometry 1） |
+| 被依赖最多 | `utils/math.js` 33×、`scene/textures.js` 18×、`utils/three.js` 17×、`game/walkArea.js` 13×、`game/cityLayout.js` 13×、`game/constants.js` 12× |
+| 最大文件 | `Game.js` 3313 行、`CityGrid.js` 1331、`OuterWorld.js` 1255、`DynamicEventManager.js` 1236、`City.js` 1135、`Pelican.js` 1113、`textures.js` 937、`TrafficCar.js` 929、`AudioManager.js` 894 |
+
+**分层结构**：`utils`（无内部依赖）→ `game/constants · cityLayout · outerZones · saveData · BikeTypes`（纯数据）→ `game/walkArea · roadGraph` → `scene`（渲染/场景/视觉系统，依赖 MaterialLibrary / textures / three）→ `entities`（车辆 / 行人 / 道具）→ `game` 管理器（Traffic / CityLife / NPCSchedule / Events / Police / Interaction / Progression / Achievements / Collectibles / Race / SaveSystem / Economy）→ `ui` → `Game.js`（唯一总控）与 `main.js`（入口）。`game/saveData.js`、`BikeTypes.js`、`Progression.js`、`Achievements.js` 为纯逻辑模块，不依赖 THREE / DOM，可被 Node 直接单元测试。
+
+### 1.2 逐项审计
+
+| 审计项 | 结论 | 说明 / 证据 |
+| --- | --- | --- |
+| 模块循环依赖 | ✅ 无 | 依赖图为 DAG（`tests/tools/dep-graph.json` 可复查） |
+| 重复代码 | ⚠️ 有但可控 | 例：DOM toast / floater 模板、`Grade` 后处理 uniform、若干坐标表；4.0 新模块复用 `iconSvg`、`xpProgress`、`raceReward` 等公共函数，未复制核心逻辑。刻意保留 `HUD` / `GameMenus` 两套 UI 风格（局内深色 vs 弹窗浅色/深色） |
+| 超大文件 | ⚠️ 待重构 | `Game.js` 3313 行（状态机 + 物理 + 犯罪 + 通勤 + HUD 驱动 + 4.0 成长接线），`CityGrid` / `OuterWorld` / `DynamicEventManager` > 1200 行。4.0 已把新功能拆成独立模块（`Progression`、`Achievements`、`Collectibles`、`RaceManager`、`SaveSystem`、`BikeTypes`、`saveData`），`Game` 只做编排 |
+| 全局变量污染 | ✅ 受控 | 源码仅有意暴露 `window.__pelicanGame`（调试 / 自动化测试入口，`destroy()` 时置空）；压力测试钩子 `globalThis.__PELICAN_EXTRA_NPCS__` 只读。其余全部模块作用域 / 类字段 |
+| 游戏状态混乱 | ⚠️ 已缓解 | 权威状态为 `GameState`（MENU / PLAYING / PAUSED / GAME_OVER）＋叠加层 `menus.kind` / `modals.current` / 新 `profile` 弹窗复用 `menus.kind`；Esc 优先级已有回归测试（`e398edf`）。`Game.destroy()` 现在统一关闭弹窗 / 比赛 / 渲染资源 |
+| 事件监听器泄漏 | ✅ 已修复 | 发现并修复：`Game` 构造器中 14 个 DOM/窗口监听（按钮、画布、visibilitychange、blur、contextmenu 等）此前无法移除 → 改为 `_listen()` 登记，`destroy()` 逐一 `removeEventListener` 并置空 `window.__pelicanGame`。`KeyboardControls.destroy()` / `TouchControls.destroy()` / `SceneManager.dispose()` 已有；`GameMenus` 的窗口 keydown、`Modals` 等为单例 UI 生命周期与页面同寿（每个页面仅创建一次实例，不随重开/重赛增长） |
+| Three.js 资源泄漏 | ✅ 已修复 | 发现并修复 3 处：① `DriveCar._buildRig` 此前每进一辆车都新建 8+ 个 `BoxGeometry`、方向盘 / 光晕几何体与 128×128 光晕 CanvasTexture → 改为模块级共享（`rigBox` / `rigShared` / `rigHaloTexture`），仅保留每车独立的小型灯光材质；② `RaceManager` 每场比赛为自行车骑手新建的 3 几何 + 3 材质与 7 道路障几何 / 材质在 `_cleanupActors` 统一 `dispose()`；③ `Game.destroy()` 现在调用 `sm.dispose()` / `lighting.dispose()`（PMREM 环境 RT 旧图在刷新时已 `dispose`）、`PostFX` 切档重建时释放旧 Pass |
+| Geometry / Material / Texture 释放 | ✅ | 静态场景共享材质（`MaterialLibrary` / 原型缓存）；原型车 `getCarPrototype` 全局缓存且 `disposeCarCaches()` 可整体释放；`makeCarMesh` 只克隆对象树共享几何与材质；临时借用的车 / 自行车通过 `ParkedCars.removeById` / `ParkedBikes.removeTemp` 移除网格但保留共享原型。运行时稳定性探针：10×上下车 + 12×开/弃比赛 + 4×重开 + 5×开关面板后 `renderer.info.memory` 稳定在 geoms 342 / textures 39 / programs 89 / scene 子节点 32 / JS 堆 ~98–117 MB，无持续增长 |
+| AnimationMixer 清理 | N/A | 项目未使用 `THREE.AnimationMixer`，鹈鹕动画为程序化 `PelicanAnimator`（IK + 状态混合），无 mixer / clipAction 泄漏面 |
+| `setTimeout` / `requestAnimationFrame` 管理 | ✅ | `GameLoop` 单一 rAF（`delay`/`stop` 可停）；街机弹窗 rAF 在关闭 / 重开时 `cancelAnimationFrame`；HUD toast / floater 动画结束后自删 DOM；`Modals` 二次确认计时器 `clearTimeout`；`SaveSystem.download()` 4 s 后 `revokeObjectURL`；`GameMenus` 打开的弹窗按钮随 `innerHTML` 替换自然释放监听 |
+| 场景对象重复创建 | ✅ 已治理 | 交通 / 鱼 / 道具 / 警车均有对象池；4.0 的竞速对手、路障、借用载具按场创建并按场回收；收集品与成就 / 成长管理器单例；车流全部 38 个原型改为**启动时预热**（见 §3 修复 #1） |
+| localStorage 异常 | ✅ | `utils/storage.js` 与 `Economy` 全部 `try/catch` 包裹；损坏 JSON / 配额 / 隐私模式均回退默认档案不崩溃（单元测试覆盖 `getItem/setItem` 抛错场景）；导出的存档校验失败抛出可读中文错误且不破坏现有档案 |
+| 空 catch / 隐藏错误 | ✅ | 4.0 仅在明确的降级点（存档不可用、渲染预热失败、资源清理）使用带注释的 catch；核心逻辑不使用 catch 吞错，测试中断言控制台 `error` 为空 |
+
+### 1.3 发现并修复的缺陷（含 3.x 遗留）
+
+1. **车流首次生成车型卡顿**：探针在 6 秒观察中捕获到 `traffic.update` 单帧 **27.8 ms** 尖峰（首次生成 `bus` 时构建原型：实测 bus 27 ms / truck 11.9 ms）。修复：`TrafficCar.prewarmCarPrototypes()` 启动时预热全部 38 个车型变体。修复后同探针 0 次 >4 ms 尖峰，压力测试中 `traffic.update` 最大 0.8 ms。代价：启动耗时约 +0.3 s（见 §4）。
+2. **栈桥尽头不可达（2.x 遗留）**：`isCityWalkable` 先判断 `isOuterRegion`（`x ≤ OUTER.maxX = 312`），导致木栈码头 x>312 区域（栈桥尽头、原金色纪念币 / 任务交付点中心）无法步行到达。修复：`walkArea.js` 对 `isOnPier` 区域直接走 `isOuterWalkable` / `outerHeightAt` / `outerStructureBlocked`；验证 x=331 可行走、334.6 被栏杆阻挡。4.0 的栈桥宝箱 / 船锚纪念品因此可正常触达。
+3. **灯塔夜间光束不亮（3.x 遗留）**：`SkySystem.out` 缺 `daylight` 字段而 `OuterWorld.setEnvironment` 依赖它 → 补 `daylight / night` 后光束在夜间以 0.22 不透明度亮起并旋转（运行时断言通过）。
+4. **每次上车重建车辆灯光 / 光晕几何与贴图**：见 §1.2，改为模块级共享（`DriveCar.js`）。
+5. **每次上车触发约 33 个着色器重编译**（3.1 已定位并改为共享前照 `SpotLight`；4.0 中保持不变，程序数仅 +7–8）。
+6. **比赛 / 骑手 / 路障资源未释放**：`RaceManager._cleanupActors` 现统一 dispose 并回收借用载具与对手（`ParkedCars.removeById` / `ParkedBikes.removeTemp`）。
+7. **`Game` 监听器无法清理**：`_listen()` 登记 + `destroy()` 清理并释放渲染器 / 灯光 / 弹窗。
+8. **暖场车残留**：3.1 启动预热 `DriveCar` 后仅从场景移除未释放，4.0 保持其作为一次性小对象并改为与共享资源配合；不再每车生成贴图。
+9. **HUD 生命上限写死 3**：`MAX_LIVES` 硬编码使生命值技能无法生效 → 新增 `HUD.setMaxLives()` 重建爱心行，`Game.maxLives()` 由技能动态计算并驱动 HUD / 回血 / 复活。
+10. **实例化上限不足**：AI 车灯辉光 232 → 480、车轮 440 → 720、阴影 104 → 200，覆盖 100 车压力场景。
+11. **`Run/Drift/成就` 事件漏接**：`drift` 仅通知任务未通知成就 → 已补 `achievements.notify('drift', pts)` 并统计 `records.driftTotal`。
+
+---
+
+## 2. 性能压力测试报告
+
+### 2.1 测试方法
+
+- 脚本：`tests/tools/stress.mjs`（`pnpm test:stress`，需先 `pnpm build` 并启动 `pnpm preview --port 4173`），原始结果写入 `tests/tools/stress-results.json`。
+- 环境：headless Chromium（`--use-angle=metal --ignore-gpu-blocklist --enable-gpu-rasterization --disable-frame-rate-limit`），1440×900，画质 **high**（Bloom + Grade + FXAA + 2048 阴影；组合极端场景同样为 high），每场景 2.4–2.8 s rAF 采样。
+- 指标：FPS、平均 / p95 帧时间、`renderer.info`（跨 Pass 累计的 draw calls / triangles）、粒子峰值、JS 堆、`geoms/programs`；并对 18 个系统方法用 `performance.now()` 包裹统计每帧 JS 耗时（avg / max）。
+- 说明：headless 环境帧率抖动较大且 **CPU 提交 + 软件合成开销偏高**，数值用于相对比较与瓶颈定位，不代表真实桌面 GPU 的绝对帧率。
+
+### 2.2 各场景实测（修复后最终构建）
+
+| 场景 | 规模 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 粒子峰值 | JS 堆 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（白天步行） | 158 NPC + 5 车 | 41.6 | 24.1 ms | 29.0 ms | 397 | 1.56 M | 0 | 99 MB |
+| **100 辆车辆** | 105 车 + 158 NPC | 37.1 | 26.9 ms | 30.6 ms | 432 | 1.69 M | 0 | 120 MB |
+| **200 个 NPC** | 200 NPC + 5 车（中央公园） | 37.1 | 26.9 ms | 33.4 ms | 383 | 1.67 M | 0 | 127 MB |
+| **500 动态对象（独立 Mesh）** | 500 个独立旋转网格 | 36.9 | 27.1 ms | 32.9 ms | 552 | 1.59 M | 0 | 122 MB |
+| 500 动态对象（InstancedMesh） | 同样 500 个对象、1 次绘制 | 36.6 | 27.4 ms | 30.4 ms | 412 | 1.62 M | 0 | 124 MB |
+| **多辆警车追捕** | 通缉 ★★★★★、5 辆警车 | 35.4 | 28.3 ms | 55.2 ms | 384 | 1.62 M | 215 | 103 MB |
+| **大量粒子** | 480 个粒子持续存活（high 上限） | 34.5 | 29.0 ms | 43.6 ms | 369 | 1.60 M | 480 | 111 MB |
+| **动态灯光**：基线 | 夜晚 | 35.1 | 28.5 ms | 46.0 ms | 373 | 1.61 M | — | 119 MB |
+| 动态灯光：+6 盏 PointLight | 6 × 实时点光源 | 37.4 | 26.7 ms | 30.5 ms | 377 | 1.63 M | — | 115 MB |
+| 动态灯光：+12 盏 PointLight | 12 × 实时点光源 | 36.1 | 27.7 ms | 48.1 ms | 389 | 1.63 M | — | 109 MB |
+| **组合极端场景** | 200 NPC + 105 车 + 5★ 追捕 + 480 粒子 + 6 灯 + 雷暴夜晚 | 51.6 | 19.4 ms | 31.0 ms | 303 | 1.38 M | 480 | 102 MB |
+
+> 注：四路 100 车生成总耗时为 16.3 ms（一次性脚本添加，含 Dijkstra 路线规划），不在逐帧循环内。为各场景添加车辆会使后续场景基线车辆数逐渐增多（表中 `cars` 字段见 `stress-results.json`）。
+
+### 2.3 JS 每帧耗时分解（平均 ms / 帧）
+
+| 系统 | 基线 | 100 辆车 | 200 NPC | 组合极端 |
+| --- | --- | --- | --- | --- |
+| **`_updatePlaying` 总计（含全部模拟）** | **0.84**（max 4.7） | **1.82**（max 6.6） | **1.00**（max 3.4） | **1.41**（max 4.9） |
+| 行人 `pedestrians.update` | 1.98 | 3.36 | **3.89**（max 9.2） | 3.26 |
+| 车流逻辑 `traffic.update` | 0.13 | 0.48 | 0.15 | 0.29 |
+| 车辆渲染/跟车 `spawn.update` | 0.28 | 0.80 | 0.34 | 0.67 |
+| 鹈鹕动画 `pelican.update` | 0.16 | 0.18 | 0.19 | 0.15 |
+| 粒子 `effects.update`（480 个时） | 0.01 | 0.02 | 0.01 | 0.08 |
+| 警车 `police.update`（5 辆追捕） | 0.04 | 0.05 | 0.05 | 0.05 |
+| 成长/收集/比赛/成就/任务/交互 | ≤0.02 各自 | ≤0.02 | ≤0.02 | ≤0.02 |
+| **`sm.render` CPU 提交** | **19.21**（max 31.6） | **19.65** | **19.83** | 12.46（视角遮挡较少） |
+
+（`_updatePlaying` 与子系统的时钟嵌套，子项和略大于总计时属于计时口径差异；行人、车流、车辆、渲染互相独立。）
+
+### 2.4 瓶颈结论
+
+1. **首要瓶颈是渲染，不是游戏逻辑**：基线下 `sm.render` CPU 提交约 **19–20 ms/帧**（占 24–29 ms 帧时间的 ~70%），加上 GPU 侧 1.56 M 三角、~400 draw calls、2048 阴影 + Bloom/Grade/FXAA。全部游戏模拟合计仅 0.8–1.8 ms/帧。压力场景的帧率下降主要来自渲染负载与 headless 合成开销；在真实 GPU 上渲染会明显快于 headless，预计这些压力场景可保持 60 FPS 附近。
+2. **模拟侧最重的是行人系统**：158 → 200 名 NPC 使 `pedestrians.update` 从 ~2.0 ms 增至 ~3.9 ms/帧（每 NPC 约 15–20 µs，含避让 / 避车 / 避障 / 闲聊 / 实例矩阵写入），仍是 16.7 ms 预算的 1/4；如需继续扩展可对远处 NPC 增加隔帧更新 / 简化分离检测。
+3. **100 辆车负担很小**：车流 AI（路线、红绿灯、跟车、让行、拥堵）仅 0.48 ms/帧，跟车/车轮/阴影实例 0.80 ms/帧；新增 100 车只增加 ~35 draw calls（剩余被视锥剔除）与 ~0.13 M 三角。
+4. **粒子系统几乎免费**：单 `Points` + 单 `InstancedMesh` 涟漪/胎痕，480 粒子时 CPU 0.01–0.08 ms/帧、draw calls 不随粒子数增长；压力下限由 `Effects.limit`（high 480 / ultra 640）控制。
+5. **动态对象应走实例化**：500 个独立 `Mesh` 比 InstancedMesh 多出 **140 个可见 draw calls**（552 vs 412，其余被视锥剔除），FPS 在 headless 受渲染限制差异不显著，但在真实 GPU/移动端会直接体现为 draw call 瓶颈；项目内所有大规模动态对象（云影、涟漪、辉光、光池、NPC 肢体、车轮、鱼群、亮窗）均已是 `InstancedMesh` / 单 `Points`。
+6. **多警车追捕**：5 辆警车 + 警灯闪烁 + 215 粒子时 p95 帧时间升到 55 ms（瞬时峰值来自警灯叠加 / 粒子创建 / 首次渲染新视角）；`police.update` 本身仅 0.05 ms。主要成本是额外网格（警车、路障、灯火）与粒子带来的渲染提交。
+7. **动态灯光**：在 +6 / +12 盏实时点光源下本 headless 环境未测到显著帧率下降（噪声范围内），但新增实时光源会改变材质着色器分支（programs 增长）并触发重编译，且在移动 GPU 上逐像素光源循环成本真实存在——因此项目把灯光效果做成**自发光材质 + 加法 Sprite/Points + 路面光池**（0 额外实时光源），仅保留 1 盏共享前照 `SpotLight` 与 3 盏方向光。
+8. **启动预热消除尖峰**：修复前 `traffic.update` 单帧尖峰 28–41 ms（首次生成新车型）；预热 38 个原型后基线 `_updatePlaying` 最大 4.7 ms、100 车最大 6.6 ms，未见 >10 ms 逻辑尖峰。代价：启动多 ~0.3 s（boot 2.6 → 2.85–3.6 s，受 headless 波动影响）。
+
+---
+
+## 3. 已修复问题清单
+
+| # | 问题 | 位置 | 修复 |
+| --- | --- | --- | --- |
+| 1 | 新车流车型首次生成 27–41 ms 卡顿 | `TrafficCar.js` / `Game.js` | 新增 `prewarmCarPrototypes()` 启动预热 38 个原型；复测尖峰消失 |
+| 2 | 木栈码头 x>312 不可行走（2.x 遗留） | `game/walkArea.js` | `isOnPier` 区域改走 `isOuterWalkable` / `outerHeightAt` / `outerStructureBlocked` |
+| 3 | 灯塔夜间光束不亮（3.x 遗留） | `SkySystem.js` | `out` 补充 `daylight / night` |
+| 4 | 每进一辆车重建几何体与 128² 光晕贴图 | `entities/DriveCar.js` | 模块级共享几何 / 光晕贴图 / 方向盘资源 |
+| 5 | 比赛骑手 / 路障几何与材质未释放 | `game/RaceManager.js` | 记录 `ownedRes` / `ownedMats`，清理时 `dispose()` |
+| 6 | `Game` 14 个事件监听器无法移除、`destroy()` 不完整 | `game/Game.js` | `_listen()` 登记 + `destroy()` 全部移除并释放 `sm/lighting`、关闭弹窗与比赛 |
+| 7 | 生命上限写死 3，生命值技能不生效 | `ui/HUD.js` / `game/Game.js` | `HUD.setMaxLives()` + `Game.maxLives()` 动态爱心行 |
+| 8 | 实例化容量不足以覆盖 100 车压力 | `game/SpawnSystem.js` | 阴影 104→200、车轮 440→720、车灯辉光 232→480 |
+| 9 | 漂移未触发成就统计 | `game/Game.js` | 补 `achievements.notify('drift', pts)` 与 `records.driftTotal` |
+| 10 | 4.0 新系统状态未在重开 / 重赛 / 回首页复位 | `game/Game.js` / `RaceManager.js` | `races.reset()`、`collectibles.sync()`、`secondWind` / 统计计时复位、借用载具回收 |
+| 11 | 首次进入车辆仍有约 0.2–0.6 s 首帧抖动（几何上传） | — | 部分缓解：共享前照灯（去重编译）；仍存在（见 §4） |
+
+（另外 3.1 阶段已修复：`PCFSoftShadowMap` r187 移除警告 → `PCFShadowMap` + radius；`clearcoat` 误传给 `MeshStandardMaterial` 警告；电话亭玻璃改物理材质；`clamp01` 缺失；云影/雾/湿润材质等。）
+
+---
+
+## 4. 尚未解决的问题
+
+1. **渲染提交是 headless 首要开销（~19–20 ms/帧）**：high 档 Bloom + Grade + FXAA + 2048 阴影 + PBR 物理材质在无独显 / headless 下较重。真实低配设备建议「流畅 / 均衡」档（无后处理或仅 FXAA、1024/1536 阴影）。自适应分辨率仅在 FPS < 42 时降低像素比，未做后处理自动降级。
+2. **首次上车的 0.2–0.6 s 首帧抖动**：第一次进入驾驶视角时一次性上传新视野内的建筑 / 海港几何与少量车辆材质（压测 `geoms` 约 270 → 500）。着色器重编译已消除；分帧 / 空闲预上传未实现。
+3. **`Game.js` 等大文件可维护性**：总控 3313 行仍混合状态机、物理、犯罪 / 通缉、通勤与 HUD 驱动；建议后续按子系统拆分为 `PlayerController` / `VehicleController` / `CrimeSystem` 等模块。
+4. **单例 UI 的全局监听器**：`GameMenus` 的 window keydown、`Menu` / `Modals` / `PauseMenu` / `HUD` 的 DOM 监听与页面同寿（未随 `Game.destroy()` 移除）；单页面单实例下不增长，但若未来支持多实例 / 热重载需统一 `destroy()`。
+5. **动态光源规模**：+12 实时点光源在 headless 未见明显下降，但材质重编译与移动 GPU 逐像素成本真实存在；未实现光源分簇 / 延迟渲染，只能依靠「加法 Sprite + 光池」的伪光源策略。
+6. **500 个独立动态对象的 draw call**：项目自身未产生此类用法（静态合批 + 实例化），若后续新增大量独立动态网格需坚持 `InstancedMesh`。
+7. **行人系统是最大 JS 热区**：200 NPC 时 3.9 ms/帧；尚未做空间网格化分离检测（当前为 O(n²) 邻域扫描 + 8 m 桶只用于车辆让行）。
+8. **压力测试环境局限**：所有数字来自本机 headless Chromium（Metal ANGLE），未在真实手机 / 低端 GPU 上采集；`performance.memory` 仅 Chromium 可用；JS 堆 99–127 MB 偏高（含原型缓存与渲染器对象），未做堆快照级泄漏定位。
+9. **旧存档成就补算**：从 3.x 迁移的玩家保留全部金币 / 车辆 / 任务 / 统计，但历史统计不会反向补发成就与技能点（新事件才开始累计）。
+10. **比赛 AI 简化**：沿检查点折线的运动学驾驶（含转向平滑、弯道减速、橡皮筋与完赛时间），不参与真实交通碰撞 / 红绿灯。
+11. **未做**：Web Worker / OffscreenCanvas 渲染线程分离、静态服务器级 Gzip/Brotli 之外的资源拆分（当前单 JS chunk 约 1.4 MB / gzip 430 KB）。
+
+---
+
+## 5. 游戏模块依赖关系
+
+完整 229 条边见 `tests/tools/dep-graph.json`（`node tests/tools/dep-graph.mjs` 可重新生成）。分层概览：
+
+```mermaid
+flowchart TD
+  subgraph PURE["纯数据 / 工具层（无内部依赖）"]
+    math[utils/math.js]
+    three[utils/three.js]
+    constants[game/constants.js]
+    cityLayout[game/cityLayout.js]
+    outerZones[game/outerZones.js]
+    saveData[game/saveData.js]
+    BikeTypes[game/BikeTypes.js]
+    storage[utils/storage.js]
+    icons[ui/icons.js]
+  end
+  subgraph CORE["世界规则层"]
+    walkArea[game/walkArea.js]
+    roadGraph[game/roadGraph.js]
+    cityBlocks[game/cityBlocks.js]
+    textures[scene/textures.js]
+    MaterialLibrary[scene/MaterialLibrary.js]
+    palette[scene/palette.js]
+  end
+  subgraph RENDER["渲染 / 场景层"]
+    SceneManager[scene/SceneManager.js]
+    PostFX[scene/PostFX.js]
+    Lighting[scene/Lighting.js]
+    SkySystem[scene/SkySystem.js]
+    WeatherFx[scene/WeatherFx.js]
+    Environment[scene/Environment.js]
+    Effects[scene/Effects.js]
+    CityGrid[scene/CityGrid.js]
+    OuterWorld[scene/OuterWorld.js]
+    Interiors[scene/Interiors.js]
+    NightLights[scene/NightLights.js]
+    Pedestrians[scene/Pedestrians.js]
+  end
+  subgraph ENT["实体层"]
+    TrafficCar[entities/TrafficCar.js]
+    DriveCar[entities/DriveCar.js]
+    GridCar[entities/GridCar.js]
+    ParkedBike[entities/ParkedBike.js]
+    Bicycle[characters/Bicycle.js]
+    Pelican[characters/Pelican.js]
+    PelicanAnim[characters/PelicanAnimation.js]
+  end
+  subgraph SIM["模拟 / 玩法管理器"]
+    Economy[game/Economy.js]
+    Progression[game/Progression.js]
+    Achievements[game/Achievements.js]
+    Collectibles[game/Collectibles.js]
+    RaceManager[game/RaceManager.js]
+    SaveSystem[game/SaveSystem.js]
+    Traffic[game/TrafficManager.js]
+    Spawn[game/SpawnSystem.js]
+    Police[game/PoliceSystem.js]
+    Events[game/DynamicEventManager.js]
+    CityLife[game/CityLifeManager.js]
+    NpcSched[game/NPCScheduleManager.js]
+    Interactions[game/InteractionManager.js]
+    Missions[game/Missions.js]
+  end
+  subgraph UI["界面层"]
+    HUD[ui/HUD.js]
+    GameMenus[ui/GameMenus.js]
+    Radar[ui/Radar.js]
+    MenuPause[ui/Menu · PauseMenu · GameOver · Modals]
+    Audio[audio/AudioManager.js]
+  end
+  Game[game/Game.js]
+  main[main.js]
+
+  PURE --> CORE --> RENDER --> ENT --> SIM --> UI --> Game --> main
+  SimNote["saveData → Economy → Progression / Achievements / Collectibles / RaceManager / SaveSystem（无反向依赖）"]
+  SIM --- SimNote
+```
+
+- **循环依赖：0**；纯逻辑模块（`saveData` / `BikeTypes` / `Progression` / `Achievements` 定义与逻辑）不依赖渲染层，因此可直接在 Node 中单测。
+- 4.0 新增依赖方向：`Game` → `Progression / Achievements / Collectibles / RaceManager / SaveSystem`；`Progression` → `saveData`（常量）与 `Economy`（数据宿主）；`Collectibles` → `BikeTypes` / `ParkedBike` / `DriveCar` / `walkArea`；`RaceManager` → `BikeTypes` / `DriveCar` / `ParkedBike` / `TrafficCar`（车轮几何）/ `walkArea`；`SaveSystem` → `saveData` / `storage`；`HUD` / `GameMenus` → `Progression` / `Achievements` / `RaceManager` / `Collectibles` / `BikeTypes` / `saveData`。
+
+---
+
+## 6. 测试覆盖情况
+
+### 6.1 自动化测试资产
+
+| 层 | 工具 | 位置 | 数量 | 运行命令 |
+| --- | --- | --- | --- | --- |
+| 单元测试 | Vitest 3.2 + v8 coverage | `tests/unit/*.test.js`（7 文件） | **45 用例全部通过** | `pnpm test` |
+| 端到端 | Playwright 1.56 | `tests/e2e/*.spec.js`（3 文件） | **17 用例全部通过** | `pnpm test:e2e`（自动 build + preview） |
+| 静态审计 | 自研脚本 | `tests/tools/dep-graph.mjs` | 循环依赖 / 规模 / 外部依赖 | `pnpm test:audit` |
+| 性能压力 | 自研脚本 | `tests/tools/stress.mjs` | 12 个压力场景 + JS 分解 | `pnpm test:stress`（需 preview 运行） |
+
+### 6.2 单元测试（45 用例）
+
+| 测试文件 | 用例数 | 覆盖内容 |
+| --- | --- | --- |
+| `saveData.test.js` | 8 | v4 默认档案、v2→v4 迁移（无数据丢失）、v3→v4、畸形值归一化、未来版本兼容、非法输入、导出载荷往返、裸档案导入、非法载荷中文错误 |
+| `progression.test.js` | 5 | 经验曲线单调、升级 / 溢出经验 / 技能点、满级封顶、技能解锁前置 / 等级 / 点数 / 满级、mods 倍率、四分支元数据 |
+| `achievements.test.js` | 7 | ≥30 项且 7 分类 / 唯一 id / 合法奖励、sum/max/flag 进度算法、解锁一次与防重复发奖、max 指标、技能点奖励、分类汇总、轮询指标解锁 |
+| `bikes.test.js` | 6 | 10 种车型齐全、standard 与 3.x 常量一致、属性显著差异与 10 种不同外观、黄金车特殊且不入店、技能倍率合成、图鉴进度 |
+| `races.test.js` | 5 | 6 项比赛齐全 / 8 检查点 / AI 数量 / 时限 / 奖励、赛道步长合理、名次奖励递减、完赛排名算法、相关成就事件 |
+| `collectibles.test.js` | 3 | 唯一 id / 坐标范围、8+10+3 数量、特殊载具引用的车型存在 |
+| `economy.test.js` | 10 | 初始档案、收支与持久化、v2 旧键迁移写回、损坏 JSON 回退、localStorage 抛错降级、单车行购买 / 特殊解锁 / 座驾、车库 / 特殊车 / 改装 / 比赛记录、任务 / 服装 / 记录、导入导出深拷贝、重置 |
+
+**单元测试覆盖率（v8，纯逻辑文件范围）**：
+
+| 文件 | 语句 | 分支 | 函数 | 说明 |
+| --- | --- | --- | --- | --- |
+| `saveData.js` | 98.1% | 82.9% | 100% | |
+| `Progression.js` | 100% | 81.1% | 87.5% | |
+| `Achievements.js` | 98.4% | 72.1% | 100% | |
+| `BikeTypes.js` | 100% | 100% | 100% | |
+| `Economy.js` | 98.8% | 73.7% | 90.9% | |
+| `Collectibles.js` | 21.9% | 100% | 0% | 仅定义数据可单测；管理器依赖 THREE/DOM，由 e2e 覆盖 |
+| `RaceManager.js` | 24.1% | 100% | 14.3% | 纯函数（奖励 / 排名 / 定义）单测；运行时逻辑由 e2e 覆盖 |
+| **合计** | **59.6%** | **79.4%** | **67.0%** | 纯逻辑模块 ~99%，渲染 / 运行时模块依赖 e2e |
+
+### 6.3 端到端测试（Playwright，17 用例，全部通过）
+
+`tests/e2e/game.spec.js`（10）：
+- 启动主菜单 → 开始步行（HUD / 等级芯片可见）
+- 步行 → 抢自行车 → 骑行 → 下车 → 切换车型（主角模型切换、道路车极速 > 标准车极速）
+- 汽车：进入、驾驶、追尾交通车（掉血 + 目标打滑）、爆炸并弹出到步行
+- 角色死亡 → 游戏结束界面
+- 通缉追捕：加热度 → 警车出动 → 躲进 24h 便利店 → 通缉解除 + 逃脱成就
+- 任务成功（main-1 三点打卡 + 奖励 + 成就）与失败（超时未发奖、未记录）
+- 暂停 / 继续（计时冻结）/ 重启复位 / 回首页
+- 存档持久化：写入 localStorage v4 → 刷新页面后恢复金币 / 等级 / 自行车 / 座驾
+- 旧版 v2 存档启动自动迁移为 v4
+- 窗口缩放：画布 / 相机宽高比同步，无横向溢出
+
+`tests/e2e/growth.spec.js`（6）：
+- 经验 → 升级 → 技能点 → 技能解锁真实生效（步行提速、生命上限 4 且 HUD 4 颗心、二段跳、浴火重生免死）
+- K 打开档案：5 个标签全部渲染、技能按钮扣点解锁、Esc 关闭
+- 车行单车行：10 张车型卡、购买山地车、点击骑上 → 模式 / 模型 / 速度表名称切换
+- 收集：F 打开宝箱（金币 + 图鉴 + 提示清除）、纪念品自动拾取、黄金单车解锁 + 3 项成就
+- 比赛：比赛页 6 张卡片 → 从 UI 开始自行车特技赛 → 3 名 AI 对手 + HUD 追踪面板 → 通过全部检查点 → 名次奖励 / 记录 / 成就 / 清理 / 追踪隐藏
+- 存档页：导出 JSON（签名 / 版本）→ 修改后导入生效并重开 → 非法存档显示「导入失败」且不破坏档案
+
+`tests/e2e/mobile.spec.js`（1，390×844 触屏）：`isTouch` 为真、自动档位 low/medium、按住触控加速按钮真实前进、档案面板从 HUD 按钮打开且在手机宽度内不溢出（5 个标签均 >30 px 宽）。
+
+### 6.4 需求 → 测试映射
+
+| 需求 | 单元测试 | E2E | 补充运行验证 |
+| --- | --- | --- | --- |
+| 等级 / 经验 / 技能树 / 奔跑·跳跃·生命·自行车·驾驶 / 特殊技能 | progression.test | growth #1 #2 | 37 项成长探针 `growth_test` |
+| 收集系统（金鱼 / 稀有鱼 / 宝箱 / 纪念品 / 特殊载具 / 隐藏成就 / 图鉴进度） | collectibles.test, achievements.test | growth #4 | `growth_shots` 截图 + 雷达标记检查 |
+| 10 种自行车（属性 / 外观 / 手感） | bikes.test | game #2, growth #3 | `BikeTypes` 10 套样式 + 真实极速测试 |
+| 6 类比赛 + AI 对手 / 排名 / 计时 / 奖励 | races.test | growth #5 | `growth_test` 全 6 场完赛 + 放弃清理 |
+| 55 项成就 | achievements.test | game #5, growth #4 #5 | 38 个事件全部有触发点核对 |
+| 存档 v4 + 迁移 + 导出导入 | saveData.test, economy.test | game #8 #9, growth #6 | 浏览器内 v2→v4 迁移 + 损坏/非法载荷 |
+| 3.1 视觉 / 3.0 城市生态回归 | — | game #2 #3 #6 #7 | `visual_test` 36/36、`smoke` 14/14、`mobile_probe` |
+| 压力与瓶颈 | — | — | `tests/tools/stress.mjs`（§2） |
+
+### 6.5 构建结果
+
+- `pnpm build`：**通过**（Vite 8.4，91 个模块；产物 `dist/index.html` 30.6 kB / gzip 8.6 kB、CSS 86.6 kB / gzip 17.9 kB、JS 约 1.37 MB / gzip 约 419 kB）。
+- 子路径构建（模拟 GitHub Pages）：`GITHUB_ACTIONS=true GITHUB_REPOSITORY=pelican-test/pelican-roundabout pnpm build`：**通过**，`vite.config.js` 自动生成 `base: '/pelican-roundabout/'`，全部资源引用带子路径前缀；`.github/workflows/deploy.yml` 未改动。
+- `pnpm preview` 生产预览冒烟：主菜单、开始游戏、5 个档案标签、6 场比赛、4 档画质切换、移动端视口全部无控制台错误、无失败资源请求。
+- 说明：`pnpm install` 时 pnpm 12 对 esbuild 的 postinstall 提示 `ERR_PNPM_IGNORED_BUILDS` 警告（不影响 `vite build` / `vitest` / `playwright` 运行，esbuild 可执行文件由可选依赖提供）；如需消除警告可执行 `pnpm approve-builds`。
+
+---
+
+## 4.1 增补（城市职业与智慧城市）
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **77**、内部依赖边 **234**、循环依赖 **0**、无法解析导入 **0**；新增 `src/game/JobsManager.js`。
+- 最大文件：`Game.js` 3444 行、`CityGrid.js` 1414、`DynamicEventManager.js` 1326、`OuterWorld.js` 1255、`City.js` 1135、`Pelican.js` 1113。
+- `CityGrid`（+83 行）承载感应式信号控制器；`AudioManager`、`Pedestrians`、`NPCScheduleManager`、`HUD`、`Radar`、`GameMenus`、`TrafficCar`、`DriveCar`、`Game`、`saveData`、`Achievements` 为 4.1 的增量修改。
+
+### 4.1 开发中发现并修复的问题
+
+| # | 问题 | 位置 | 修复 |
+| --- | --- | --- | --- |
+| 1 | 导航点芯片监听器在 `this._listeners = []` 初始化之前调用 `_listen()`，导致启动抛错（`Cannot read properties of undefined (reading 'push')`） | `game/Game.js` | 在构造函数前部初始化 `_listeners`，后部改为 `_listeners = _listeners || []`，保留已注册监听 |
+| 2 | 出租车乘客上车分支误写 `job.hailMarker.visible = false`（应为 `this.hailMarker`），每帧抛异常导致乘客永远停留在 `boarding` | `game/JobsManager.js` | 移除错误属性；e2e 验证 boarding → riding → fare 全链路 |
+| 3 | `JobsManager._completeFare` 调用了不存在的 `audio.sfxPrice` | `game/JobsManager.js` | 移除无效调用（保留 `sfxCash`） |
+| 4 | 4.1 新增 6 个档案标签后旧 e2e 断言仍期望 5 个标签 | `tests/e2e/growth.spec.js`、`mobile.spec.js` | 同步断言为 6 标签（成长 / 图鉴 / 成就 / 比赛 / 职业 / 存档） |
+| 5 | 自适应信号测试受实时车流 demand 干扰（gap-out 时序不稳定） | 测试方法 | 测试内隔离 `setSignalDemand / setSignalPriority` 输入；产品代码保持真实车流接入 |
+| 6 | 4.1 拖车 / 骑手车轮使用共享几何与材质，原型 `tow` 纳入 `prewarmCarPrototypes()` | `entities/TrafficCar.js`、`DynamicEventManager.js` | 无每事件新增贴图，拖车资源随事件回收 |
+
+### 4.1 测试覆盖增量
+
+- **Vitest 单元测试**：8 文件 **49 用例全部通过**（新增 `tests/unit/jobs.test.js` 4 用例：职业定义、目的地 / 取货点唯一性与范围、5 项职业成就与分类、职业统计归档与旧档迁移默认值）。覆盖率（纯逻辑文件）：saveData 98.2% / Progression 100% / Achievements 98.4% / BikeTypes 100% / Economy 98.8% / 汇总 59.7%（`Collectibles` / `RaceManager` 运行时依赖 THREE/DOM，由 e2e 覆盖）。
+- **Playwright 端到端**：4 文件 **23 用例全部通过**（新增 `tests/e2e/world.spec.js` 6 用例：出租车全流程与清理、配送取货 / 限时 / 连击 / 超时 / 清理、自适应信号 gap-out 提前切换 / 绿灯延长超过旧 5 秒 / 紧急优先 / 夜间短配时、事故拖车 6 轮模型驶入→吊起两辆事故车→驶离→事件完成且障碍 / 拖车回收、雷达点击设置导航点 / 芯片清除 / 到达自动清除、区域检测与自适应音频上下文 / 海浪环境声上升与回落）。
+- **回归**：`visual_test` 36/36、`smoke` 14/14、`growth_test` 37/37 等浏览器探针在 4.1 上复跑通过（相关标签数量断言已更新）。
+
+### 4.1 构建结果
+
+- `pnpm build`：**通过**（77 个模块；`dist/index.html` 31.0 kB / gzip 8.7 kB、CSS 87.7 kB / gzip 18.1 kB、JS 约 1.40 MB / gzip 约 432 kB，较 4.0 +约 5 KB）。
+- 子路径构建（`GITHUB_ACTIONS=true GITHUB_REPOSITORY=pelican-test/pelican-roundabout pnpm build`）：**通过**，资源前缀 `/pelican-roundabout/` 正确。
+- 生产预览冒烟：新职业 / 导航点 / 自适应信号 / 拖车 / 自适应音频路径全部无控制台错误、无失败请求。
+
+### 4.1 压力复测（同一 `tests/tools/stress.mjs`，最终 4.1 构建）
+
+| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 基线（白天步行） | 44.4 | 22.5 ms | 25.8 ms | 397 | 1.56 M | `_updatePlaying` 0.67 ms（max 2.5），`sm.render` 18.1 ms |
+| 100 辆车（105 车） | 45.4 | 22.0 ms | 25.1 ms | 431 | 1.69 M | 生成 11.7 ms；与基线持平 |
+| 200 个 NPC（中央公园） | 45.1 | 22.2 ms | 24.3 ms | 383 | 1.67 M | |
+| 5 星通缉 5 辆警车 | 43.5 | 23.0 ms | 40.3 ms | 376 | 1.62 M | 粒子峰值 176 |
+| 480 粒子持续 | 39.0 | 25.6 ms | 59.8 ms | 371 | 1.61 M | |
+| 组合极端（200 NPC + 106 车 + 5★ + 480 粒子 + 6 灯 + 雷暴夜） | 46.6 | 21.4 ms | 28.5 ms | 296 | 1.37 M | `_updatePlaying` 2.68 ms（max 9.2） |
+
+- 结论：4.1 新增的职业系统、自适应信号需求统计（O(车辆数) 轻量循环）、拖车与自适应音频未对每帧耗时造成可测回归；基线 `_updatePlaying` 平均 0.67 ms、最大 2.5 ms（无 >10 ms 尖峰）。`ERRORS none`。

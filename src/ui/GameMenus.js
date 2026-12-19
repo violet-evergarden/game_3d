@@ -1,6 +1,14 @@
 import { MISSIONS, MISSION_CATEGORIES } from '../game/Missions.js';
 import { OUTFITS, UPGRADES } from '../game/Economy.js';
 import { CAR_PRICES, CAR_SHOP_ORDER, CAR_LABELS, VEHICLE_STATS } from '../entities/DriveCar.js';
+import { SKILL_TREE, SKILL_BRANCHES, xpProgress } from '../game/Progression.js';
+import { ACHIEVEMENTS, ACH_CATEGORIES } from '../game/Achievements.js';
+import { RACES } from '../game/RaceManager.js';
+import { JOBS } from '../game/JobsManager.js';
+import { CHEST_DEFS, SOUVENIR_DEFS, SPECIAL_VEHICLE_DEFS, FISH_BOOK } from '../game/Collectibles.js';
+import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER } from '../game/BikeTypes.js';
+import { SAVE_VERSION } from '../game/saveData.js';
+import { iconSvg } from './icons.js';
 
 const fmt = (n) => `¥${Math.floor(n)}`;
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
@@ -27,7 +35,7 @@ export class GameMenus {
         e.preventDefault();
         e.stopPropagation();
         this.close();
-      } else if (e.code === 'KeyM' && this.kind && this.kind !== 'bail' && this.kind !== 'arcade') {
+      } else if ((e.code === 'KeyM' || e.code === 'KeyK') && this.kind && this.kind !== 'bail' && this.kind !== 'arcade') {
         e.preventDefault();
         e.stopPropagation();
         this.close();
@@ -183,9 +191,54 @@ export class GameMenus {
       </div>`;
     }).join('');
 
-    this._show('garage', '地下车库 · 车行', '提车、改装升级、购买新车——全部自动保存', `
+    // ---- 4.0 bike shop (10 bicycle types) ----
+    const activeBike = eco.data.bikes.active;
+    const bikeHtml = BIKE_ORDER.map((id) => {
+      const b = BIKE_TYPES[id];
+      const owned = eco.ownsBike(id);
+      const active = owned && activeBike === id;
+      const st = b;
+      const act = b.special
+        ? (owned ? '' : '<small class="pf-tag">隐藏座驾 · 到城市里探索发现</small>')
+        : (owned ? '' : `<button class="v2-btn sm ${eco.canAfford(b.price) ? '' : 'off'}" data-b="buy" data-id="${id}">${fmt(b.price)}</button>`);
+      return `<div class="pf-bike-card ${owned ? 'owned' : ''} ${active ? 'active' : ''}">
+        <b>${b.name} ${active ? '· 当前座驾' : ''}</b>
+        <small>${b.desc}</small>
+        <div class="pf-statline"><span>极速 <b>${Math.round(st.max * 3.6)}</b></span><span>冲刺 <b>${Math.round(st.boost * 3.6)}</b></span><span>加速 <b>${st.accel.toFixed(2)}×</b></span><span>操控 <b>${st.turn.toFixed(2)}</b></span><span>跳跃 <b>${st.jump.toFixed(1)}</b></span></div>
+        <div class="pf-bike-actions">
+          ${owned ? `<button class="v2-btn sm" data-b="ride" data-id="${id}">骑上它</button>` : ''}
+          ${owned && !active ? `<button class="v2-btn sm ghost" data-b="wear" data-id="${id}">设为座驾</button>` : ''}
+          ${act}
+        </div>
+      </div>`;
+    }).join('');
+
+    this._show('garage', '地下车库 · 车行', '提车、改装升级、购买新车与单车——全部自动保存', `
       <h3 class="v2-h">我的车库</h3><div class="g-grid">${ownedHtml}</div>
-      <h3 class="v2-h">车行 · 购车</h3><div class="s-grid">${shopHtml}</div>`);
+      <h3 class="v2-h">车行 · 购车</h3><div class="s-grid">${shopHtml}</div>
+      <h3 class="v2-h">单车行 · 10 种自行车</h3><div class="pf-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${bikeHtml}</div>`);
+
+    this.bodyEl.querySelectorAll('button[data-b]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.b, id = btn.dataset.id;
+        if (act === 'buy') {
+          const res = eco.buyBike(id);
+          if (!res.ok) { g.hud.toast({ title: '买不了', sub: res.reason, icon: 'coin', variant: 'banana', duration: 1500 }); g.audio.sfxClick(); return; }
+          eco.setActiveBike(id);
+          g.audio.sfxCash();
+          g.lastHappyT = g.elapsed;
+          g.hud.toast({ title: `买下了${BIKE_TYPES[id].name}！`, sub: '已设为默认座驾，点击「骑上它」立即出发', icon: 'bike', variant: 'combo', duration: 2400 });
+          this.openGarage();
+        } else if (act === 'wear') {
+          eco.setActiveBike(id);
+          g.audio.sfxButton();
+          this.openGarage();
+        } else if (act === 'ride') {
+          this.close();
+          g._takeOwnedBike(id);
+        }
+      });
+    });
 
     this.bodyEl.querySelectorAll('button[data-g]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -268,6 +321,301 @@ export class GameMenus {
     const againBtn = this.bodyEl.querySelector('#arc-again');
     if (stopBtn) stopBtn.style.display = 'none';
     if (againBtn) againBtn.style.display = '';
+  }
+
+  /* ====================== 4.0 profile: growth / collection / achievements / races / save ====================== */
+  openProfile(tab = 'growth') {
+    const g = this.game;
+    const eco = g.economy;
+    const prog = g.progression;
+    const tabs = [['growth', '成长'], ['collection', '图鉴'], ['achievements', '成就'], ['races', '比赛'], ['jobs', '职业'], ['save', '存档']];
+    const tabBar = `<div class="pf-tabs">${tabs.map(([id, label]) => `<button type="button" class="pf-tab ${id === tab ? 'active' : ''}" data-pf-tab="${id}">${label}${id === 'achievements' ? ` <small>${g.achievements.unlockedCount()}/${ACHIEVEMENTS.length}</small>` : id === 'races' ? ` <small>${RACES.length}</small>` : ''}</button>`).join('')}</div>`;
+    let title = '鹈鹕成长档案', sub = '完成任务、比赛、收集与探索获取经验值，解锁技能点与城市图鉴', html = '';
+    if (tab === 'growth') html = this._profileGrowthHtml();
+    else if (tab === 'collection') { title = '城市收集图鉴'; html = this._profileCollectionHtml(); }
+    else if (tab === 'achievements') { title = '城市成就'; html = this._profileAchievementsHtml(); }
+    else if (tab === 'races') { title = '城市竞速联赛'; sub = '6 项正式比赛 · AI 对手 · 实时排名 · 计时与奖励'; html = this._profileRacesHtml(); }
+    else if (tab === 'jobs') { title = '城市职业介绍所'; sub = '出租车司机 · 快递配送 —— 真实接单、载客 / 取送、计时与奖励'; html = this._profileJobsHtml(); }
+    else if (tab === 'save') { title = '存档管理'; sub = `版本化存档 v${SAVE_VERSION} · 支持导出 / 导入与旧版迁移`; html = this._profileSaveHtml(); }
+    this._show('profile', title, sub, `${tabBar}<div class="pf-body">${html}</div>`);
+    this.bodyEl.querySelectorAll('[data-pf-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => { g.audio.sfxClick(); this.openProfile(btn.dataset.pfTab); });
+    });
+    this.bodyEl.querySelectorAll('button[data-pf-act]').forEach((btn) => {
+      btn.addEventListener('click', () => this._profileAction(btn.dataset.pfAct, btn.dataset.id, btn));
+    });
+    const importFile = this.bodyEl.querySelector('#pf-import-file');
+    if (importFile) {
+      importFile.addEventListener('change', () => {
+        const f = importFile.files?.[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const ta = this.bodyEl.querySelector('#pf-import-text');
+          if (ta) ta.value = String(reader.result || '');
+          g.hud.toast({ title: '已读取存档文件', sub: '点击「导入存档」确认导入', icon: 'book', variant: 'info', duration: 1800 });
+        };
+        reader.readAsText(f);
+      });
+    }
+  }
+
+  _profileGrowthHtml() {
+    const g = this.game;
+    const prog = g.progression;
+    const mods = prog.mods();
+    const xp = xpProgress(prog.level, prog.xp);
+    const hero = `<div class="pf-hero">
+      <div class="pf-lv">Lv.${prog.level}</div>
+      <div class="pf-hero-main">
+        <b>经验值 ${Math.floor(prog.xp)} / ${xp.need || 'MAX'} ${prog.level >= prog.maxLevel ? '· 已满级' : ''}</b>
+        <div class="pf-xpbar"><span style="width:${Math.round(xp.frac * 100)}%"></span></div>
+        <small>生命上限 ${mods.maxLives} ❤ · 步行速度 ×${mods.runSpeedMul.toFixed(2)} · 自行车操控 ×${mods.bikeTurnMul.toFixed(2)} · 汽车极速 ×${mods.driveTopMul.toFixed(2)} · 跳跃 ×${mods.jumpMul.toFixed(2)}</small>
+      </div>
+      <div class="pf-sp">技能点 ${prog.skillPoints}</div>
+    </div>`;
+    const branches = Object.entries(SKILL_BRANCHES).map(([bid, br]) => {
+      const skills = SKILL_TREE.filter((sk) => sk.branch === bid);
+      const cards = skills.map((sk) => {
+        const lv = prog.skillLevel(sk.id);
+        const maxed = lv >= sk.max;
+        const req = prog.unlockRequirement(sk.id);
+        const pips = Array.from({ length: sk.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+        const btn = maxed
+          ? '<span class="pf-lock" style="color:#86efac">✓ 已满级</span>'
+          : req
+            ? `<span class="pf-lock">${req}</span>`
+            : `<button class="v2-btn sm" data-pf-act="skill" data-id="${sk.id}">解锁 Lv.${lv + 1} · ${sk.cost} 技能点</button>`;
+        return `<div class="pf-skill ${maxed ? 'maxed' : ''}" style="--pf-col:${br.color}">
+          <div class="pf-skill-top"><span class="pf-skill-ico">${iconSvg(sk.icon)}</span><b>${sk.name}</b><span class="pf-pips">${pips}</span></div>
+          <p>${sk.desc}</p>
+          <small>${sk.perLevel}</small>
+          ${btn}
+        </div>`;
+      }).join('');
+      return `<div class="pf-branch-title"><i style="background:${br.color}"></i>${br.label}</div><div class="pf-skill-grid">${cards}</div>`;
+    }).join('');
+    return hero + branches + `<p class="pf-note">💡 每次升级获得 1 点技能点（部分成就额外奖励技能点）。奔跑、自行车、汽车、跳跃与生命值各有 3 级强化，特殊技能包含二段跳、疾风冲刺与浴火重生。</p>`;
+  }
+
+  _profileCollectionHtml() {
+    const g = this.game;
+    const eco = g.economy;
+    const col = eco.data.collection;
+    const st = eco.data.stats;
+    const fishCards = FISH_BOOK.map((f) => {
+      const n = st.fish ? (st[`${f.id}Fish`] || 0) : 0;
+      const count = f.id === 'small' ? (st.fish || 0) : (st[`${f.id}Fish`] || 0);
+      return `<div class="pf-item ${count > 0 ? 'got' : ''}"><b>${f.name}</b><small>${f.desc}</small><div class="pf-statline"><span>已收集 <b>${count}</b> 条</span></div></div>`;
+    }).join('');
+    const chestCards = CHEST_DEFS.map((c) => {
+      const got = Boolean(col.chests[c.id]);
+      return `<div class="pf-item ${got ? 'got' : 'locked'}"><b>${got ? c.name : '？？？隐藏宝箱'}</b><small>${got ? '已开启 ✓' : `线索：${c.hint}`}</small></div>`;
+    }).join('');
+    const souvenirCards = SOUVENIR_DEFS.map((sv) => {
+      const got = Boolean(col.souvenirs[sv.id]);
+      return `<div class="pf-item ${got ? 'got' : 'locked'}"><b>${got ? sv.name : '？？？纪念品'}</b><small>${got ? '已收入图鉴 ✓' : `线索：${sv.hint}`}</small></div>`;
+    }).join('');
+    const specialCards = SPECIAL_VEHICLE_DEFS.map((sp) => {
+      const got = Boolean(col.specialVehicles[sp.id]);
+      return `<div class="pf-item ${got ? 'got' : 'locked'}"><b>${got ? sp.name : '？？？特殊载具'}</b><small>${got ? sp.desc : `线索：${sp.hint}`}</small></div>`;
+    }).join('');
+    const bikeCards = BIKE_ORDER.map((id) => {
+      const b = BIKE_TYPES[id];
+      const owned = eco.ownsBike(id);
+      const ridden = Boolean(eco.data.bikes.ridden?.[id]);
+      return `<div class="pf-item ${owned || ridden ? 'got' : 'locked'}"><b>${owned || ridden ? b.name : '？？？' + (b.special ? '特殊自行车' : '自行车')}</b><small>${owned ? '已拥有' : ridden ? '曾骑过 · 未拥有' : b.special ? `线索：${'海角灯塔旁'}` : `售价 ¥${b.price}`}</small></div>`;
+    }).join('');
+    const hiddenTotal = ACHIEVEMENTS.filter((a) => a.hidden).length;
+    const hiddenGot = ACHIEVEMENTS.filter((a) => a.hidden && g.achievements.isUnlocked(a.id)).length;
+    const bar = (got, total) => `<span class="pf-secbar"><span style="width:${Math.round(got / Math.max(1, total) * 100)}%"></span></span><span class="pf-count">${got} / ${total}</span>`;
+    const chestN = Object.values(col.chests).filter(Boolean).length;
+    const souvN = Object.values(col.souvenirs).filter(Boolean).length;
+    const specN = Object.values(col.specialVehicles).filter(Boolean).length;
+    const bikeN = (eco.data.bikes.owned || []).length;
+    return `
+      <div class="pf-sec"><h4>🐟 鱼类图鉴</h4>${bar(FISH_BOOK.filter((f) => (f.id === 'small' ? st.fish : st[`${f.id}Fish`]) > 0).length, FISH_BOOK.length)}</div>
+      <div class="pf-grid">${fishCards}</div>
+      <div class="pf-sec"><h4>📦 隐藏宝箱</h4>${bar(chestN, CHEST_DEFS.length)}</div>
+      <div class="pf-grid">${chestCards}</div>
+      <div class="pf-sec"><h4>🏙 城市纪念品</h4>${bar(souvN, SOUVENIR_DEFS.length)}</div>
+      <div class="pf-grid">${souvenirCards}</div>
+      <div class="pf-sec"><h4>✨ 特殊载具</h4>${bar(specN, SPECIAL_VEHICLE_DEFS.length)}</div>
+      <div class="pf-grid">${specialCards}</div>
+      <div class="pf-sec"><h4>🚲 自行车图鉴</h4>${bar(bikeN, BIKE_ORDER.length)}</div>
+      <div class="pf-grid">${bikeCards}</div>
+      <div class="pf-sec"><h4>🏆 隐藏成就</h4>${bar(hiddenGot, hiddenTotal)}</div>
+      <p class="pf-note">💡 宝箱与特殊载具靠近后按 F 互动；纪念品走上去自动收集；金鱼与鱼王在街道上收集。集齐纪念品与宝箱还能解锁额外成就与技能点！</p>`;
+  }
+
+  _profileAchievementsHtml() {
+    const g = this.game;
+    const mgr = g.achievements;
+    const sum = mgr.summary();
+    const catBar = `<div class="pf-ach-cat">${Object.entries(ACH_CATEGORIES).map(([id, c]) => {
+      const cc = sum.cats[id] || { unlocked: 0, total: 0 };
+      return `<span class="pf-tab" style="pointer-events:none;border-color:${c.color}55;color:${c.color}">${c.label} ${cc.unlocked}/${cc.total}</span>`;
+    }).join('')}<span class="pf-tab" style="pointer-events:none">总进度 ${sum.unlocked}/${sum.total}</span></div>`;
+    const groups = Object.keys(ACH_CATEGORIES).map((cat) => {
+      const defs = ACHIEVEMENTS.filter((a) => a.cat === cat);
+      const rows = defs.map((def) => {
+        const rec = mgr.data[def.id] || { progress: 0, unlocked: false };
+        const hiddenLocked = def.hidden && !rec.unlocked;
+        const p = Math.min(def.target, rec.progress || 0);
+        const pct = Math.round(p / def.target * 100);
+        const col = ACH_CATEGORIES[cat].color;
+        return `<div class="pf-ach ${rec.unlocked ? 'unlocked' : ''}" style="--ac-col:${col}">
+          <span class="pf-ach-ico">${iconSvg(hiddenLocked ? 'sparkles' : def.icon)}</span>
+          <div><b>${hiddenLocked ? '？？？隐藏成就' : def.name}${hiddenLocked ? '' : ` <small style="display:inline;opacity:.6">· +¥${def.reward.coins}${def.reward.xp ? ` · +${def.reward.xp} EXP` : ''}${def.reward.sp ? ' · 技能点+1' : ''}</small>`}</b>
+            <small>${hiddenLocked ? '完成某种特殊条件后揭晓' : def.desc}</small>
+            ${!rec.unlocked && !hiddenLocked ? `<div class="pf-achbar"><span style="width:${pct}%"></span></div>` : ''}
+          </div>
+          <span class="pf-ach-state ${rec.unlocked ? 'done' : ''}">${rec.unlocked ? '✓ 已解锁' : hiddenLocked ? '隐藏' : `${Math.floor(p)} / ${def.target}`}</span>
+        </div>`;
+      }).join('');
+      return `<div class="pf-sec"><h4 style="color:${ACH_CATEGORIES[cat].color}">${ACH_CATEGORIES[cat].label}成就</h4><span class="pf-count">${defs.filter((d) => mgr.isUnlocked(d.id)).length} / ${defs.length}</span></div>${rows}`;
+    }).join('');
+    return catBar + groups;
+  }
+
+  _profileRacesHtml() {
+    const g = this.game;
+    const reqLabel = { any: '任意载具', bike: '自行车', car: '汽车' };
+    const activeId = g.races.activeId();
+    const cards = RACES.map((def) => {
+      const rec = g.economy.raceRecord(def.id);
+      const isActive = activeId === def.id;
+      const total = Math.round(def.cps.reduce((sum, cp, i) => {
+        const a = i === 0 ? def.start : def.cps[i - 1];
+        return sum + Math.hypot(cp.x - a.x, cp.z - a.z);
+      }, 0));
+      const recordTxt = rec && rec.best != null ? `最佳 ${rec.best.toFixed(1)}s · 最佳名次 第${rec.bestRank}名 · 夺冠 ${rec.wins || 0} 次` : '尚未完成过';
+      return `<div class="pf-race ${isActive ? 'active' : ''}" style="--rc-col:${def.color}">
+        <span class="pf-race-ico">${iconSvg(def.icon)}</span>
+        <div class="pf-race-main">
+          <b>${def.name}</b><span class="pf-race-tag">${reqLabel[def.req]} · ${def.cps.length} 检查点 · ${total}m · 限时 ${def.timeLimit}s</span>
+          <p>${def.desc}</p>
+          <small>🏁 ${recordTxt}</small>
+        </div>
+        <div class="pf-race-side">
+          <span class="pf-reward">+¥${def.reward} · +${def.xp} EXP</span>
+          ${isActive
+            ? `<button class="v2-btn sm warn" data-pf-act="race-abandon" data-id="${def.id}">放弃比赛</button>`
+            : `<button class="v2-btn sm" data-pf-act="race-start" data-id="${def.id}">开始比赛</button>`}
+        </div>
+      </div>`;
+    }).join('');
+    return cards + `<p class="pf-note">💡 点击「开始比赛」后会直接把你和比赛载具送到起点（汽车赛由赛事方提供跑车，自行车赛使用你当前选中的座驾），3-2-1 后与 AI 对手同时出发。按名次发放金币与经验，并在「成就」中记录冠军次数。</p>`;
+  }
+
+  _profileJobsHtml() {
+    const g = this.game;
+    const st = g.economy.data.stats;
+    const activeId = g.jobs?.activeId();
+    const raceBusy = Boolean(g.races?.isActive());
+    const rec = {
+      taxi: { line: `已完成 ${st.taxiFares || 0} 单载客 · 累计收入 ¥${st.taxiEarned || 0}`, extra: '公司可派出出租车到最近的空路边（借用，收工后自动归还）' },
+      delivery: { line: `已完成 ${st.deliveries || 0} 单配送 · 累计收入 ¥${st.deliveryEarned || 0} · 最高连击 ×${st.bestCombo || 0}`, extra: '没有载具时会借你一辆电动自行车（收工后归还）' },
+    };
+    const cards = Object.values(JOBS).map((def) => {
+      const isActive = activeId === def.id;
+      const cur = isActive ? g.jobs.hudInfo() : null;
+      return `<div class="pf-race ${isActive ? 'active' : ''}" style="--rc-col:${def.color}">
+        <span class="pf-race-ico">${iconSvg(def.icon)}</span>
+        <div class="pf-race-main">
+          <b>${def.name}</b><span class="pf-race-tag">${def.id === 'taxi' ? '需要出租车' : '自行车 / 汽车均可'}</span>
+          <p>${def.desc}</p>
+          <small>📈 ${rec[def.id].line}<br/>💡 ${def.hint} · ${rec[def.id].extra}</small>
+        </div>
+        <div class="pf-race-side">
+          ${isActive
+            ? `${cur ? `<span class="pf-reward">${cur.reward || ''}</span>` : ''}<button class="v2-btn sm warn" data-pf-act="job-stop" data-id="${def.id}">结束工作</button>`
+            : `<button class="v2-btn sm ${raceBusy ? 'off' : ''}" data-pf-act="job-start" data-id="${def.id}" ${raceBusy ? 'disabled' : ''}>开始接单</button>`}
+        </div>
+      </div>`;
+    }).join('');
+    return cards + `<p class="pf-note">💡 工作中 HUD 左侧会显示职业追踪面板（状态 / 距离 / 倒计时 / 预计收入），雷达与 3D 光柱会指向乘客与目的地。按 K →「职业」可随时收工；开始比赛会先结束当前工作。载客与配送订单都会奖励金币、经验并计入职业成就（出租车新星 / 金牌司机 / 配送新手 / 闪送之王 / 连击达人）。</p>`;
+  }
+
+  _profileSaveHtml() {
+    const g = this.game;
+    const eco = g.economy;
+    const mig = eco.migratedFrom ? `（本次已从旧存档 ${eco.migratedFrom.key} v${eco.migratedFrom.version} 自动迁移）` : '';
+    const exportStr = g.saveSystem.exportString();
+    return `
+      <div class="pf-hero"><div class="pf-hero-main"><b>本地存档 v${SAVE_VERSION} ${eco.storageOk ? '· 正常' : '· localStorage 不可用（仅本次会话有效）'}</b>
+        <small>存档包含：等级 / 经验 / 技能、金币、车辆与自行车、任务与比赛记录、收集图鉴、成就、服装、设置、最高分${mig}</small></div></div>
+      <div class="pf-sec"><h4>导出存档</h4><span class="pf-count">${exportStr.length} 字符</span></div>
+      <textarea class="pf-textarea" id="pf-export-text" readonly>${exportStr}</textarea>
+      <div class="pf-save-row">
+        <button class="v2-btn sm" data-pf-act="save-download">下载存档文件</button>
+        <button class="v2-btn sm ghost" data-pf-act="save-copy">复制到剪贴板</button>
+      </div>
+      <div class="pf-sec"><h4>导入存档</h4><span class="pf-count">支持旧版 v2 / v3 存档自动迁移</span></div>
+      <textarea class="pf-textarea" id="pf-import-text" placeholder="把导出的存档 JSON 粘贴到这里，或点击下方按钮选择存档文件…"></textarea>
+      <div class="pf-save-row">
+        <button class="v2-btn sm" data-pf-act="save-import">导入存档</button>
+        <label class="v2-btn sm ghost" style="cursor:pointer">选择存档文件…<input type="file" id="pf-import-file" accept="application/json,.json" style="display:none" /></label>
+      </div>
+      <p class="pf-note">⚠️ 导入会覆盖当前角色档案、设置与最高分（导入前建议先导出一份备份）。旧版 pelican_roundabout_profile_v2 存档会在首次启动时自动升级到 v${SAVE_VERSION}。</p>`;
+  }
+
+  _profileAction(act, id, btn) {
+    const g = this.game;
+    if (act === 'skill') {
+      const res = g.progression.unlock(id);
+      if (!res.ok) {
+        g.hud.toast({ title: '无法解锁', sub: res.reason, icon: 'info', variant: 'banana', duration: 1600 });
+        g.audio.sfxClick();
+        return;
+      }
+      const def = res.skill;
+      g.audio.sfxPowerUp?.('boost');
+      g.audio.sfxCash?.();
+      g.hud.toast({ title: `技能解锁：${def.name} Lv.${res.level}`, sub: def.perLevel, icon: def.icon, variant: 'combo', duration: 2600 });
+      if (id === 'vitality') g.player.lives = Math.min(g.maxLives(), g.player.lives + 1);
+      g.hud.setMaxLives(g.maxLives());
+      g.hud.setLives(g.player.lives, false);
+      g.lastHappyT = g.elapsed;
+      this.openProfile('growth');
+    } else if (act === 'job-start') {
+      this.close();
+      const res = g.jobs.start(id);
+      if (!res.ok) g.hud.toast({ title: '无法开始工作', sub: res.reason || '', icon: 'info', variant: 'banana', duration: 2000 });
+    } else if (act === 'job-stop') {
+      g.jobs.abandon();
+      this.openProfile('jobs');
+    } else if (act === 'race-start') {
+      this.close();
+      const res = g.races.start(id);
+      if (!res.ok) g.hud.toast({ title: '无法开始比赛', sub: res.reason || '', icon: 'info', variant: 'banana', duration: 1800 });
+    } else if (act === 'race-abandon') {
+      g.races.abandon();
+      this.openProfile('races');
+    } else if (act === 'save-download') {
+      const filename = g.saveSystem.download();
+      g.hud.toast({ title: '已导出存档', sub: filename, icon: 'check', variant: 'combo', duration: 2200 });
+    } else if (act === 'save-copy') {
+      const ta = this.bodyEl.querySelector('#pf-export-text');
+      const text = ta ? ta.value : g.saveSystem.exportString();
+      const done = () => g.hud.toast({ title: '已复制到剪贴板', sub: '妥善保存这份存档文本吧', icon: 'check', variant: 'combo', duration: 1800 });
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => { if (ta) { ta.select(); document.execCommand?.('copy'); done(); } });
+      else if (ta) { ta.select(); document.execCommand?.('copy'); done(); }
+    } else if (act === 'save-import') {
+      const ta = this.bodyEl.querySelector('#pf-import-text');
+      const text = (ta?.value || '').trim();
+      if (!text) { g.hud.toast({ title: '没有可导入的内容', sub: '请先粘贴存档 JSON 或选择存档文件', icon: 'info', variant: 'banana', duration: 1800 }); return; }
+      this.close();
+      try {
+        g.saveSystem.importString(text);
+        g.hud.toast({ title: '存档导入成功！', sub: `已恢复 Lv.${g.progression.level} 的鹈鹕档案 · v${SAVE_VERSION}`, icon: 'check', variant: 'golden', duration: 2800 });
+        g.audio.sfxMissionComplete?.();
+      } catch (err) {
+        g.hud.toast({ title: '存档导入失败', sub: err?.message || '存档格式不正确', icon: 'close', variant: 'wanted', duration: 2800 });
+        g.audio.sfxClick();
+      }
+    }
+    void btn;
   }
 
   /* ------------------------------ Bail / jail ------------------------------ */

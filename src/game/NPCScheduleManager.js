@@ -172,6 +172,7 @@ export class NPCScheduleManager {
         p.schedWait = 0;
         p.schedHidden = false;
         p.fleeT = 0; p.chatT = 0; p.pauseT = 0; p.photoT = 0;
+        p.jobPin = false; p.jobState = null; p.jobTarget = null;
       }
     }
     const life = this.game.cityLife;
@@ -280,6 +281,7 @@ export class NPCScheduleManager {
         continue;
       }
       if (!p.ambient) continue;
+      if (p.jobPin) continue;
       let zone = this._chooseZone(p, phase, densities);
       if (zone === 'festival' && !this.zoneRoutes.festival.length) zone = 'commercial';
       const hidden = zone === 'home' && phase === 'night';
@@ -335,6 +337,8 @@ export class NPCScheduleManager {
         continue;
       }
       if (!p.ambient) continue;
+      // 4.1 city jobs: pedestrians pinned as taxi passengers are driven by JobsManager
+      if (p.jobPin) { active++; zones.job = (zones.job || 0) + 1; continue; }
       let zone = this._chooseZone(p, phase, dens);
       if (zone === 'festival' && !this.zoneRoutes.festival.length) zone = 'commercial';
       const hide = zone === 'home' && phase === 'night';

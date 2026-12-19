@@ -105,6 +105,11 @@ export class CityGrid {
     this.time = 0;
     this._signalTimer = 0;
     this._signalPhase = -1;
+    // 4.1: demand-actuated (adaptive) signal controller — one global phase pair for the grid.
+    // phase: 0 NS green, 1 NS yellow, 2 EW green, 3 EW yellow.
+    this._sig = {
+      phase: 0, t: 0, demand: { z: 0, x: 0 }, priority: null, night: false, switches: 0,
+    };
     this._wallParts = [];
     this._roofParts = new Map();
     this._awningParts = [];
@@ -960,17 +965,99 @@ export class CityGrid {
     this._updateSignals(true);
   }
 
+  /* ---- 4.1 adaptive (actuated) traffic signals ---- */
+
+  /** TrafficManager feeds the number of vehicles approaching each axis every frame. */
+  setSignalDemand(zCount = 0, xCount = 0) {
+    const d = this._sig.demand;
+    d.z = Math.max(0, Math.min(99, Math.floor(zCount)));
+    d.x = Math.max(0, Math.min(99, Math.floor(xCount)));
+  }
+
+  /** Emergency pre-emption: give (or keep) green for the requested axis. null = normal. */
+  setSignalPriority(axis) {
+    this._sig.priority = axis === 'z' || axis === 'x' ? axis : null;
+  }
+
+  /** Night-time shorter cycle (lower traffic). */
+  setSignalNight(on) {
+    this._sig.night = Boolean(on);
+  }
+
+  _signalTiming() {
+    return this._sig.night
+      ? { min: 2.2, soft: 3.4, max: 4.6, yellow: 0.9 }
+      : { min: 3.2, soft: 4.8, max: 6.6, yellow: 1.0 };
+  }
+
+  /**
+   * Actuated controller steps:
+   *  - green extends while cars keep arriving on the green axis, up to `max`
+   *  - gap-out: if no more cars are approaching the green axis after `min`,
+   *    and the cross axis is waiting, the light switches early
+   *  - if the green axis is completely empty after `soft`, it also yields
+   *  - emergency vehicles approaching on the cross axis force an early switch,
+   *    while an emergency on the green axis extends the green to `max`
+   */
+  _updateSignalLogic(dt) {
+    const s = this._sig;
+    const tm = this._signalTiming();
+    s.t += dt;
+    const greenAxis = s.phase === 0 ? 'z' : s.phase === 2 ? 'x' : null;
+    if (greenAxis) {
+      const own = s.demand[greenAxis];
+      const otherAxis = greenAxis === 'z' ? 'x' : 'z';
+      const other = s.demand[otherAxis];
+      const prio = s.priority;
+      let switchNow = false;
+      if (prio && prio !== greenAxis) {
+        if (s.t >= tm.min) switchNow = true;
+      } else if (prio === greenAxis) {
+        if (s.t >= tm.max) switchNow = true;
+      } else if (s.t >= tm.max) {
+        switchNow = true;
+      } else if (s.t >= tm.min) {
+        if (own === 0 && other > 0) switchNow = true;
+        else if (own === 0 && s.t >= tm.soft) switchNow = true;
+      }
+      if (switchNow) {
+        s.phase = greenAxis === 'z' ? 1 : 3;
+        s.t = 0;
+        s.switches++;
+        this._updateSignals(true);
+      }
+    } else if (s.t >= tm.yellow) {
+      s.phase = s.phase === 1 ? 2 : 0;
+      s.t = 0;
+      s.switches++;
+      this._updateSignals(true);
+    }
+  }
+
   /** Current signal colour for a traffic axis ('z' = north-south, 'x' = east-west). */
   signalState(axis) {
-    const t = ((this.time % 12) + 12) % 12;
-    if (axis === 'z') return t < 5 ? 'green' : t < 6 ? 'yellow' : 'red';
-    return t < 6 ? 'red' : t < 11 ? 'green' : 'yellow';
+    const ph = this._sig.phase;
+    if (ph === 0) return axis === 'z' ? 'green' : 'red';
+    if (ph === 1) return axis === 'z' ? 'yellow' : 'red';
+    if (ph === 2) return axis === 'x' ? 'green' : 'red';
+    return axis === 'x' ? 'yellow' : 'red';
+  }
+
+  /** Snapshot for tests / HUD diagnostics. */
+  signalInfo() {
+    const s = this._sig;
+    const axis = s.phase === 0 || s.phase === 1 ? 'z' : 'x';
+    return {
+      phase: s.phase, greenAxis: s.phase < 2 ? 'z' : 'x', t: +s.t.toFixed(2),
+      z: this.signalState('z'), x: this.signalState('x'),
+      demand: { ...s.demand }, priority: s.priority, night: s.night, switches: s.switches,
+      timing: this._signalTiming(),
+    };
   }
 
   _updateSignals(force = false) {
-    // 12 s cycle: NS green 5s → NS yellow 1s → EW green 5s → EW yellow 1s
-    const t = this.time % 12;
-    const phase = t < 5 ? 0 : t < 6 ? 1 : t < 11 ? 2 : 3;
+    // lamp colours follow the adaptive controller's current phase
+    const phase = this._sig.phase;
     if (!force && phase === this._signalPhase) return;
     this._signalPhase = phase;
     const RED = 0xff4b3e, YEL = 0xffc83d, GRN = 0x39e07a, OFF_R = 0x4a2020, OFF_Y = 0x4a3d18, OFF_G = 0x17402a;
@@ -1321,10 +1408,6 @@ export class CityGrid {
       s.canopy.rotation.x = Math.cos(this.time * s.speed * 0.8 + s.phase) * s.amp * 0.6;
     }
     if (this.fishStatue) this.fishStatue.rotation.y = Math.sin(this.time * 0.55) * 0.5;
-    this._signalTimer -= dt;
-    if (this._signalTimer <= 0) {
-      this._signalTimer = 0.2;
-      this._updateSignals();
-    }
+    this._updateSignalLogic(dt);
   }
 }

@@ -1,0 +1,230 @@
+/**
+ * Pelican City Ride 4.0 — versioned save data & migrations (pure module).
+ *
+ * Kept free of THREE / DOM imports so the migration chain, validation and
+ * export/import payloads can be unit-tested directly in Node.
+ *
+ * Storage layout:
+ *   pelican_roundabout_profile_v4   ← current profile (has `saveVersion: 4`)
+ *   pelican_roundabout_profile_v2   ← legacy 2.x / 3.x profile, migrated on first load
+ */
+export const SAVE_KEY = 'pelican_roundabout_profile_v4';
+export const LEGACY_KEYS = ['pelican_roundabout_profile_v2'];
+export const SAVE_VERSION = 4;
+export const MAX_LEVEL = 30;
+export const EXPORT_SIGNATURE = 'pelican-city-ride-save';
+
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+const int = (v, fallback = 0, min = -Infinity) => Math.max(min, Math.floor(num(v, fallback)));
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+export function defaultStats() {
+  return {
+    earned: 0, spent: 0, fish: 0,
+    goldenFish: 0, specialFish: 0,
+    chests: 0, souvenirs: 0,
+    racesRun: 0, racesWon: 0,
+    raceWins: {},
+    visits: {},
+    missionCount: 0,
+    // 4.1 city jobs
+    taxiFares: 0, taxiEarned: 0,
+    deliveries: 0, deliveryEarned: 0, bestCombo: 0,
+  };
+}
+
+export function defaultRecords() {
+  return {
+    driftBest: 0, raceBest: null, escapeBest: null, totalEarned: 0,
+    ko: 0, deliveries: 0, arrests: 0, bailPaid: 0,
+    bestSpeed: 0, driftTotal: 0, flyovers: 0, escapes: 0, punches: 0,
+    walkDist: 0, bikeDist: 0, driveDist: 0, airTime: 0, bikeJumps: 0,
+  };
+}
+
+export function defaultProfile() {
+  return {
+    saveVersion: SAVE_VERSION,
+    coins: 500,
+    owned: [], // [{ id, type, variant, upgrades: { engine, handling, armor } }]
+    outfit: 'classic',
+    outfits: ['classic'],
+    missions: {}, // id -> { done, times, best }
+    records: defaultRecords(),
+    stats: defaultStats(),
+    _nextOwnedId: 1,
+    progression: { level: 1, xp: 0, skillPoints: 0, skills: {} },
+    bikes: { owned: ['standard'], active: 'standard', ridden: { standard: true } },
+    collection: { chests: {}, souvenirs: {}, specialVehicles: {} },
+    achievements: {}, // id -> { unlocked: true, progress, t }
+    raceRecords: {}, // id -> { best, bestRank, wins, runs }
+  };
+}
+
+/** v2 (2.x / 3.x legacy save without saveVersion) → v3: add growth, bikes, collection, achievements, races. */
+function migrate2to3(p) {
+  const d = defaultProfile();
+  p.progression = isObj(p.progression) ? p.progression : d.progression;
+  p.bikes = isObj(p.bikes) ? p.bikes : d.bikes;
+  p.collection = isObj(p.collection) ? p.collection : d.collection;
+  p.achievements = isObj(p.achievements) ? p.achievements : {};
+  p.raceRecords = isObj(p.raceRecords) ? p.raceRecords : {};
+  return p;
+}
+
+/** v3 → v4: richer stats (race wins per race, landmark visits) and record counters. */
+function migrate3to4(p) {
+  const s = isObj(p.stats) ? p.stats : {};
+  if (!isObj(s.raceWins)) s.raceWins = {};
+  if (!isObj(s.visits)) s.visits = {};
+  if (!Number.isFinite(s.racesRun)) s.racesRun = 0;
+  if (!Number.isFinite(s.racesWon)) s.racesWon = 0;
+  p.stats = s;
+  return p;
+}
+
+const MIGRATIONS = {
+  2: migrate2to3,
+  3: migrate3to4,
+};
+
+/** Deep-normalise a profile so missing / malformed fields can never crash the game. */
+export function normalizeProfile(input) {
+  const d = defaultProfile();
+  const p = isObj(input) ? input : {};
+  const out = clone(d);
+  out.saveVersion = SAVE_VERSION;
+  out.coins = int(p.coins, d.coins, 0);
+  out.outfit = typeof p.outfit === 'string' ? p.outfit : 'classic';
+  out.outfits = Array.isArray(p.outfits) && p.outfits.length ? p.outfits.filter((x) => typeof x === 'string') : ['classic'];
+  if (!out.outfits.includes('classic')) out.outfits.unshift('classic');
+  out.owned = Array.isArray(p.owned) ? p.owned.filter(isObj).map((o) => ({
+    id: int(o.id, 1, 1),
+    type: typeof o.type === 'string' ? o.type : 'sedan',
+    variant: int(o.variant, 0, 0),
+    upgrades: {
+      engine: int(o.upgrades?.engine, 0, 0),
+      handling: int(o.upgrades?.handling, 0, 0),
+      armor: int(o.upgrades?.armor, 0, 0),
+    },
+  })) : [];
+  out._nextOwnedId = Math.max(int(p._nextOwnedId, 1, 1), ...out.owned.map((o) => o.id + 1));
+  out.missions = isObj(p.missions) ? clone(p.missions) : {};
+  out.records = { ...defaultRecords(), ...(isObj(p.records) ? p.records : {}) };
+  out.stats = { ...defaultStats(), ...(isObj(p.stats) ? p.stats : {}) };
+  if (!isObj(out.stats.raceWins)) out.stats.raceWins = {};
+  if (!isObj(out.stats.visits)) out.stats.visits = {};
+  // progression
+  const pr = isObj(p.progression) ? p.progression : {};
+  out.progression = {
+    level: Math.min(MAX_LEVEL, int(pr.level, 1, 1)),
+    xp: int(pr.xp, 0, 0),
+    skillPoints: int(pr.skillPoints, 0, 0),
+    skills: isObj(pr.skills) ? Object.fromEntries(Object.entries(pr.skills).map(([k, v]) => [k, int(v, 0, 0)])) : {},
+  };
+  // bikes
+  const bk = isObj(p.bikes) ? p.bikes : {};
+  const ownedBikes = Array.isArray(bk.owned) ? bk.owned.filter((x) => typeof x === 'string') : ['standard'];
+  if (!ownedBikes.includes('standard')) ownedBikes.unshift('standard');
+  out.bikes = {
+    owned: [...new Set(ownedBikes)],
+    active: typeof bk.active === 'string' && ownedBikes.includes(bk.active) ? bk.active : 'standard',
+    ridden: isObj(bk.ridden) ? { ...bk.ridden } : { standard: true },
+  };
+  if (!out.bikes.ridden.standard) out.bikes.ridden.standard = true;
+  // collection
+  const col = isObj(p.collection) ? p.collection : {};
+  out.collection = {
+    chests: isObj(col.chests) ? { ...col.chests } : {},
+    souvenirs: isObj(col.souvenirs) ? { ...col.souvenirs } : {},
+    specialVehicles: isObj(col.specialVehicles) ? { ...col.specialVehicles } : {},
+  };
+  out.achievements = isObj(p.achievements) ? clone(p.achievements) : {};
+  out.raceRecords = isObj(p.raceRecords) ? clone(p.raceRecords) : {};
+  return out;
+}
+
+/**
+ * Migrate any legacy profile (raw object) up to the current save version.
+ * Older saves (v2, no `saveVersion`) go through each migration in order.
+ */
+export function migrateProfile(raw) {
+  if (!isObj(raw)) return defaultProfile();
+  let version = Number.isFinite(raw.saveVersion) ? Math.floor(raw.saveVersion) : 2;
+  if (version > SAVE_VERSION) {
+    // Save from a newer build: keep what we understand instead of discarding it.
+    return normalizeProfile(raw);
+  }
+  let data = clone(raw);
+  while (version < SAVE_VERSION) {
+    const fn = MIGRATIONS[version];
+    if (fn) data = fn(data);
+    version++;
+    data.saveVersion = version;
+  }
+  return normalizeProfile(data);
+}
+
+/**
+ * Parse an exported save payload (string or object).
+ * Returns { profile, settings, best, stats } or throws an Error with a readable (Chinese) message.
+ */
+export function parseImportPayload(input) {
+  let obj = input;
+  if (typeof input === 'string') {
+    try {
+      obj = JSON.parse(input);
+    } catch {
+      throw new Error('存档格式错误：不是有效的 JSON 文本');
+    }
+  }
+  if (!isObj(obj)) throw new Error('存档格式错误：缺少存档数据');
+  let profileRaw;
+  let settings = null;
+  let best = null;
+  let stats = null;
+  if (isObj(obj.profile)) {
+    if (obj.game !== undefined && obj.game !== EXPORT_SIGNATURE) throw new Error('这不是 Pelican City Ride 的存档文件');
+    profileRaw = obj.profile;
+    if (isObj(obj.settings)) settings = obj.settings;
+    if (Number.isFinite(obj.best)) best = Math.max(0, Math.floor(obj.best));
+    if (isObj(obj.stats)) stats = obj.stats;
+  } else if (isObj(obj.data) && isObj(obj.data.profile)) {
+    profileRaw = obj.data.profile;
+    if (isObj(obj.data.settings)) settings = obj.data.settings;
+    if (Number.isFinite(obj.data.best)) best = Math.max(0, Math.floor(obj.data.best));
+    if (isObj(obj.data.stats)) stats = obj.data.stats;
+  } else {
+    // A bare profile object (e.g. exported by hand or an older tool)
+    profileRaw = obj;
+  }
+  if (!isObj(profileRaw)) throw new Error('存档格式错误：找不到角色档案');
+  const hasShape = 'coins' in profileRaw || 'saveVersion' in profileRaw || 'progression' in profileRaw || 'owned' in profileRaw;
+  if (!hasShape) throw new Error('存档格式错误：不是有效的角色档案');
+  const profile = migrateProfile(profileRaw);
+  return { profile, settings: settings ? normalizeSettings(settings) : null, best, stats: isObj(stats) ? stats : null };
+}
+
+export function normalizeSettings(s) {
+  const src = isObj(s) ? s : {};
+  return {
+    music: src.music !== false,
+    sfx: src.sfx !== false,
+    quality: ['auto', 'low', 'medium', 'high', 'ultra'].includes(src.quality) ? src.quality : 'auto',
+    leftHanded: src.leftHanded === true,
+  };
+}
+
+/** Build the portable export payload for a profile (settings / best / stats added by SaveSystem). */
+export function buildExportPayload({ profile, settings, best, stats }) {
+  return {
+    game: EXPORT_SIGNATURE,
+    saveVersion: SAVE_VERSION,
+    exportedAt: new Date().toISOString(),
+    profile: clone(profile),
+    settings: settings ? clone(settings) : undefined,
+    best: Number.isFinite(best) ? best : undefined,
+    stats: stats ? clone(stats) : undefined,
+  };
+}

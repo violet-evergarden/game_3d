@@ -1,0 +1,105 @@
+import { describe, it, expect } from 'vitest';
+import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, ACH_CATEGORIES, AchievementsManager, advanceProgress } from '../../src/game/Achievements.js';
+import { defaultProfile } from '../../src/game/saveData.js';
+
+function makeManager() {
+  const eco = {
+    data: defaultProfile(),
+    addCoins(n) { this.data.coins += n; return n; },
+    save() { this.saves = (this.saves || 0) + 1; },
+  };
+  const game = { economy: eco, elapsed: 12.3, xp: 0, addXp(n) { this.xp += n; return n; }, unlocked: [], onAchievementUnlocked(def) { this.unlocked.push(def.id); } };
+  const mgr = new AchievementsManager(game);
+  return { mgr, eco, game };
+}
+
+describe('achievements', () => {
+  it('defines at least 30 achievements across all required categories', () => {
+    expect(ACHIEVEMENTS.length).toBeGreaterThanOrEqual(30);
+    expect(Object.keys(ACH_CATEGORIES)).toEqual(expect.arrayContaining(['explore', 'drive', 'combat', 'collect', 'mission', 'hidden']));
+    const ids = ACHIEVEMENTS.map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const def of ACHIEVEMENTS) {
+      expect(ACHIEVEMENT_BY_ID[def.id]).toBe(def);
+      expect(def.name && def.desc && def.event).toBeTruthy();
+      expect(def.target).toBeGreaterThan(0);
+      expect(def.reward.coins).toBeGreaterThanOrEqual(0);
+      expect(['sum', 'max', 'flag']).toContain(def.metric);
+    }
+    const hidden = ACHIEVEMENTS.filter((a) => a.hidden);
+    expect(hidden.length).toBeGreaterThanOrEqual(3);
+    for (const cat of ['explore', 'drive', 'combat', 'collect', 'mission', 'hidden']) {
+      expect(ACHIEVEMENTS.filter((a) => a.cat === cat).length).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('advanceProgress handles sum / max / flag metrics', () => {
+    const sum = { metric: 'sum', target: 10 };
+    const max = { metric: 'max', target: 10 };
+    const flag = { metric: 'flag', target: 1 };
+    expect(advanceProgress(sum, 0, 4)).toBe(4);
+    expect(advanceProgress(sum, 8, 5)).toBe(10); // clamped to target
+    expect(advanceProgress(max, 5, 3)).toBe(5);
+    expect(advanceProgress(max, 5, 9)).toBe(9);
+    expect(advanceProgress(flag, 0, 1)).toBe(1);
+    expect(advanceProgress(flag, 0, 0)).toBe(0);
+  });
+
+  it('notify accumulates progress, unlocks once and grants rewards', () => {
+    const { mgr, eco, game } = makeManager();
+    const def = ACHIEVEMENT_BY_ID.exp_street; // walkDist 100
+    mgr.notify('walkDist', 40);
+    expect(mgr.isUnlocked(def.id)).toBe(false);
+    expect(mgr.progressOf(def.id)).toBe(40);
+    mgr.notify('walkDist', 70);
+    expect(mgr.isUnlocked(def.id)).toBe(true);
+    const coinsAfter = eco.data.coins;
+    expect(coinsAfter).toBe(500 + def.reward.coins);
+    expect(game.xp).toBe(def.reward.xp);
+    expect(game.unlocked).toEqual([def.id]);
+    // firing again must not double reward
+    mgr.notify('walkDist', 500);
+    expect(eco.data.coins).toBe(coinsAfter);
+    expect(game.unlocked).toEqual([def.id]);
+  });
+
+  it('max-metric achievements keep the highest value', () => {
+    const { mgr } = makeManager();
+    mgr.notify('wanted', 2);
+    mgr.notify('wanted', 1);
+    expect(mgr.progressOf('cmb_wanted3')).toBe(2);
+    mgr.notify('wanted', 3);
+    expect(mgr.isUnlocked('cmb_wanted3')).toBe(true);
+    expect(mgr.isUnlocked('cmb_wanted1')).toBe(true);
+  });
+
+  it('achievement with bonus skill point adds it to the profile', () => {
+    const { mgr, eco } = makeManager();
+    const def = ACHIEVEMENT_BY_ID.exp_cross53;
+    expect(def.reward.sp).toBe(1);
+    mgr.notify('visited', 53);
+    expect(mgr.isUnlocked(def.id)).toBe(true);
+    expect(eco.data.progression.skillPoints).toBe(1);
+  });
+
+  it('summary counts unlocked achievements per category', () => {
+    const { mgr } = makeManager();
+    mgr.notify('ko', 1);
+    const sum = mgr.summary();
+    expect(sum.unlocked).toBeGreaterThanOrEqual(1);
+    expect(sum.total).toBe(ACHIEVEMENTS.length);
+    expect(sum.cats.combat.unlocked).toBe(1);
+    expect(sum.cats.combat.total).toBe(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length);
+  });
+
+  it('polled metrics in update() unlock economy-derived achievements', () => {
+    const { mgr, eco } = makeManager();
+    eco.data.stats.spent = 5000;
+    eco.data.progression.level = 5;
+    eco.data.owned = [{ id: 1, type: 'sedan' }, { id: 2, type: 'sport' }, { id: 3, type: 'suv' }];
+    mgr.update(1);
+    expect(mgr.isUnlocked('hid_spender')).toBe(true);
+    expect(mgr.isUnlocked('mis_level5')).toBe(true);
+    expect(mgr.isUnlocked('drv_cars3')).toBe(true);
+  });
+});

@@ -3794,7 +3794,9 @@ kbd.wide {
   background: #17304a;
   box-shadow: 0 8px 22px rgba(8, 30, 60, 0.38), inset 0 0 0 2px rgba(10, 40, 64, 0.28);
   overflow: hidden;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
 }
 .radar canvas {
   display: block;
@@ -4275,3 +4277,149 @@ kbd.wide {
   .event-banner { top: 62px; }
   .event-banner .eb-text small { max-width: 46vw; }
 }
+
+
+/* ====================== 4.0 growth / collection / races / achievements / save ====================== */
+.level-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 5px; border-radius: 999px;
+  background: rgba(12, 21, 35, 0.8); border: 1.5px solid rgba(255, 255, 255, 0.16);
+  font-family: var(--font-display); font-weight: 900; font-size: 11.5px; color: #fff;
+  box-shadow: 0 6px 16px rgba(2, 8, 18, 0.3);
+}
+.level-chip.bump .lv-badge { animation: scoreBump 0.35s ease; }
+.lv-badge { padding: 1px 6px; border-radius: 999px; background: linear-gradient(135deg, #ffd447, #ff9a3c); color: #1b1306; font-size: 11px; }
+.xp-bar { width: 38px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); overflow: hidden; display: inline-block; }
+.xp-bar i { display: block; height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #ffd447, #7be8ff); transition: width 0.3s ease; }
+.level-chip small { font-size: 10px; font-weight: 800; color: rgba(214, 230, 250, 0.75); }
+
+.race-tracker {
+  position: fixed; left: clamp(14px, 2.4vw, 28px); top: 250px; width: 292px; z-index: 5;
+  padding: 10px 12px 9px; border-radius: 16px; color: #eef6ff;
+  background: rgba(11, 20, 33, 0.86); border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-left: 4px solid var(--rt-color, #ffd447);
+  box-shadow: 0 10px 24px rgba(2, 8, 18, 0.35);
+  opacity: 0; transform: translateX(-12px); transition: opacity 0.25s ease, transform 0.25s ease; pointer-events: none;
+}
+.race-tracker.visible { opacity: 1; transform: none; }
+.race-tracker .mt-cat { background: var(--rt-color, #ffd447); }
+.race-tracker .mt-reward { color: var(--rt-color, #ffd447); }
+.race-tracker .mt-bar span { background: linear-gradient(90deg, var(--rt-color, #ffd447), #fff2c2); }
+
+@media (max-width: 900px) and (min-width: 721px) {
+  .race-tracker { top: 300px; width: 270px; }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .level-chip { padding: 3px 7px 3px 4px; font-size: 10.5px; }
+  .xp-bar { width: 26px; }
+  .level-chip small { display: none; }
+  .race-tracker { left: 10px; top: auto; bottom: calc(300px + env(safe-area-inset-bottom, 0px)); width: 196px; padding: 8px 10px 7px; }
+  .race-tracker .mt-head b { font-size: 12.5px; }
+}
+@media (max-width: 370px) and (orientation: portrait) {
+  .race-tracker { left: 8px; bottom: calc(288px + env(safe-area-inset-bottom, 0px)); width: 176px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .race-tracker { left: 10px; top: calc(214px + env(safe-area-inset-top, 0px)); width: 214px; padding: 7px 9px 6px; }
+}
+
+/* ---- profile modal (tabs: growth / collection / achievements / races / save) ---- */
+.pf-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.pf-tab { padding: 7px 14px; border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); color: #cfe0f2; font-family: var(--font-display); font-weight: 800; font-size: 12.5px; cursor: pointer; }
+.pf-tab small { font-size: 10px; opacity: 0.75; font-weight: 700; }
+.pf-tab:hover { background: rgba(255, 255, 255, 0.1); }
+.pf-tab.active { background: linear-gradient(135deg, #ffd447, #ff9a3c); color: #1b1306; border-color: transparent; }
+.pf-body { display: flex; flex-direction: column; gap: 12px; }
+.pf-hero { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.06); border: 1.5px solid rgba(255, 255, 255, 0.1); }
+.pf-lv { font-family: var(--font-display); font-weight: 900; font-size: 26px; color: #ffd447; white-space: nowrap; }
+.pf-hero-main { flex: 1; min-width: 0; }
+.pf-hero-main b { font-size: 13px; display: block; margin-bottom: 5px; }
+.pf-xpbar { height: 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.pf-xpbar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ffd447, #7be8ff); }
+.pf-hero-main small { display: block; margin-top: 4px; font-size: 11px; color: rgba(214, 230, 250, 0.78); font-weight: 700; }
+.pf-sp { padding: 8px 12px; border-radius: 12px; background: rgba(192, 132, 252, 0.18); border: 1.5px solid rgba(192, 132, 252, 0.45); color: #e9d5ff; font-weight: 800; font-size: 12px; white-space: nowrap; }
+.pf-branch-title { font-family: var(--font-display); font-weight: 900; font-size: 13px; margin: 4px 0 -4px; display: flex; align-items: center; gap: 6px; }
+.pf-branch-title i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.pf-skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.pf-skill { padding: 11px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); border: 1.5px solid rgba(255, 255, 255, 0.1); display: flex; flex-direction: column; gap: 6px; }
+.pf-skill.maxed { border-color: rgba(255, 212, 71, 0.45); background: rgba(255, 212, 71, 0.07); }
+.pf-skill-top { display: flex; align-items: center; gap: 8px; }
+.pf-skill-ico { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: var(--pf-col, #ffd447); flex-shrink: 0; }
+.pf-skill-ico svg { width: 17px; height: 17px; }
+.pf-skill-top b { flex: 1; font-size: 13px; }
+.pf-pips { display: inline-flex; gap: 3px; }
+.pf-pips i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); }
+.pf-pips i.on { background: var(--pf-col, #ffd447); }
+.pf-skill p { font-size: 11.5px; line-height: 1.45; color: rgba(226, 238, 255, 0.82); margin: 0; }
+.pf-skill small { font-size: 10.5px; color: rgba(214, 230, 250, 0.62); font-weight: 700; }
+.pf-skill .v2-btn { margin-top: auto; align-self: flex-start; }
+.pf-skill .pf-lock { font-size: 10.5px; color: #ffb4a8; font-weight: 700; }
+.pf-sec { display: flex; align-items: center; gap: 8px; margin: 2px 0 0; }
+.pf-sec h4 { margin: 0; font-family: var(--font-display); font-size: 13px; }
+.pf-sec .pf-count { margin-left: auto; font-size: 11px; font-weight: 800; color: rgba(214, 230, 250, 0.78); }
+.pf-secbar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; flex: 1; max-width: 180px; }
+.pf-secbar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ffd447, #7be8ff); }
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.pf-item { padding: 9px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.045); border: 1.5px solid rgba(255, 255, 255, 0.08); font-size: 11.5px; line-height: 1.4; }
+.pf-item b { display: block; font-size: 12px; margin-bottom: 2px; }
+.pf-item small { color: rgba(214, 230, 250, 0.66); font-weight: 700; font-size: 10.5px; }
+.pf-item.got { border-color: rgba(83, 194, 107, 0.5); background: rgba(83, 194, 107, 0.1); }
+.pf-item.got b { color: #a7f3c0; }
+.pf-item.locked b { color: rgba(214, 230, 250, 0.55); }
+.pf-item.locked { opacity: 0.82; }
+.pf-item .pf-tag { font-size: 10px; font-weight: 800; color: #ffd447; }
+.pf-ach-cat { display: flex; flex-wrap: wrap; gap: 6px; }
+.pf-ach { display: grid; grid-template-columns: 34px 1fr auto; gap: 9px; align-items: center; padding: 9px 11px; border-radius: 13px; background: rgba(255, 255, 255, 0.045); border: 1.5px solid rgba(255, 255, 255, 0.08); }
+.pf-ach.unlocked { border-color: rgba(255, 212, 71, 0.45); background: rgba(255, 212, 71, 0.08); }
+.pf-ach-ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.09); color: var(--ac-col, #ffd447); }
+.pf-ach.unlocked .pf-ach-ico { background: linear-gradient(135deg, #ffd447, #ff9a3c); color: #1b1306; }
+.pf-ach-ico svg { width: 18px; height: 18px; }
+.pf-ach b { font-size: 12.5px; display: block; }
+.pf-ach small { font-size: 10.5px; color: rgba(214, 230, 250, 0.72); font-weight: 700; display: block; margin-top: 1px; }
+.pf-ach .pf-ach-state { font-size: 10.5px; font-weight: 800; color: #ffd447; text-align: right; white-space: nowrap; }
+.pf-ach .pf-ach-state.done { color: #86efac; }
+.pf-achbar { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; margin-top: 5px; }
+.pf-achbar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ffd447, #7be8ff); }
+.pf-race { display: flex; gap: 12px; align-items: center; padding: 11px 13px; border-radius: 15px; background: rgba(255, 255, 255, 0.05); border: 1.5px solid rgba(255, 255, 255, 0.1); }
+.pf-race.active { border-color: var(--rc-col, #ffd447); background: rgba(255, 212, 71, 0.08); }
+.pf-race-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.08); color: var(--rc-col, #ffd447); flex-shrink: 0; }
+.pf-race-ico svg { width: 22px; height: 22px; }
+.pf-race-main { flex: 1; min-width: 0; }
+.pf-race-main b { font-size: 13.5px; }
+.pf-race-main .pf-race-tag { margin-left: 6px; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #cfe0f2; }
+.pf-race-main p { margin: 3px 0; font-size: 11.5px; line-height: 1.42; color: rgba(226, 238, 255, 0.82); }
+.pf-race-main small { font-size: 10.5px; font-weight: 700; color: rgba(214, 230, 250, 0.7); }
+.pf-race-side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0; }
+.pf-race-side .pf-reward { font-family: var(--font-display); font-weight: 900; color: #ffd447; font-size: 13px; white-space: nowrap; }
+.pf-save-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pf-textarea { width: 100%; min-height: 110px; border-radius: 12px; border: 1.5px solid rgba(255, 255, 255, 0.16); background: rgba(4, 10, 18, 0.6); color: #dce9f7; font: 600 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 9px 11px; resize: vertical; box-sizing: border-box; }
+.pf-note { font-size: 11.5px; line-height: 1.5; color: rgba(214, 230, 250, 0.75); margin: 0; }
+.pf-bike-card { padding: 10px 11px; border-radius: 13px; background: rgba(255, 255, 255, 0.045); border: 1.5px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 5px; }
+.pf-bike-card.owned { border-color: rgba(83, 194, 107, 0.45); }
+.pf-bike-card.active { border-color: #ffd447; background: rgba(255, 212, 71, 0.08); }
+.pf-bike-card b { font-size: 12.5px; }
+.pf-bike-card small { font-size: 10.5px; color: rgba(214, 230, 250, 0.72); font-weight: 700; line-height: 1.4; }
+.pf-statline { display: flex; gap: 8px; font-size: 10px; font-weight: 800; color: rgba(214, 230, 250, 0.8); flex-wrap: wrap; }
+.pf-statline span b { color: #ffd447; }
+.pf-bike-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 3px; }
+@media (max-width: 600px) {
+  .pf-skill-grid { grid-template-columns: 1fr; }
+  .pf-ach { grid-template-columns: 30px 1fr; }
+  .pf-ach .pf-ach-state { grid-column: 1 / -1; text-align: left; }
+  .pf-race { flex-wrap: wrap; }
+  .pf-race-side { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
+}
+
+
+/* ====================== 4.1 city jobs · waypoint chip ====================== */
+.wp-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px 4px 6px; border-radius: 999px;
+  background: rgba(12, 30, 46, 0.86); border: 1.5px solid rgba(92, 225, 255, 0.65);
+  color: #bff2ff; font-family: var(--font-display); font-weight: 900; font-size: 11px;
+  box-shadow: 0 6px 16px rgba(2, 8, 18, 0.3); cursor: pointer; pointer-events: auto;
+}
+.wp-chip[hidden] { display: none; }
+.wp-chip span { display: inline-grid; place-items: center; width: 14px; height: 14px; color: #5ce1ff; }
+.wp-chip span svg { width: 13px; height: 13px; }
+.wp-chip b { color: #fff; }
+.wp-chip i { font-style: normal; opacity: 0.6; font-size: 10px; margin-left: 2px; }
+.job-tracker .mt-cat { background: var(--rt-color, #facc15); }

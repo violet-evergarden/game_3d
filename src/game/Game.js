@@ -60,7 +60,14 @@ import { NPCScheduleManager } from './NPCScheduleManager.js';
 import { PoliceDispatchManager } from './PoliceDispatchManager.js';
 import { InteractionManager } from './InteractionManager.js';
 import { DynamicEventManager } from './DynamicEventManager.js';
-import { getCarPrototype } from '../entities/TrafficCar.js';
+import { Progression, xpProgress } from './Progression.js';
+import { AchievementsManager } from './Achievements.js';
+import { CollectibleManager } from './Collectibles.js';
+import { RaceManager } from './RaceManager.js';
+import { JobsManager } from './JobsManager.js';
+import { SaveSystem } from './SaveSystem.js';
+import { resolveBikeStats, bikeType } from './BikeTypes.js';
+import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
 import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
 import { loadSettings, saveSettings, saveBestScore, loadStats, saveStats } from '../utils/storage.js';
 
@@ -114,6 +121,7 @@ export class Game {
     this.difficulty = new DifficultySystem();
     this.score = new ScoreSystem();
     this.economy = new Economy();
+    this.progression = new Progression(this.economy);
     this.spawn = new SpawnSystem(this.sm.scene, this.difficulty, {});
     this.spawn.group.visible = false;
     this.collision = new CollisionSystem(this.spawn);
@@ -127,6 +135,25 @@ export class Game {
     this.stealMarker.visible = false;
     this.stealMarker.name = 'StealMarker';
     this.sm.scene.add(this.stealMarker);
+    // 4.1 custom waypoint (click the radar to set / clear)
+    this.waypoint = null;
+    this._wpGroup = new THREE.Group();
+    this._wpGroup.name = 'WaypointMarker';
+    this._wpGroup.visible = false;
+    const wpBeamMat = new THREE.MeshBasicMaterial({ color: 0x5ce1ff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    this._wpBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 22, 12, 1, true), wpBeamMat);
+    this._wpBeam.position.y = 11;
+    this._wpBeam.frustumCulled = false;
+    const wpRingMat = new THREE.MeshBasicMaterial({ color: 0x9be7ff, transparent: true, opacity: 0.85, toneMapped: false, side: THREE.DoubleSide });
+    this._wpRing = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.3, 30), wpRingMat);
+    this._wpRing.rotation.x = -Math.PI / 2;
+    this._wpRing.position.y = 0.14;
+    this._wpGroup.add(this._wpBeam, this._wpRing);
+    this.sm.scene.add(this._wpGroup);
+    this._listeners = [];
+    this._wpChip = $('wp-chip');
+    this._wpDist = $('wp-dist');
+    this._listen(this._wpChip, 'click', () => { this.clearWaypoint(); });
     this._nearBike = null;
     this._interiorPrompt = null;
     this._servicePrompt = null;
@@ -151,6 +178,13 @@ export class Game {
     this.policeDispatch = new PoliceDispatchManager(this);
     this.interactions = new InteractionManager(this);
     this.events = new DynamicEventManager(this);
+    // ---------- 4.0 growth, collection, races, achievements & save ----------
+    this.achievements = new AchievementsManager(this);
+    this.collectibles = new CollectibleManager(this);
+    this.races = new RaceManager(this);
+    this.jobs = new JobsManager(this);
+    this.saveSystem = new SaveSystem(this);
+    this.secondWindReadyAt = 0;
     this.vehicle = null;
     this._interactTarget = null;
     this.heat = 0;
@@ -231,33 +265,45 @@ export class Game {
       this.sm.scene.add(warm.group);
       this.sm.renderer.compile(warm.group, this.sm.camera);
       this.sm.scene.remove(warm.group);
+      prewarmCarPrototypes();
     } catch { /* non-fatal */ }
     this.menu.sync(this.settings, this.score.best);
     this._applyLeftHanded();
 
-    $('btn-pause').addEventListener('click', () => {
+    this._listeners = this._listeners || [];
+    this._listen($('btn-pause'), 'click', () => {
       this.audio.unlock();
       this.audio.sfxClick();
       this.pauseRun();
     });
-    $('btn-missions')?.addEventListener('click', () => {
+    this._listen($('btn-missions'), 'click', () => {
       this.audio.unlock();
       this.onMissionsKey();
     });
-    $('btn-camera').addEventListener('click', () => {
+    this._listen($('btn-profile'), 'click', () => {
+      this.audio.unlock();
+      this.onProfileKey();
+    });
+    this._listen($('btn-camera'), 'click', () => {
       this.audio.unlock();
       this.toggleCamera();
     });
-    $('btn-action').addEventListener('click', () => {
+    this._listen($('btn-action'), 'click', () => {
       this.audio.unlock();
       this.audio.sfxClick();
       this.tryInteract();
     });
-    $('btn-attack').addEventListener('click', () => {
+    this._listen($('btn-attack'), 'click', () => {
       this.audio.unlock();
       this.tryAttack();
     });
-    canvas.addEventListener('pointerdown', (e) => {
+    this._listen(this.radar.canvas, 'pointerdown', (e) => {
+      if (this.state !== GameState.PLAYING || this.menus.isOpen() || this.modals.isOpen() || this.player.inside) return;
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault();
+      this._onRadarClick(e);
+    });
+    this._listen(canvas, 'pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button === 0 && this.state === GameState.PLAYING && this.player.mode === 'foot' && !this.modals.isOpen()) {
         this.audio.unlock();
         this.tryAttack();
@@ -283,6 +329,7 @@ export class Game {
       onInteract: () => this.tryInteract(),
       onAttack: () => this.tryAttack(),
       onMissions: () => this.onMissionsKey(),
+      onProfile: () => this.onProfileKey(),
       onPause: () => this.onPauseKey(),
       onCamera: () => { if (this.state === GameState.PLAYING) this.toggleCamera(); },
       onEnter: () => this.onEnterKey(),
@@ -319,11 +366,11 @@ export class Game {
         this.cameraCtrl.zoomBy(e.deltaY, 0.0008);
       }
     };
-    canvas.addEventListener('wheel', this._onWheel, { passive: false });
+    this._listen(canvas, 'wheel', this._onWheel, { passive: false });
 
     this._unlockAudio = () => this.audio.unlock();
-    window.addEventListener('pointerdown', this._unlockAudio, true);
-    window.addEventListener('keydown', this._unlockAudio, true);
+    this._listen(window, 'pointerdown', this._unlockAudio, true);
+    this._listen(window, 'keydown', this._unlockAudio, true);
 
     this._onVisibility = () => {
       if (document.hidden) {
@@ -331,12 +378,12 @@ export class Game {
         this.audio.suspend();
       } else this.audio.resume();
     };
-    document.addEventListener('visibilitychange', this._onVisibility);
+    this._listen(document, 'visibilitychange', this._onVisibility);
     this._onBlur = () => {
       if (this.state === GameState.PLAYING && !this.isTouch) this.pauseRun(true);
     };
-    window.addEventListener('blur', this._onBlur);
-    this.app.addEventListener('contextmenu', (e) => e.preventDefault());
+    this._listen(window, 'blur', this._onBlur);
+    this._listen(this.app, 'contextmenu', (e) => e.preventDefault());
 
     this._v = {
       hit: new THREE.Vector3(),
@@ -365,7 +412,7 @@ export class Game {
       jumpY: 0, jumpVel: 0, grounded: true, boosting: false, sitting: null,
       visited: new Set(), curbCooldown: 0, seenRing: false,
       knockVx: 0, knockVz: 0, currentBike: null, actionCooldown: 0, attackCooldown: 0,
-      inside: null, emotion: 'neutral',
+      inside: null, emotion: 'neutral', jumpCount: 0, bikeType: 'standard',
     };
   }
 
@@ -482,6 +529,7 @@ export class Game {
     this.deathTimer = 0;
     this._setAppState(GameState.MENU);
     this.audio.setScene('MENU');
+    this.audio.setMusicContext?.({ region: 'city', night: 0, chase: 0, race: 0 });
     this.audio.setRiding(false, 0, 0);
 
     const p = this.player;
@@ -568,7 +616,7 @@ export class Game {
     p.steerInput = 0;
     p.steerVis = 0;
     p.accelVisual = 0.1;
-    p.lives = MAX_LIVES;
+    p.lives = this.maxLives();
     p.invulnerable = 1.0;
     p.shieldT = 0;
     p.magnetT = 0;
@@ -584,6 +632,8 @@ export class Game {
     p.knockVx = 0;
     p.knockVz = 0;
     p.currentBike = null;
+    p.jumpCount = 0;
+    p.bikeType = 'standard';
     p.actionCooldown = 0;
     p.inside = null;
     this.interiors.leave();
@@ -607,12 +657,18 @@ export class Game {
     this.police.reset();
     this._resetWanted();
     this._interactTarget = null;
+    this.setWaypoint(null);
     this.lastHitCause = 'crash';
     this._carHitCd.clear();
 
     this.difficulty.reset();
     this.score.reset();
     this.events.reset();
+    this.races.reset();
+    this.jobs.reset();
+    this.collectibles.sync();
+    this.secondWindReadyAt = 0;
+    if (this._growth) { this._growth.swim = false; Object.assign(this._growth, { walk: 0, bike: 0, drive: 0, night: 0, air: 0, speedCar: 0, bikeSpeed: 0, t: 0 }); }
     this.policeDispatch.reset();
     this.traffic.reset();
     this.interactions.reset();
@@ -632,7 +688,8 @@ export class Game {
     this.gameOverUI.hide();
     this.modals.close(true);
     this.hud.clearTransient();
-    this.hud.show({ best: this.score.best, lives: MAX_LIVES, mode: 'foot' });
+    this.hud.setMaxLives(this.maxLives());
+    this.hud.show({ best: this.score.best, lives: this.maxLives(), mode: 'foot' });
     this.hud.setViewLabel('追尾');
     this.cameraCtrl.setOverhead(false);
     this.cameraCtrl.resetChase(this._viewState(0, 0), true);
@@ -690,6 +747,223 @@ export class Game {
     this.audio.sfxButton();
     this._resetInputs();
     this.menus.openMissions();
+  }
+
+  /** K / 成长 button: open the growth · collection · achievements · races panel. */
+  onProfileKey() {
+    if (this.menus.isOpen()) return;
+    if (this.state === GameState.PLAYING && this.modals.isOpen()) return;
+    if (this.state !== GameState.PLAYING) return;
+    this.audio.unlock();
+    this.audio.sfxButton();
+    this._resetInputs();
+    this.menus.openProfile('growth');
+  }
+
+  /** Maximum hearts: base 3 + Vitality skill levels. */
+  maxLives() {
+    return Math.max(MAX_LIVES, this.progression?.mods().maxLives || MAX_LIVES);
+  }
+
+  /** Award XP (from pickups, missions, races, chests, achievements…). Returns amount granted. */
+  addXp(amount, source = '') {
+    const v = Math.floor(Number(amount) || 0);
+    if (v <= 0 || !this.progression) return 0;
+    const levels = this.progression.addXp(v);
+    this.economy.save();
+    for (const lv of levels) {
+      this.hud?.toast({ title: `升级！Lv.${lv}`, sub: '获得 1 点技能点 · 按 K 打开成长面板分配技能', icon: 'star', variant: 'golden', duration: 3200 });
+      this.audio?.sfxMissionComplete?.();
+      if (this.effects && this.player) {
+        this.effects.celebrate?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.8, this.player.z));
+      }
+      this.lastHappyT = this.elapsed;
+      this.achievements?.notify('level', lv);
+    }
+    void source;
+    return v;
+  }
+
+  /** Achievement unlocked callback (from AchievementsManager). */
+  onAchievementUnlocked(def) {
+    this.hud?.toast({
+      title: `成就解锁：${def.name}`,
+      sub: `${def.desc} · +¥${def.reward.coins}${def.reward.xp ? ` · +${def.reward.xp} EXP` : ''}${def.reward.sp ? ' · 技能点 +1' : ''}`,
+      icon: def.hidden ? 'sparkles' : 'trophy', variant: 'combo', duration: 3000,
+    });
+    this.audio?.sfxSecret?.();
+    if (this.effects && this.player) this.effects.coinBurst?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.7, this.player.z));
+  }
+
+  /** Effective bicycle physics stats for the bike currently ridden (+ skills). */
+  _bikeStats() {
+    const type = this.player.currentBike?.type || 'standard';
+    return resolveBikeStats(type, this.progression.mods());
+  }
+
+  /** Second Wind special skill: survive one lethal hit every 60 seconds. */
+  _trySecondWind() {
+    const gm = this.progression.mods();
+    if (!gm.secondWind) return false;
+    if (this.elapsed < (this.secondWindReadyAt || 0)) return false;
+    const p = this.player;
+    p.lives = 1;
+    p.invulnerable = Math.max(p.invulnerable || 0, 3.2);
+    p.shieldT = Math.max(p.shieldT || 0, 1.2);
+    this.secondWindReadyAt = this.elapsed + 60;
+    this.hud.setLives(p.lives, false);
+    this.hud.flashHit?.();
+    this.hud.toast({ title: '浴火重生！', sub: '特殊技能触发：以 1 颗爱心撑住 · 60 秒后可再次触发', icon: 'shield', variant: 'shield', duration: 2800 });
+    this.audio.sfxPowerUp?.('shield');
+    this.cameraCtrl.addShake(0.45);
+    this.effects.ring(this._v.hit.set(p.x, (p.groundY || 0) + 1.1, p.z), [0xc084fc, 0xffe066, 0xffffff], 3.2, 20);
+    this.effects.burst(this._v.hit.set(p.x, (p.groundY || 0) + 1.2, p.z), { count: 26, colors: [0xc084fc, 0xffe066, 0xffffff], speed: [3, 7], up: 5, size: [0.2, 0.4], life: [0.5, 0.9], gravity: 6 });
+    this.lastHappyT = this.elapsed;
+    return true;
+  }
+
+  /** Distance / speed / airtime tracking → achievement events (flushed every 0.3 s). */
+  _updateGrowth(dt) {
+    const p = this.player;
+    const g = this._growth || (this._growth = { walk: 0, bike: 0, drive: 0, night: 0, air: 0, speedCar: 0, bikeSpeed: 0, t: 0, swim: false });
+    const foot = p.mode === 'foot' && !p.inside && !p.sitting;
+    const inCar = p.mode === 'car' && this.vehicle;
+    if (foot && Math.abs(p.speed) > 0.2) g.walk += Math.abs(p.speed) * dt;
+    else if (p.mode === 'bike') {
+      const sp = Math.abs(p.speed);
+      g.bike += sp * dt;
+      if (!p.grounded) g.air += dt;
+      g.bikeSpeed = Math.max(g.bikeSpeed, sp * 3.6);
+    } else if (inCar) {
+      const sp = Math.abs(this.vehicle.speed);
+      g.drive += sp * dt;
+      if (this.sky.night > 0.5) g.night += sp * dt;
+      g.speedCar = Math.max(g.speedCar, sp * 3.6);
+      if (this.sky.storm > 0.45) this.achievements.notify('stormDrive', 1);
+    }
+    if (p.swimming && !g.swim) { g.swim = true; this.achievements.notify('swim', 1); }
+    g.t += dt;
+    if (g.t >= 0.3) {
+      g.t = 0;
+      if (g.walk > 0.01) this.achievements.notify('walkDist', g.walk);
+      if (g.bike > 0.01) this.achievements.notify('bikeDist', g.bike);
+      if (g.drive > 0.01) this.achievements.notify('driveDist', g.drive);
+      if (g.night > 0.01) this.achievements.notify('nightDrive', g.night);
+      if (g.air > 0.01) this.achievements.notify('airTime', g.air);
+      if (g.speedCar > 0) this.achievements.notify('speedCar', g.speedCar);
+      if (g.bikeSpeed > 0) this.achievements.notify('bikeSpeed', g.bikeSpeed);
+      const top = Math.max(g.speedCar, g.bikeSpeed);
+      if (top > (this.economy.data.records.bestSpeed || 0)) {
+        this.economy.data.records.bestSpeed = Math.round(top);
+        this.economy.save();
+      }
+      g.walk = g.bike = g.drive = g.night = g.air = 0; g.speedCar = 0; g.bikeSpeed = 0;
+      this._updateVisits();
+    }
+  };
+
+  /** Landmark / district visits (first time grants XP + feeds exploration achievements). */
+  _updateVisits() {
+    const p = this.player;
+    if (p.inside) return;
+    const x = p.x, z = p.z;
+    const visited = this.economy.data.stats.visits || (this.economy.data.stats.visits = {});
+    const mark = (id, label) => {
+      if (visited[id]) return;
+      visited[id] = true;
+      this.economy.save();
+      this.addXp(5, 'visit');
+      this.hud?.toast({ title: `发现地标：${label}`, sub: '+5 EXP · 已记录到探索图鉴', icon: 'flag', variant: 'info', duration: 1700 });
+      if (id === 'harbor') this.achievements.notify('visitHarbor', 1);
+      if (id === 'beach') this.achievements.notify('visitBeach', 1);
+      if (id === 'pier') this.achievements.notify('visitPier', 1);
+    };
+    const dist = (ax, az) => Math.hypot(x - ax, z - az);
+    if (dist(17, 17) < 11.5) mark('park', '中央公园');
+    if (dist(-85, 17) < 12) mark('court', '街头球场');
+    if (dist(46, 38) < 9) mark('cinema', '星光影院');
+    if (dist(85, -2.5) < 10) mark('police', '警察局');
+    if (dist(-88, -72.5) < 11) mark('arcade', '星光电玩城');
+    if (x > 282 && x <= 300 && z >= 60 && z <= 240) mark('beach', '阳光沙滩');
+    if (x >= 290 && x <= 335 && z >= 12 && z <= 26) mark('pier', '木栈码头');
+    if (dist(288, -92) < 12) mark('lighthouse', '海角灯塔');
+    if (x > 262 && x < 290 && z > 184 && z < 220) mark('tunnel', '穿山隧道');
+    if (x > 178 && x <= 300 && !(x > 282 && z >= 60)) mark('harbor', '海港新区');
+  }
+
+  /* ------------------------- 4.1 waypoint navigation ----------------------- */
+
+  _onRadarClick(e) {
+    const pl = this.player;
+    const cvs = this.radar.canvas;
+    const rect = cvs.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const S = this.radar.S;
+    const sx = ((e.clientX - rect.left) / rect.width) * S;
+    const sy = ((e.clientY - rect.top) / rect.height) * S;
+    const R = S / 2;
+    const dxs = sx - R, dys = sy - R;
+    if (Math.hypot(dxs, dys) > R - 5) return; // clicked the rim → ignore
+    const range = pl.mode === 'car' ? 80 : 46;
+    const scale = (R - 8) / range;
+    const yaw = pl.yaw || 0;
+    const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
+    const rX = -cosY * scale, rZ = sinY * scale;
+    const bX = -sinY * scale, bZ = -cosY * scale;
+    const det = rX * bZ - rZ * bX; // = scale²
+    const dx = (bZ * dxs - rZ * dys) / det;
+    const dz = (-bX * dxs + rX * dys) / det;
+    const wx = clamp(pl.x + dx, -340, 345);
+    const wz = clamp(pl.z + dz, -340, 345);
+    if (this.waypoint && Math.hypot(this.waypoint.x - wx, this.waypoint.z - wz) < 7) {
+      this.clearWaypoint();
+      return;
+    }
+    this.setWaypoint(wx, wz);
+    this.audio.sfxClick?.();
+    this.audio.sfxBell?.();
+  }
+
+  setWaypoint(x, z) {
+    if (x == null || z == null) {
+      this.waypoint = null;
+      if (this._wpGroup) this._wpGroup.visible = false;
+      if (this._wpChip) this._wpChip.hidden = true;
+      return;
+    }
+    this.waypoint = { x, z };
+    const gy = groundHeightAt(x, z, 0);
+    this._wpGroup.position.set(x, gy, z);
+    this._wpGroup.visible = true;
+    if (this._wpChip) this._wpChip.hidden = false;
+  }
+
+  clearWaypoint() {
+    if (!this.waypoint) return;
+    this.setWaypoint(null);
+    this.audio?.sfxClick?.();
+  }
+
+  _updateWaypoint(dt) {
+    const wp = this.waypoint;
+    if (!wp) return;
+    const p = this.player;
+    const d = Math.hypot(p.x - wp.x, p.z - wp.z);
+    if (d < 5) {
+      this.setWaypoint(null);
+      this.audio.sfxBell?.();
+      this.audio.sfxStunt?.();
+      const gy = (p.groundY || 0) + 1.4;
+      this.effects.ring(this._v.hit.set(p.x, gy, p.z), [0x5ce1ff, 0xffffff, 0xffe066], 2.2, 14);
+      this.hud.toast({ title: '到达导航点！', sub: '已自动清除导航标记', icon: 'flag', variant: 'phase', duration: 1500 });
+      return;
+    }
+    this._wpBeam.rotation.y += dt * 0.8;
+    this._wpRing.material.opacity = 0.65 + 0.3 * Math.sin(this.elapsed * 4);
+    if (this._wpDist) {
+      const label = d < 100 ? `${Math.round(d)}m` : `${(d / 1000).toFixed(1)}km`;
+      if (this._wpLabel !== label) { this._wpLabel = label; this._wpDist.textContent = label; }
+    }
   }
 
   onPauseKey() {
@@ -804,18 +1078,35 @@ export class Game {
       this.audio.sfxHorn(0.3, ['bus', 'delivery', 'truck', 'firetruck', 'ambulance'].includes(p.vehicle?.type), 0, true, p.vehicle?.engineType);
       return false;
     }
-    if (!p.grounded) return false;
     const foot = p.mode === 'foot';
     if (foot && p.swimming) return false;
+    const gm = this.progression.mods();
+    // 4.0: Double Jump special skill — one extra hop mid-air (foot or bike)
+    if (!p.grounded) {
+      if (gm.doubleJump && (p.jumpCount || 0) < 2) {
+        p.jumpCount = (p.jumpCount || 0) + 1;
+        p.jumpVel = (foot ? FOOT_JUMP_VELOCITY : JUMP_VELOCITY) * 0.92 * gm.jumpMul;
+        this.pelican.triggerBoost?.();
+        this.audio.sfxJump();
+        this.effects.ring(this._v.hit.set(p.x, (p.groundY || 0) + 0.5 + p.jumpY, p.z), [0xffe066, 0x7be8ff, 0xffffff], 1.8, 10);
+        this._floaterWorld({ text: '二段跳！', variant: 'bonus', world: new THREE.Vector3(p.x, (p.groundY || 0) + p.jumpY + 1.6, p.z), lift: 1.2 });
+        return true;
+      }
+      return false;
+    }
     p.grounded = false;
+    p.jumpCount = 1;
     if (foot && !p.inside && Math.abs(p.speed) > 1.6) {
       // running jump → forward somersault vault (clears low obstacles & benches)
-      p.jumpVel = 6.6;
+      p.jumpVel = 6.6 * gm.jumpMul;
       this.pelican.triggerVault();
     } else {
-      p.jumpVel = foot ? FOOT_JUMP_VELOCITY : JUMP_VELOCITY;
+      p.jumpVel = foot ? FOOT_JUMP_VELOCITY * gm.jumpMul : Math.max(JUMP_VELOCITY, this._bikeStats().jump);
     }
-    if (!foot) this._jumpOver.clear();
+    if (!foot) {
+      this._jumpOver.clear();
+      this.achievements?.notify('bikeJump', 1);
+    }
     this.audio.sfxJump();
     this.effects.jumpDust(this._v.hit.set(p.x, (p.groundY || 0) + 0.05, p.z), foot ? 5 : 8, foot ? 0.7 : 0.9);
     this.hud._tipEl?.classList.remove('visible');
@@ -824,6 +1115,7 @@ export class Game {
 
   _onLand() {
     const p = this.player;
+    p.jumpCount = 0;
     this.pelican.triggerLand();
     this.audio.sfxLand();
     this.effects.landDust(this._v.hit.set(p.x, 0.05, p.z), 10, 1.15);
@@ -841,8 +1133,10 @@ export class Game {
     }
     const foot = p.mode === 'foot';
     const inCar = p.mode === 'car';
-    p.boostT = BOOST_DURATION;
-    p.boostCooldown = free ? Math.max(p.boostCooldown, BOOST_COOLDOWN * 0.85) : BOOST_COOLDOWN;
+    const gm = this.progression.mods();
+    p.boostT = BOOST_DURATION * gm.boostDurMul;
+    const boostCd = BOOST_COOLDOWN * gm.boostCdMul;
+    p.boostCooldown = free ? Math.max(p.boostCooldown, boostCd * 0.85) : boostCd;
     p.boosting = true;
     this.pelican.triggerBoost();
     if (p.mode === 'bike') {
@@ -904,6 +1198,21 @@ export class Game {
   /* ------------------------------------------------------------------ */
 
   /** Emotion for the pelican's facial animation (eyes, brows, beak). */
+  /** 4.1: current ambience / music region for the adaptive audio director. */
+  _regionNow() {
+    const p = this.player;
+    if (!p) return 'city';
+    if (p.inside) return 'inside';
+    const x = p.x, z = p.z;
+    if (x > 178) {
+      if (x > 268 && x < 284 && z > 186 && z < 216) return 'tunnel';
+      if ((x >= 288 && x <= 336 && z >= 12 && z <= 26) || (x >= 280 && z >= 60 && z <= 240)) return 'beach';
+      return 'harbor';
+    }
+    if (x > 4.5 && x < 29.5 && z > 4.5 && z < 29.5) return 'park';
+    return 'city';
+  }
+
   _emotionNow() {
     const p = this.player;
     if (this.dying || this.pelican.anim.hitT > 0) return 'hurt';
@@ -919,6 +1228,8 @@ export class Game {
   _frame(dt) {
     this.time += dt;
     this.env.update(dt, this.time, this.cameraCtrl.overheadBlend, this.sky);
+    // 4.1: adaptive signal timing (shorter night cycle when the streets are quiet)
+    this.cityGrid.setSignalNight?.(this.sky ? this.sky.night > 0.6 : false);
     this.cityGrid.update(dt, this.time);
     if (this.state === GameState.PLAYING && !this.menus.isOpen()) {
       this.cityLife.update(dt, this.time);
@@ -953,6 +1264,10 @@ export class Game {
           bikes: this.bikes.list, cars: this.spawn.cars, police: this.police.cars, thugs: this.thugs.list, elapsed: this.elapsed,
           mission: this.missions ? this.missions.radarInfo() : null,
           events: this.events ? this.events.radarInfo() : null,
+          race: this.races ? this.races.radarInfo() : null,
+          job: this.jobs ? this.jobs.radarInfo() : null,
+          waypoint: this.waypoint,
+          collectibles: this.collectibles ? this.collectibles.radarInfo(pl, pl.mode === 'car' ? 90 : 64) : null,
           inside: pl.inside || null,
         });
       }
@@ -997,6 +1312,7 @@ export class Game {
     if (!this.dying) this.elapsed += dt;
     const foot = p.mode === 'foot';
     const inCar = p.mode === 'car';
+    const gm = this.progression.mods();
 
     // ---------- Timers ----------
     if (p.boostCooldown > 0) p.boostCooldown = Math.max(0, p.boostCooldown - dt);
@@ -1059,10 +1375,10 @@ export class Game {
           this.interactions.standUp();
         }
       } else if (p.boosting) {
-        targetSpeed = FOOT_BOOST_SPEED;
+        targetSpeed = FOOT_BOOST_SPEED * gm.footBoostMul;
         accelInput = 1;
       } else if (this.keys.accel && !this.keys.brake) {
-        targetSpeed = FOOT_WALK_SPEED;
+        targetSpeed = FOOT_WALK_SPEED * gm.runSpeedMul;
         accelInput = 0.55;
       } else if (this.keys.brake && !this.keys.accel) {
         targetSpeed = -FOOT_BACK_SPEED;
@@ -1094,37 +1410,39 @@ export class Game {
       }
     } else {
       // =================== RIDING THE BICYCLE ===================
+      // 4.0: per-bike stats (10 types) × bike-handling skill multipliers
+      const bs = this._bikeStats();
       let targetSpeed;
       let accelInput;
       if (this.dying) {
         targetSpeed = 2.0;
         accelInput = -0.2;
       } else if (p.boosting) {
-        targetSpeed = BOOST_SPEED;
+        targetSpeed = bs.boost;
         accelInput = 1;
       } else if (this.keys.brake && !this.keys.accel) {
         targetSpeed = 0;
         accelInput = -1;
       } else if (this.keys.accel && !this.keys.brake) {
-        targetSpeed = PLAYER_MAX_SPEED;
+        targetSpeed = bs.max;
         accelInput = 1;
       } else {
-        targetSpeed = PLAYER_BASE_SPEED;
+        targetSpeed = bs.base;
         accelInput = 0.2;
       }
       if (!p.grounded && !this.dying && !p.boosting) {
-        targetSpeed = Math.max(targetSpeed, JUMP_AIR_SPEED);
+        targetSpeed = Math.max(targetSpeed, bs.air);
         accelInput = Math.max(accelInput, 0.75);
       }
-      const rate = targetSpeed > p.speed ? (p.boosting ? 6.5 : p.grounded ? 3.4 : 6.0) : this.keys.brake ? 6.0 : 3.6;
+      const rate = targetSpeed > p.speed ? (p.boosting ? 6.5 : p.grounded ? 3.4 * bs.accel : 6.0) : this.keys.brake ? 6.0 : 3.6;
       p.speed = damp(p.speed, targetSpeed, rate, simDt);
       if (p.speed < 0.02) p.speed = 0;
-      if (!p.boosting && !this.dying) p.speed = Math.min(p.speed, PLAYER_MAX_SPEED + 0.2);
+      if (!p.boosting && !this.dying) p.speed = Math.min(p.speed, bs.max + 0.2);
       p.accelVisual = damp(p.accelVisual, accelInput, 6, dt);
 
       // Turn the handlebars (needs some forward speed, reduced while airborne)
       const steerFactor = clamp(p.speed / 4.2, 0, 1) * (p.grounded ? 1 : 0.4);
-      p.yaw -= p.steerVis * 1.95 * steerFactor * (p.speed > 10.5 ? 0.82 : 1) * simDt;
+      p.yaw -= p.steerVis * bs.turn * steerFactor * (p.speed > bs.max * 0.82 ? 0.82 : 1) * simDt;
 
       // Ring boulevard riding assist: with no steering input while riding with the
       // counter-clockwise flow on the ring, gently follow the curve of the road so
@@ -1287,15 +1605,22 @@ export class Game {
     this.policeDispatch.update(simDt, this.elapsed);
     this.events.update(simDt, this.elapsed);
     this.interactions.update(simDt, this.elapsed);
+    this.races.update(simDt, this.elapsed);
+    this.jobs.update(simDt, this.elapsed);
+    this.collectibles.update(simDt, this.elapsed, p);
+    this.achievements.update(simDt);
+    if (!this.dying) this._updateGrowth(simDt);
+    this._updateWaypoint(dt);
     if (!this.dying) this._updateWanted(simDt);
 
     // ---------- Camera ----------
     this.cameraCtrl.update(dt, this._viewState(p.steerVis, p.boosting ? 1 : 0));
 
     // ---------- HUD ----------
-    const cdFracReady = p.boostCooldown > 0 ? 1 - p.boostCooldown / BOOST_COOLDOWN : 1;
+    const cdMax = BOOST_COOLDOWN * gm.boostCdMul;
+    const cdFracReady = p.boostCooldown > 0 ? 1 - p.boostCooldown / cdMax : 1;
     const powerups = [];
-    if (p.boostT > 0) powerups.push({ type: 'boost', remaining: p.boostT, duration: BOOST_DURATION });
+    if (p.boostT > 0) powerups.push({ type: 'boost', remaining: p.boostT, duration: BOOST_DURATION * gm.boostDurMul });
     if (p.shieldT > 0) powerups.push({ type: 'shield', remaining: p.shieldT, duration: SHIELD_DURATION });
     if (p.magnetT > 0) powerups.push({ type: 'magnet', remaining: p.magnetT, duration: MAGNET_DURATION });
     this._updateServicePrompt();
@@ -1328,8 +1653,14 @@ export class Game {
       serviceKind: this._servicePrompt ? this._servicePrompt.kind : null,
       fuel: ev ? ev.fuel / Math.max(1, ev.maxFuel) : null,
       speedKmh: curSpd * 3.6,
-      maxSpeedKmh: inCar && this.vehicle ? (VEHICLE_STATS[this.vehicle.type]?.max || 14) * 3.6 : 0,
+      maxSpeedKmh: inCar && this.vehicle ? (VEHICLE_STATS[this.vehicle.type]?.max || 14) * 3.6 : (p.mode === 'bike' ? this._bikeStats().max * 3.6 : 0),
       carName: ev ? (CAR_LABELS[ev.type] || '汽车') : null,
+      bikeName: p.mode === 'bike' && p.currentBike ? bikeType(p.currentBike.type).name : null,
+      level: this.progression.level,
+      xpFrac: xpProgress(this.progression.level, this.progression.xp).frac,
+      xpText: xpProgress(this.progression.level, this.progression.xp).text,
+      race: this.races ? this.races.hudInfo() : null,
+      job: this.jobs ? this.jobs.hudInfo() : null,
       vehicleHp: ev ? ev.hp / ev.maxHp : null,
       drift: ev ? clamp(ev.driftTime * 2, 0, 1) : 0,
       coins: this.economy ? this.economy.coins : 0,
@@ -1349,7 +1680,11 @@ export class Game {
     const speed01 = clamp(spd / (inCar ? 19 : foot ? FOOT_BOOST_SPEED : BOOST_SPEED - 1), 0, 1);
     this.audio.setRiding(!this.dying && p.mode === 'bike' && spd > 0.4, speed01, p.boosting && !foot ? 1 : 0);
     this.audio.setEngine(Boolean(ev) && !this.dying && ev.fuel > 0 && (ev.speed > 0.2 || ev.throttle > 0.05), ev?.engineType || 'car', ev ? clamp(Math.abs(ev.speed) / 19, 0, 1) : 0, ev ? clamp(ev.throttle, 0, 1) : 0);
-    this.audio.setAmbient(dt, this.sky, p.mode === 'car' ? (ev ? clamp(Math.abs(ev.speed) / 19, 0, 1) : 0) : 0);
+    // 4.1 adaptive music + regional ambience (city / park / harbor / beach / pier / tunnel)
+    const region = this._regionNow();
+    this._region = region;
+    this.audio.setMusicContext({ region, night: this.sky.night, chase: this.wantedStars > 0 ? 1 : 0, race: this.races?.isActive() ? 1 : 0 });
+    this.audio.setAmbient(dt, this.sky, p.mode === 'car' ? (ev ? clamp(Math.abs(ev.speed) / 19, 0, 1) : 0) : 0, { region });
     this.missions.update(simDt, this.elapsed);
 
     if (this.dying) {
@@ -1459,9 +1794,18 @@ export class Game {
     if (this.interactions) {
       const cp = this.interactions.findPrompt(px, pz, 2.4);
       if (cp && (!target || cp.dist < best - 0.15)) {
-        this._cityPrompt = { kind: cp.kind, label: cp.label, icon: cp.icon, target: cp.target };
+        this._cityPrompt = { kind: cp.kind, label: cp.label, icon: cp.icon, target: cp.target, owner: 'interactions' };
         target = null;
         best = cp.dist;
+      }
+    }
+    // 4.0 collectibles: hidden chests / special vehicle unlocks (F to interact)
+    if (this.collectibles) {
+      const cp2 = this.collectibles.findPrompt(px, pz, 2.7);
+      if (cp2 && cp2.dist < best - 0.1) {
+        this._cityPrompt = { kind: cp2.kind, label: cp2.label, icon: cp2.icon, target: cp2.target, owner: 'collectibles' };
+        target = null;
+        best = cp2.dist;
       }
     }
     this._interactTarget = target;
@@ -1518,6 +1862,7 @@ export class Game {
       if (this._cityPrompt) {
         const cp = this._cityPrompt;
         if (cp.kind === 'stand') { this.interactions.standUp(); return; }
+        if (cp.owner === 'collectibles' && this.collectibles) { this.collectibles.use(cp.target); return; }
         if (this.interactions) this.interactions.use(cp);
         return;
       }
@@ -1622,9 +1967,9 @@ export class Game {
         this._exitInterior();
         return;
       case 'buySnack':
-        if (p.lives >= MAX_LIVES) { this.hud.toast({ title: '爱心已经满满的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+        if (p.lives >= this.maxLives()) { this.hud.toast({ title: '爱心已经满满的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
         if (!pay()) return;
-        p.lives = Math.min(MAX_LIVES, p.lives + 1);
+        p.lives = Math.min(this.maxLives(), p.lives + 1);
         this.hud.setLives(p.lives, false);
         this.audio.sfxEat();
         this.hud.toast({ title: '鱼干便当真香！', sub: `+1 ❤ · -¥${cost}`, icon: 'heart', variant: 'shield', duration: 1700 });
@@ -1641,17 +1986,17 @@ export class Game {
         return;
       }
       case 'buyMeal':
-        if (p.lives >= MAX_LIVES) { this.hud.toast({ title: '已经吃得饱饱的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+        if (p.lives >= this.maxLives()) { this.hud.toast({ title: '已经吃得饱饱的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
         if (!pay()) return;
-        p.lives = MAX_LIVES;
+        p.lives = this.maxLives();
         this.hud.setLives(p.lives, false);
         this.audio.sfxEat();
         this.hud.toast({ title: '海鲜大餐！', sub: `爱心回满 · -¥${cost}`, icon: 'heart', variant: 'combo', duration: 1900 });
         return;
       case 'rest':
-        if (p.lives >= MAX_LIVES) { this.hud.toast({ title: '精神满满，不用休息', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+        if (p.lives >= this.maxLives()) { this.hud.toast({ title: '精神满满，不用休息', icon: 'heart', variant: 'info', duration: 1300 }); return; }
         if (!pay()) return;
-        p.lives = Math.min(MAX_LIVES, p.lives + 1);
+        p.lives = Math.min(this.maxLives(), p.lives + 1);
         this.hud.setLives(p.lives, false);
         this.audio.sfxClick();
         this.hud.toast({ title: '在沙发上打了个盹', sub: `+1 ❤ · -¥${cost}`, icon: 'heart', variant: 'shield', duration: 1600 });
@@ -1700,6 +2045,25 @@ export class Game {
     this.audio.sfxCash();
   }
 
+  /** 4.0: summon & ride an owned bike from the profile / bike shop. */
+  _takeOwnedBike(type) {
+    if (!this.economy.ownsBike(type)) return false;
+    const p = this.player;
+    if (p.inside) this._exitInterior();
+    if (p.mode === 'car') this._exitCar({ silent: true });
+    if (p.mode === 'bike' && p.currentBike) this._dismountBike({ silent: true });
+    this.economy.setActiveBike(type);
+    const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+    let bx = p.x + rx * 1.2, bz = p.z + rz * 1.2;
+    if (!isCityWalkable(bx, bz, 0.3, p.groundY || 0) || this.parkedCars.hitTest(bx, bz, 0.6)) { bx = p.x; bz = p.z; }
+    p.x = bx; p.z = bz; p.groundY = groundHeightAt(bx, bz, 0);
+    const bike = this.bikes.addTemp(type, bx, bz, p.yaw);
+    bike.ownedRide = true;
+    this._mountBike(bike, { silent: false });
+    this.audio.sfxCash?.();
+    return true;
+  }
+
   _bailOut(fine) {
     const p = this.player;
     if (!this.economy.spend(fine)) return;
@@ -1731,7 +2095,7 @@ export class Game {
     p.grounded = true;
     p.knockVx = 0;
     p.knockVz = 0;
-    p.lives = MAX_LIVES;
+    p.lives = this.maxLives();
     p.invulnerable = 2.6;
     p.boosting = false;
     p.boostT = 0;
@@ -1743,9 +2107,9 @@ export class Game {
     this.pelican.root.rotation.y = p.yaw;
     this.state = GameState.PLAYING;
     this._setAppState(GameState.PLAYING);
-    this.hud.show({ best: this.score.best, lives: MAX_LIVES, mode: 'foot' });
+    this.hud.show({ best: this.score.best, lives: this.maxLives(), mode: 'foot' });
     this.hud.setWanted(0);
-    this.hud.setLives(MAX_LIVES, false);
+    this.hud.setLives(this.maxLives(), false);
     this.hud.clearTransient();
     this._resetInputs();
     this.cameraCtrl.resetChase(this._viewState(0, 0), true);
@@ -1798,15 +2162,19 @@ export class Game {
     }
   }
 
-  _mountBike(bike) {
+  _mountBike(bike, opts = {}) {
     const p = this.player;
+    const silent = Boolean(opts.silent);
+    const typeId = bikeType(bike?.type).id;
     p.actionCooldown = 0.4;
     this.bikes.take(bike);
     p.currentBike = bike;
     p.mode = 'bike';
-    p.speed = 4.2;
+    p.bikeType = typeId;
+    p.speed = silent ? 0 : 4.2;
     p.jumpY = 0;
     p.jumpVel = 0;
+    p.jumpCount = 0;
     p.grounded = true;
     p.knockVx = 0;
     p.knockVz = 0;
@@ -1816,23 +2184,38 @@ export class Game {
     this._interactTarget = null;
     this._nearBike = null;
     this.stealMarker.visible = false;
+    // 4.0: swap the hero bicycle model to this bike type (cached per type)
     this.pelican.root.scale.setScalar(PELICAN_SCALE);
+    this.pelican.setBikeType(typeId);
     this.pelican.setOnFoot(false);
     this.pelican.root.position.set(p.x, p.groundY, p.z);
     this.pelican.root.rotation.y = p.yaw;
+    // remember which bike types have been ridden (collection book)
+    const ridden = this.economy.data.bikes.ridden;
+    if (!ridden[typeId]) { ridden[typeId] = true; this.economy.save(); }
+    if (typeId === 'golden') this.achievements?.notify('rideGolden', 1);
     this.pelican.ringBell();
-    this.audio.sfxBell();
-    this.audio.sfxPowerUp('boost');
-    this.effects.confetti(this._v.hit.set(p.x, (p.groundY || 0) + 1.1, p.z), [0xffd447, 0x7be8ff, 0xffffff, 0x5eead4]);
-    this.effects.ring(this._v.hit, [0xffe066, 0xffffff], 1.8, 10);
-    this.hud.toast({ title: '抢到自行车！', sub: '骑上它去探索整座城市吧（按 F 下车）', icon: 'bike', variant: 'boost', duration: 2200 });
+    if (!silent) {
+      const def = bikeType(typeId);
+      this.audio.sfxBell();
+      this.audio.sfxPowerUp('boost');
+      this.effects.confetti(this._v.hit.set(p.x, (p.groundY || 0) + 1.1, p.z), [def.style.frame, def.style.accent || 0xffd447, 0x7be8ff, 0xffffff]);
+      this.effects.ring(this._v.hit, [0xffe066, 0xffffff], 1.8, 10);
+      const isOwnedRide = this.economy.ownsBike(typeId) && bike?.ownedRide;
+      this.hud.toast({
+        title: `${typeId === 'golden' ? '黄金座驾！' : '抢到'}${def.name}`,
+        sub: `${def.desc}（按 F 下车）`,
+        icon: def.icon || 'bike', variant: typeId === 'golden' ? 'golden' : 'boost', duration: 2600,
+      });
+      this._floaterWorld({ text: isOwnedRide ? '出发！' : '抢车成功！', variant: 'golden', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.3, p.z), lift: 1.2 });
+      this.cameraCtrl.addShake(0.12);
+    }
     this.hud.setMode('bike');
-    this._floaterWorld({ text: '抢车成功！', variant: 'golden', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.3, p.z), lift: 1.2 });
-    this.cameraCtrl.addShake(0.12);
   }
 
-  _dismountBike() {
+  _dismountBike(opts = {}) {
     const p = this.player;
+    const silent = Boolean(opts.silent);
     p.actionCooldown = 0.4;
     const bike = p.currentBike;
     p.mode = 'foot';
@@ -1840,6 +2223,7 @@ export class Game {
     p.steerVis = 0;
     p.jumpY = 0;
     p.jumpVel = 0;
+    p.jumpCount = 0;
     p.grounded = true;
     p.boosting = false;
     p.boostT = 0;
@@ -1847,8 +2231,10 @@ export class Game {
     this.pelican.root.scale.setScalar(PELICAN_SCALE);
     this.pelican.setOnFoot(true);
     this.pelican.root.position.set(p.x, p.groundY, p.z);
-    this.audio.sfxLand();
-    this.effects.jumpDust(this._v.hit.set(p.x, (p.groundY || 0) + 0.05, p.z), 8, 0.9);
+    if (!silent) {
+      this.audio.sfxLand();
+      this.effects.jumpDust(this._v.hit.set(p.x, (p.groundY || 0) + 0.05, p.z), 8, 0.9);
+    }
     if (bike) {
       const rx = -Math.cos(p.yaw);
       const rz = Math.sin(p.yaw);
@@ -1864,8 +2250,9 @@ export class Game {
   /* Cars: stealing, driving, damage & explosions                         */
   /* ------------------------------------------------------------------ */
 
-  _enterCar(source, kind) {
+  _enterCar(source, kind, opts = {}) {
     const p = this.player;
+    const silent = Boolean(opts.silent);
     p.actionCooldown = 0.45;
     let dc;
     let newlyStolen = true;
@@ -1909,20 +2296,22 @@ export class Game {
     this.pelican.root.scale.setScalar(CAR_PELICAN_SCALE);
     this.pelican.root.position.set(dc.x, dc.y, dc.z);
     this.pelican.root.rotation.y = dc.yaw;
-    this.audio.sfxHorn(0.28, ['bus', 'delivery', 'truck', 'firetruck', 'ambulance'].includes(dc.type), 0, true, dc.engineType);
-    this.audio.sfxBell();
-    this.cameraCtrl.addShake(0.12);
     const isPolice = dc.type === 'police';
     const isOwned = kind === 'parked' && Boolean(source.owned);
-    this.hud.toast({
-      title: isOwned ? '发动座驾！' : isPolice ? '抢到警车！' : '抢到汽车！',
-      sub: `${CAR_LABELS[dc.type] || '汽车'} · W 加速 · S 刹车/倒车 · A/D 转向 · 空格 鸣笛 · F 下车`,
-      icon: 'car', variant: isPolice ? 'wanted' : 'boost', duration: 2400,
-    });
+    if (!silent) {
+      this.audio.sfxHorn(0.28, ['bus', 'delivery', 'truck', 'firetruck', 'ambulance'].includes(dc.type), 0, true, dc.engineType);
+      this.audio.sfxBell();
+      this.cameraCtrl.addShake(0.12);
+      this.hud.toast({
+        title: isOwned ? '发动座驾！' : isPolice ? '抢到警车！' : '抢到汽车！',
+        sub: `${CAR_LABELS[dc.type] || '汽车'} · W 加速 · S 刹车/倒车 · A/D 转向 · 空格 鸣笛 · F 下车`,
+        icon: 'car', variant: isPolice ? 'wanted' : 'boost', duration: 2400,
+      });
+      this._floaterWorld({ text: isOwned ? '出发！' : '抢车成功！', variant: 'golden', world: new THREE.Vector3(dc.x, dc.y + 1.7, dc.z), lift: 1.2 });
+    }
     this.hud.setMode('car');
-    this._floaterWorld({ text: isOwned ? '出发！' : '抢车成功！', variant: 'golden', world: new THREE.Vector3(dc.x, dc.y + 1.7, dc.z), lift: 1.2 });
     // Changed vehicle while wanted → brief disguise (police lose track faster)
-    if (this.wantedStars > 0 && this._wantedVehicleKey) {
+    if (!silent && this.wantedStars > 0 && this._wantedVehicleKey) {
       const key = `${dc.parkedId}:${dc.type}:${dc.variant}`;
       if (key !== this._wantedVehicleKey && this._disguiseT <= 0) {
         this._disguiseT = 14;
@@ -1938,6 +2327,10 @@ export class Game {
       else this._addHeat(1, '抢走汽车！');
     }
     if (this.missions) this.missions.notify('carEnter', 1);
+    if (!silent) {
+      this.achievements?.notify('carEnter', 1);
+      this.addXp(5, 'car');
+    }
     this.cameraCtrl.resetChase(this._viewState(0, 0), true);
   }
 
@@ -1960,9 +2353,10 @@ export class Game {
     return { x: cands[0][0], z: cands[0][1] };
   }
 
-  _exitCar() {
+  _exitCar(opts = {}) {
     const p = this.player;
     const v = this.vehicle;
+    const silent = Boolean(opts.silent);
     p.actionCooldown = 0.45;
     if (!v) { p.mode = 'foot'; return; }
     const parked = this.parkedCars.park(v);
@@ -1988,11 +2382,10 @@ export class Game {
     this.pelican.setOnFoot(true);
     this.pelican.root.position.set(p.x, p.groundY, p.z);
     this.pelican.root.rotation.y = p.yaw;
-    this.audio.sfxClick();
-    this.audio.sfxLand();
+    if (!silent) { this.audio.sfxClick(); this.audio.sfxLand(); }
     this.audio.setEngine(false, 'car', 0, 0);
     if (this.lighting.playerHeadlight) this.lighting.playerHeadlight.intensity = 0;
-    this.effects.jumpDust(this._v.hit.set(p.x, p.groundY + 0.05, p.z), 7, 0.9);
+    if (!silent) this.effects.jumpDust(this._v.hit.set(p.x, p.groundY + 0.05, p.z), 7, 0.9);
     this.hud.setMode('foot');
   }
 
@@ -2039,9 +2432,11 @@ export class Game {
     const up = v.upgrades || {};
     const engLv = up.engine || 0;
     const hLv = up.handling || 0;
-    const maxF = (p.boosting ? st.max * 1.24 : st.max) * (1 + 0.07 * engLv);
-    const accelMul = 1 + 0.1 * engLv;
-    const turnMul = 1 + 0.06 * hLv;
+    // 4.0: Driving skill — top speed, acceleration, steering & fuel economy
+    const gmC = this.progression.mods();
+    const maxF = (p.boosting ? st.max * 1.24 : st.max) * (1 + 0.07 * engLv) * gmC.driveTopMul;
+    const accelMul = (1 + 0.1 * engLv) * gmC.driveAccelMul;
+    const turnMul = (1 + 0.06 * hLv) * gmC.driveTurnMul;
     const grip = Math.max(0.55, st.grip * (1 + 0.07 * hLv));
     const noFuel = v.fuel <= 0 && !this.dying;
     let target = 0;
@@ -2065,7 +2460,7 @@ export class Game {
     v.reversing = v.speed < -0.3;
     // fuel consumption
     if (!this.dying && v.fuel > 0) {
-      const burn = (0.14 + Math.abs(v.accelVis) * 0.85 + Math.abs(v.speed) * 0.022 + (p.boosting ? 0.6 : 0)) * simDt;
+      const burn = (0.14 + Math.abs(v.accelVis) * 0.85 + Math.abs(v.speed) * 0.022 + (p.boosting ? 0.6 : 0)) * simDt * gmC.driveFuelMul;
       v.fuel = Math.max(0, v.fuel - burn);
       if (!v.lowFuelWarned && v.fuel < v.maxFuel * 0.2) {
         v.lowFuelWarned = true;
@@ -2117,6 +2512,8 @@ export class Game {
         this.audio.sfxSkid?.(0.32);
       }
       this.missions?.notify('drift', pts);
+      this.achievements?.notify('drift', pts);
+      this.economy.data.records.driftTotal = Math.round((this.economy.data.records.driftTotal || 0) + pts);
     } else {
       v.driftTime = Math.max(0, v.driftTime - dt * 2);
     }
@@ -2311,7 +2708,7 @@ export class Game {
   _damageVehicle(amount) {
     const v = this.vehicle;
     if (!v || this.dying) return;
-    v.hp -= amount;
+    v.hp -= amount * this.progression.mods().driveDamageMul;
     if (!v.warnedLow && v.hp <= 45) {
       v.warnedLow = true;
       this.hud.toast({ title: '车辆冒烟了！', sub: '快按 F 下车，不然就要爆炸啦', icon: 'bolt', variant: 'banana', duration: 2300 });
@@ -2391,7 +2788,7 @@ export class Game {
       this.pelican.triggerHit();
       this.hud.setLives(p.lives);
       this._floaterWorld({ text: '爱心 -1', sub: '汽车爆炸！', variant: 'danger', world: new THREE.Vector3(ex, 1.2, ez), lift: 1.6 });
-      if (p.lives <= 0) { this._beginDying(); return; }
+      if (p.lives <= 0 && !this._trySecondWind()) { this._beginDying(); return; }
       if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '远离冒烟和起火的车辆', icon: 'heart', variant: 'banana', duration: 2200 });
     }
     this.hud.setMode('foot');
@@ -2417,6 +2814,7 @@ export class Game {
     const thug = this.thugs.findPunchTarget(p.x, p.z, p.yaw, 2.3, 0.95);
     if (thug) {
       const res = this.thugs.hitByPlayer(thug, fx, fz, 1);
+      this.achievements?.notify('punchHit', 1);
       this.audio.sfxPunch(true);
       this.cameraCtrl.addShake(0.22);
       this.effects.burst(this._v.hit.set(thug.x, 1.15, thug.z), { count: 8, colors: [0xffe066, 0xffffff, 0xff8a5c], speed: [2, 4.5], up: 3, size: [0.14, 0.28], life: [0.25, 0.45], gravity: 6, radius: 0.3 });
@@ -2429,6 +2827,8 @@ export class Game {
         this._addHeat(0.6, '街头斗殴！');
         this.economy.bump('ko', 1);
         this.missions?.notify('ko', 1);
+        this.achievements?.notify('ko', 1);
+        this.addXp(12, 'ko');
       } else {
         // stay staggered briefly (hit-stun + knockback from hitByPlayer) before chasing again
         this.pedestrians.alarm(thug.x, thug.z, 7);
@@ -2450,6 +2850,7 @@ export class Game {
       this.pedestrians.alarm(p.x, p.z, 10, 6);
       this._floaterWorld({ text: '殴打路人！', variant: 'danger', world: new THREE.Vector3(ped.wx, 1.5, ped.wz), lift: 1.2 });
       this._addHeat(1, '殴打路人！');
+      this.achievements?.notify('punchHit', 1);
       return;
     }
 
@@ -2465,6 +2866,7 @@ export class Game {
       if (this.elapsed - (this._carHitCd.get(`p${pc.id}`) || -9) > 3) {
         this._carHitCd.set(`p${pc.id}`, this.elapsed);
         this._addHeat(0.5, '砸车泄愤！');
+        this.achievements?.notify('punchHit', 1);
       }
       this._floaterWorld({ text: '咚！', variant: 'score', world: new THREE.Vector3(pc.x, 1.4, pc.z), lift: 1.0 });
       return;
@@ -2479,6 +2881,7 @@ export class Game {
         if (this.elapsed - (this._carHitCd.get(`t${c.id}`) || -9) > 3) {
           this._carHitCd.set(`t${c.id}`, this.elapsed);
           this._addHeat(0.5, '砸车泄愤！');
+          this.achievements?.notify('punchHit', 1);
         }
         this._floaterWorld({ text: '咚！', variant: 'score', world: new THREE.Vector3(c.x, 1.4, c.z), lift: 1.0 });
         return;
@@ -2504,6 +2907,7 @@ export class Game {
       this.wantedStars = stars;
       this.hud.setWanted(stars, true);
       this.audio.sfxWanted();
+      this.achievements?.notify('wanted', stars);
       this.hud.toast({ title: `通缉等级 ★${stars}`, sub: label || '警察正在赶来！', icon: 'star', variant: 'wanted', duration: 2300 });
       if (stars >= 3) this.cameraCtrl.addShake(0.12);
     } else if (label && this.elapsed - this._lastHeatToastT > 1.6) {
@@ -2540,6 +2944,8 @@ export class Game {
         if (stars === 0 && prev > 0) {
           this.hud.toast({ title: '通缉解除！', sub: '风声过去了，继续在城市里自由行动吧', icon: 'check', variant: 'combo', duration: 2000 });
           this.audio.sfxClick();
+          this.achievements?.notify('escaped', 1);
+          this.economy.bump('escapes', 1);
         }
       }
     };
@@ -2615,7 +3021,7 @@ export class Game {
     this.hud.setLives(p.lives);
     this.lastHitCause = 'thug';
     this._floaterWorld({ text: '爱心 -1', sub: '被混混打了一拳！', variant: 'danger', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.5, p.z), lift: 1.4 });
-    if (p.lives <= 0) this._beginDying();
+    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
     else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '看准混混蓄力时按 J 反击！', icon: 'heart', variant: 'banana', duration: 2200 });
   }
 
@@ -2686,7 +3092,7 @@ export class Game {
     this.hud.setLives(p.lives);
     this.lastHitCause = 'police';
     this._floaterWorld({ text: '爱心 -1', sub: '被警车撞到了！', variant: 'danger', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.4, p.z), lift: 1.4 });
-    if (p.lives <= 0) this._beginDying();
+    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
     else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '快甩掉警车，找个地方躲一躲', icon: 'heart', variant: 'banana', duration: 2200 });
   }
 
@@ -2728,6 +3134,10 @@ export class Game {
       p.visited.add(i);
       const bonus = this.score.addDiscover(20);
       this.missions?.notify('discover', 1);
+      this.economy.data.stats.visited = this.economy.data.stats.visited || {};
+      this.economy.data.stats.visited[i] = true;
+      this.economy.save();
+      this.addXp(6, 'discover');
       const wp = this._v.hit.set(it.x, 0.9, it.z);
       this.effects.ring(wp, [0xffe066, 0x7be8ff, 0xffffff], 2.2, 12);
       this.effects.burst(wp, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.2], up: 3.2, size: [0.16, 0.3], life: [0.4, 0.65], gravity: 5, radius: 0.5 });
@@ -2756,8 +3166,15 @@ export class Game {
       fish.beginCollect();
       const def = FISH_TYPES[fish.type] || FISH_TYPES.small;
       const pts = this.score.addFish(fish.type);
+      const stFish = this.economy.data.stats;
+      if (fish.type === 'golden') stFish.goldenFish = (stFish.goldenFish || 0) + 1;
+      else if (fish.type === 'special') stFish.specialFish = (stFish.specialFish || 0) + 1;
       this.economy.bump('fish', 1);
       this.missions?.notify('fish', 1);
+      this.achievements?.notify('fish', 1);
+      if (fish.type === 'golden') this.achievements?.notify('goldenFish', 1);
+      if (fish.type === 'special') this.achievements?.notify('specialFish', 1);
+      this.addXp(fish.type === 'small' ? 4 : fish.type === 'golden' ? 14 : 40, 'fish');
       const pos = new THREE.Vector3(fish.x, fish.y || 1, fish.z);
       this.effects.collectFish(pos, fish.type);
       this.audio.sfxCollect(fish.type);
@@ -2790,6 +3207,7 @@ export class Game {
     };
     this.spawn.consumePowerUp(pu);
     this.effects.pickupBurst(pos, palette[type] || palette.shield);
+    this.addXp(8, 'powerup');
     this.audio.sfxPowerUp(type);
     this.hud.powerUpToast(type);
     this._floaterWorld({ text: { shield: '护盾！', magnet: '磁铁！', boost: '冲刺！', banana: '香蕉皮！' }[type], variant: 'bonus', world: pos, lift: 0.7 });
@@ -2825,6 +3243,9 @@ export class Game {
     this._jumpOver.add(key);
     const bonus = this.score.addStunt(JUMP_STUNT_BONUS);
     this.missions?.notify('flyover', 1);
+    this.achievements?.notify('flyover', 1);
+    this.economy.bump('flyovers', 1);
+    this.addXp(8, 'flyover');
     this.effects.burst(hitPos, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.6], up: 3.4, size: [0.16, 0.32], life: [0.4, 0.65], gravity: 5, radius: 0.45 });
     this.effects.ring(hitPos, [0xffe066, 0xffffff], 1.7, 8);
     this.audio.sfxStunt();
@@ -2885,7 +3306,7 @@ export class Game {
     this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
     this.hud.setLives(p.lives);
     this._floaterWorld({ text: '爱心 -1', sub: heavy ? '小心大公交！' : '撞到汽车啦！', variant: 'danger', world: new THREE.Vector3(cp.x, 0.9, cp.z), lift: 1.4 });
-    if (p.lives <= 0) this._beginDying();
+    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
     else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '稳住车把，注意躲避车辆', icon: 'heart', variant: 'banana', duration: 2200 });
   }
 
@@ -2934,7 +3355,7 @@ export class Game {
     this.hud.setLives(p.lives);
     this.lastHitCause = cause;
     this._floaterWorld({ text: '爱心 -1', sub: '被撞飞啦！', variant: 'danger', world: hitPos, lift: 1.4 });
-    if (p.lives <= 0) this._beginDying();
+    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
     else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '走路也要小心来往车辆', icon: 'heart', variant: 'banana', duration: 2200 });
   }
 
@@ -2990,19 +3411,33 @@ export class Game {
     this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
     this.hud.setLives(p.lives);
     this._floaterWorld({ text: '爱心 -1', sub: '撞到施工路障车啦！', variant: 'danger', world: hitPos, lift: 1.4 });
-    if (p.lives <= 0) this._beginDying();
+    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
     else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '稳住车把，注意躲避路障', icon: 'heart', variant: 'banana', duration: 2200 });
+  }
+
+  /** Track a DOM listener so destroy() can remove every one of them (audit: no listener leaks). */
+  _listen(el, type, fn, opts) {
+    if (!el || !fn) return;
+    el.addEventListener(type, fn, opts);
+    this._listeners.push([el, type, fn, opts]);
   }
 
   destroy() {
     this.loop?.stop();
     this.keyboard?.destroy();
     this.touch?.destroy();
-    document.removeEventListener('visibilitychange', this._onVisibility);
-    window.removeEventListener('blur', this._onBlur);
-    this.canvas.removeEventListener('wheel', this._onWheel);
-    window.removeEventListener('pointerdown', this._unlockAudio, true);
-    window.removeEventListener('keydown', this._unlockAudio, true);
+    for (const [el, type, fn, opts] of this._listeners || []) {
+      try { el.removeEventListener(type, fn, opts); } catch { /* ignore */ }
+    }
+    this._listeners = [];
+    // 4.0 systems cleanup: races / UI overlays / renderer & GPU resources
+    try { this.races?.reset?.(); } catch { /* ignore */ }
+    try { this.menus?.close?.(); } catch { /* ignore */ }
+    try { this.modals?.close?.(true); } catch { /* ignore */ }
+    try { this.hud?.clearTransient?.(); } catch { /* ignore */ }
+    try { this.sm?.dispose?.(); } catch { /* ignore */ }
+    try { this.lighting?.dispose?.(); } catch { /* ignore */ }
+    if (window.__pelicanGame === this) window.__pelicanGame = null;
     this.audio?.suspend();
   }
 }

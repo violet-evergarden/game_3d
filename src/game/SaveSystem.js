@@ -1,0 +1,88 @@
+import { buildExportPayload, parseImportPayload, SAVE_VERSION } from './saveData.js';
+import { saveSettings, saveBestScore, loadStats, saveStats } from '../utils/storage.js';
+
+/**
+ * Pelican City Ride 4.0 — save export / import orchestration.
+ *
+ * Export bundles: profile (save v4) + settings + best score + lifetime stats.
+ * Import validates the payload, runs the versioned migrations, applies every
+ * piece to the live game (economy, settings, audio, quality, HUD…) and returns
+ * a summary. Throws Error with a readable message when the payload is invalid.
+ */
+export class SaveSystem {
+  constructor(game) {
+    this.game = game;
+    this.lastExport = null;
+    this.lastImport = null;
+  }
+
+  exportObject() {
+    const g = this.game;
+    const payload = buildExportPayload({
+      profile: g.economy.data,
+      settings: g.settings,
+      best: g.score?.best ?? 0,
+      stats: g.stats || loadStats(),
+    });
+    return payload;
+  }
+
+  exportString() {
+    const str = JSON.stringify(this.exportObject(), null, 2);
+    this.lastExport = { at: Date.now(), bytes: str.length };
+    return str;
+  }
+
+  importString(text) {
+    const g = this.game;
+    const { profile, settings, best, stats } = parseImportPayload(text);
+    g.economy.importProfile(profile);
+    if (settings) {
+      g.settings = { ...g.settings, ...settings };
+      saveSettings(g.settings);
+      g.audio?.setMusicEnabled?.(g.settings.music);
+      g.audio?.setSfxEnabled?.(g.settings.sfx);
+      g._applyQuality?.(g.settings.quality);
+      g._applyLeftHanded?.();
+    }
+    if (best != null) {
+      if (g.score) g.score.best = best;
+      saveBestScore(best);
+      g.hud?.setBest?.(best);
+    }
+    if (stats) {
+      const merged = { ...loadStats(), ...stats };
+      g.stats = merged;
+      saveStats(merged);
+    }
+    // refresh live systems that depend on the profile
+    g.collectibles?.sync?.();
+    g.races?.reset?.();
+    g.pauseMenu?.hide?.();
+    g.menus?.close?.();
+    if (g.state === 'MENU') g.menu?.sync?.(g.settings, g.score?.best ?? 0);
+    g._syncSettingsUI?.();
+    if (g.state === 'PLAYING') g.startRun(); // clean fresh run with the imported profile
+    this.lastImport = { at: Date.now(), version: SAVE_VERSION };
+    return { ok: true, profile: g.economy.data };
+  }
+
+  /** Trigger a browser download of the save file. Returns the generated filename. */
+  download() {
+    const str = this.exportString();
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const filename = `pelican-city-ride-save-v${SAVE_VERSION}-${stamp}.json`;
+    try {
+      const blob = new Blob([str], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch { /* download unavailable: the textarea copy still works */ }
+    return filename;
+  }
+}

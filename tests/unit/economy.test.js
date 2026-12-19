@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Economy } from '../../src/game/Economy.js';
+import { SAVE_KEY, LEGACY_KEYS } from '../../src/game/saveData.js';
+
+class MemStorage {
+  constructor() { this.map = new Map(); this.fail = false; }
+  getItem(k) { if (this.fail) throw new Error('storage disabled'); return this.map.has(k) ? this.map.get(k) : null; }
+  setItem(k, v) { if (this.fail) throw new Error('quota'); this.map.set(k, String(v)); }
+  removeItem(k) { this.map.delete(k); }
+  clear() { this.map.clear(); }
+}
+
+let storage;
+beforeEach(() => {
+  storage = new MemStorage();
+  globalThis.window = { localStorage: storage };
+});
+
+describe('Economy (save v4)', () => {
+  it('starts from a fresh v4 profile with 500 coins', () => {
+    const eco = new Economy();
+    expect(eco.coins).toBe(500);
+    expect(eco.data.saveVersion).toBe(4);
+    expect(eco.data.bikes.owned).toEqual(['standard']);
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+  });
+
+  it('earns & spends coins and persists to localStorage', () => {
+    const eco = new Economy();
+    eco.addCoins(250);
+    expect(eco.coins).toBe(750);
+    expect(eco.spend(100)).toBe(true);
+    expect(eco.coins).toBe(650);
+    expect(eco.spend(99999)).toBe(false);
+    const saved = JSON.parse(storage.getItem(SAVE_KEY));
+    expect(saved.coins).toBe(650);
+    expect(saved.stats.spent).toBe(100);
+  });
+
+  it('migrates a legacy v2 profile on first load and writes v4', () => {
+    storage.setItem(LEGACY_KEYS[0], JSON.stringify({ coins: 777, outfit: 'mint', outfits: ['classic', 'mint'], stats: { fish: 5 }, records: { driftBest: 90 } }));
+    const eco = new Economy();
+    expect(eco.coins).toBe(777);
+    expect(eco.data.outfit).toBe('mint');
+    expect(eco.data.stats.fish).toBe(5);
+    expect(eco.data.records.driftBest).toBe(90);
+    expect(eco.migratedFrom).toEqual({ key: LEGACY_KEYS[0], version: 2 });
+    expect(JSON.parse(storage.getItem(SAVE_KEY)).saveVersion).toBe(4);
+  });
+
+  it('falls back to defaults on corrupted JSON without throwing', () => {
+    storage.setItem(SAVE_KEY, '{not valid json');
+    const eco = new Economy();
+    expect(eco.coins).toBe(500);
+    expect(eco.data.saveVersion).toBe(4);
+  });
+
+  it('survives unavailable localStorage (private mode / quota)', () => {
+    storage.fail = true;
+    const eco = new Economy();
+    expect(eco.coins).toBe(500);
+    expect(eco.addCoins(10)).toBe(10);
+    expect(eco.storageOk).toBe(false);
+    eco.save();
+    expect(eco.storageOk).toBe(false);
+  });
+
+  it('bike shop: buy, own, grant special, set active', () => {
+    const eco = new Economy();
+    eco.addCoins(5000);
+    const res = eco.buyBike('road');
+    expect(res.ok).toBe(true);
+    expect(eco.ownsBike('road')).toBe(true);
+    expect(eco.buyBike('road').ok).toBe(false);
+    expect(eco.buyBike('golden').ok).toBe(false); // special: found in the world
+    expect(eco.buyBike('nonexistent').ok).toBe(false);
+    expect(eco.setActiveBike('road')).toBe(true);
+    expect(eco.data.bikes.active).toBe('road');
+    expect(eco.setActiveBike('bmx')).toBe(false);
+    expect(eco.grantBike('golden')).toBe(true);
+    expect(eco.ownsBike('golden')).toBe(true);
+    expect(eco.grantBike('golden')).toBe(false);
+  });
+
+  it('vehicles: buy, grant special car, upgrades & records', () => {
+    const eco = new Economy();
+    eco.addCoins(5000);
+    expect(eco.buyVehicle('sport').ok).toBe(true);
+    expect(eco.buyVehicle('sport').ok).toBe(false);
+    expect(eco.buyVehicle('gold_sport').ok).toBe(false); // not sold
+    const rec = eco.grantVehicle('gold_sport');
+    expect(rec.type).toBe('gold_sport');
+    expect(eco.hasVehicleType('gold_sport')).toBe(true);
+    const up = eco.upgradeVehicle(rec.id, 'engine');
+    expect(up.ok).toBe(true);
+    expect(eco.ownedMaxHp(rec)).toBeGreaterThan(0);
+    const r1 = eco.recordRace('ring_circuit', { time: 61.2, rank: 1, won: true });
+    const r2 = eco.recordRace('ring_circuit', { time: 58.9, rank: 2, won: false });
+    expect(r1.wins).toBe(1);
+    expect(r2.best).toBe(58.9);
+    expect(r2.bestRank).toBe(1);
+    expect(eco.data.stats.racesRun).toBe(2);
+    expect(eco.data.stats.racesWon).toBe(1);
+    expect(eco.data.stats.raceWins.ring_circuit).toBe(1);
+  });
+
+  it('missions, outfits and record helpers work', () => {
+    const eco = new Economy();
+    const cur = eco.recordMission('main-1', { reward: 180, best: null });
+    expect(cur.done).toBe(true);
+    expect(eco.isMissionDone('main-1')).toBe(true);
+    expect(eco.data.stats.missionCount).toBe(1);
+    eco.addCoins(500);
+    expect(eco.buyOutfit('sunny').ok).toBe(true);
+    expect(eco.setOutfit('sunny')).toBe(true);
+    expect(eco.activeOutfit().id).toBe('sunny');
+    expect(eco.setRecord('driftBest', 50)).toBe(true);
+    expect(eco.setRecord('driftBest', 30)).toBe(false);
+    eco.bump('ko', 2);
+    expect(eco.data.records.ko).toBe(2);
+  });
+
+  it('importProfile normalizes & persists; exportProfile returns a deep copy', () => {
+    const eco = new Economy();
+    expect(eco.importProfile(null)).toBe(false);
+    expect(eco.importProfile({ coins: 'oops', saveVersion: 99, progression: { level: 8 } })).toBe(true);
+    expect(eco.coins).toBe(500); // malformed coins fall back to the default wallet
+    expect(eco.data.progression.level).toBe(8);
+    const copy = eco.exportProfile();
+    copy.coins = 999999;
+    expect(eco.coins).toBe(500);
+  });
+
+  it('resetAll keeps the owned-car id counter and restores defaults', () => {
+    const eco = new Economy();
+    eco.addCoins(1000);
+    eco.buyVehicle('sedan');
+    eco.resetAll();
+    expect(eco.coins).toBe(500);
+    expect(eco.data.owned).toHaveLength(0);
+    expect(eco.data._nextOwnedId).toBeGreaterThanOrEqual(2);
+  });
+});

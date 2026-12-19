@@ -291,8 +291,101 @@ export class Radar {
         ctx.globalAlpha = 1;
       }
     }
+    // 4.0 race markers: checkpoint diamond + rival dots
+    if (state.race) {
+      const t = state.elapsed || 0;
+      const pulse = 0.7 + 0.3 * Math.sin(t * 7);
+      const col = state.race.color || '#ffd447';
+      if (state.race.rivals) {
+        for (const r of state.race.rivals) {
+          const dx = r.x - px, dz = r.z - pz;
+          if (dx * dx + dz * dz > (range + 10) * (range + 10)) continue;
+          ctx.fillStyle = '#ff8a5c';
+          ctx.strokeStyle = '#1b1206';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath(); ctx.arc(r.x, r.z, 3.2, 0, TAU); ctx.fill(); ctx.stroke();
+        }
+      }
+      const rt = state.race.target;
+      if (rt) {
+        ctx.save(); ctx.translate(rt.x, rt.z);
+        ctx.fillStyle = col; ctx.strokeStyle = '#0c1622'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        const rr = 5.4 + pulse * 2.4;
+        ctx.moveTo(0, -rr); ctx.lineTo(rr, 0); ctx.lineTo(0, rr); ctx.lineTo(-rr, 0); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.55 * pulse; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(rt.x, rt.z, 10 + (1 - pulse) * 8, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+    }
+    // 4.1 city job markers: target diamond + extra markers (hailing passengers etc.)
+    if (state.job) {
+      const t = state.elapsed || 0;
+      const pulse = 0.7 + 0.3 * Math.sin(t * 7);
+      const col = state.job.color || '#ffd447';
+      if (state.job.extras) {
+        for (const ex of state.job.extras) {
+          ctx.fillStyle = ex.color || '#ffd447';
+          ctx.strokeStyle = '#1b1206';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath(); ctx.arc(ex.x, ex.z, 3.6 + pulse * 1.2, 0, TAU); ctx.fill(); ctx.stroke();
+        }
+      }
+      const jt = state.job.target;
+      if (jt) {
+        ctx.save(); ctx.translate(jt.x, jt.z);
+        ctx.fillStyle = col; ctx.strokeStyle = '#0c1622'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        const rr = 5.4 + pulse * 2.4;
+        ctx.moveTo(0, -rr); ctx.lineTo(rr, 0); ctx.lineTo(0, rr); ctx.lineTo(-rr, 0); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.55 * pulse; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(jt.x, jt.z, 10 + (1 - pulse) * 8, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+    }
+    // 4.0 collectibles: chests (amber), special vehicles (gold), souvenirs (cyan)
+    if (state.collectibles && state.collectibles.length) {
+      for (const c of state.collectibles) {
+        const dx = c.x - px, dz = c.z - pz;
+        if (dx * dx + dz * dz > (range + 6) * (range + 6)) continue;
+        ctx.fillStyle = c.type === 'chest' ? '#ffb020' : c.type === 'special' ? '#ffe066' : '#5ce1ff';
+        ctx.strokeStyle = '#0c1622'; ctx.lineWidth = 0.6;
+        ctx.beginPath(); ctx.rect(c.x - 2.1, c.z - 2.1, 4.2, 4.2); ctx.fill(); ctx.stroke();
+      }
+    }
     ctx.restore();
 
+    // 4.1 custom waypoint (clamped to the radar rim when out of range)
+    if (state.waypoint) {
+      const wx = state.waypoint.x, wz = state.waypoint.z;
+      const ddx = wx - px, ddz = wz - pz;
+      let sdx = ddx * rX + ddz * rZ;
+      let sdy = ddx * bX + ddz * bZ;
+      const lim = R - 18;
+      const len = Math.hypot(sdx, sdy);
+      if (len > lim) { sdx = (sdx / len) * lim; sdy = (sdy / len) * lim; }
+      const mx = R + sdx, my = R + sdy;
+      const t = state.elapsed || 0;
+      const pulse = 0.7 + 0.3 * Math.sin(t * 6);
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.fillStyle = '#5ce1ff';
+      ctx.strokeStyle = '#0c2a3a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5 + pulse * 1.2, 0, TAU);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -4.2); ctx.lineTo(0, 3.2); ctx.lineTo(3.4, 1.2); ctx.lineTo(0, -0.8); ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = `rgba(92, 225, 255, ${0.5 * pulse})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(mx, my, 10 + (1 - pulse) * 7, 0, TAU); ctx.stroke();
+    }
     // Soft vignette ring
     const grad = ctx.createRadialGradient(R, R, R * 0.62, R, R, R);
     grad.addColorStop(0, 'rgba(6,24,40,0)');

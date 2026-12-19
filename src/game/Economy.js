@@ -1,6 +1,8 @@
 import { CAR_PRICES, CAR_LABELS, VEHICLE_STATS } from '../entities/DriveCar.js';
-
-const PROFILE_KEY = 'pelican_roundabout_profile_v2';
+import { BIKE_TYPES } from './BikeTypes.js';
+import {
+  SAVE_KEY, LEGACY_KEYS, SAVE_VERSION, defaultProfile, migrateProfile, normalizeProfile,
+} from './saveData.js';
 
 /** Buyable pelican outfits (scarf colour + tip + hat accessory). */
 export const OUTFITS = [
@@ -17,55 +19,64 @@ export const UPGRADES = {
   armor: { name: '装甲加固', desc: '每级最大耐久 +30', max: 3, costs: [160, 300, 480] },
 };
 
-function defaultProfile() {
-  return {
-    coins: 500,
-    owned: [], // [{ id, type, variant, upgrades: {engine,handling,armor} }]
-    outfit: 'classic',
-    outfits: ['classic'],
-    missions: {}, // id -> { done, times, best }
-    records: { driftBest: 0, raceBest: null, escapeBest: null, totalEarned: 0, ko: 0, deliveries: 0, arrests: 0, bailPaid: 0 },
-    stats: { earned: 0, spent: 0, fish: 0 },
-    _nextOwnedId: 1,
-  };
-}
+export { SAVE_KEY, SAVE_VERSION };
 
-/** Persistent wallet, garage, upgrades, outfits and mission records. */
+/**
+ * Persistent wallet, garage, upgrades, outfits, mission records, progression,
+ * bikes, collectibles, achievements and race records (save v4).
+ *
+ * Old 2.x / 3.x profiles stored under `pelican_roundabout_profile_v2` are
+ * migrated transparently on first load (see saveData.js).
+ */
 export class Economy {
   constructor() {
     this.data = defaultProfile();
+    this.storageOk = true;
+    this.migratedFrom = null;
     this.load();
   }
 
-  load() {
+  _read(key) {
     try {
-      const raw = window.localStorage.getItem(PROFILE_KEY);
-      if (!raw) return;
-      const p = JSON.parse(raw);
-      const d = defaultProfile();
-      this.data = {
-        ...d,
-        ...(p && typeof p === 'object' ? p : {}),
-        records: { ...d.records, ...(p?.records || {}) },
-        stats: { ...d.stats, ...(p?.stats || {}) },
-        missions: { ...(p?.missions || {}) },
-        outfits: Array.isArray(p?.outfits) && p.outfits.length ? p.outfits : ['classic'],
-        owned: Array.isArray(p?.owned) ? p.owned : [],
-      };
-      for (const o of this.data.owned) {
-        if (!o.upgrades) o.upgrades = { engine: 0, handling: 0, armor: 0 };
-      }
-      if (!OUTFITS.some((o) => o.id === this.data.outfit)) this.data.outfit = 'classic';
-      if (!this.data.outfits.includes('classic')) this.data.outfits.unshift('classic');
+      return window.localStorage.getItem(key);
     } catch {
+      this.storageOk = false;
+      return null;
+    }
+  }
+
+  load() {
+    this.migratedFrom = null;
+    try {
+      let raw = this._read(SAVE_KEY);
+      let fromKey = SAVE_KEY;
+      if (!raw) {
+        for (const key of LEGACY_KEYS) {
+          const legacy = this._read(key);
+          if (legacy) { raw = legacy; fromKey = key; break; }
+        }
+      }
+      if (!raw) { this.data = defaultProfile(); return; }
+      const parsed = JSON.parse(raw);
+      const version = Number.isFinite(parsed?.saveVersion) ? parsed.saveVersion : 2;
+      this.data = migrateProfile(parsed);
+      if (fromKey !== SAVE_KEY || version < SAVE_VERSION) {
+        this.migratedFrom = { key: fromKey, version };
+        this.save(); // persist the migrated v4 profile
+      }
+    } catch {
+      // Corrupted JSON / unavailable storage → fall back to a clean profile without crashing.
       this.data = defaultProfile();
     }
   }
 
   save() {
     try {
-      window.localStorage.setItem(PROFILE_KEY, JSON.stringify(this.data));
-    } catch { /* storage unavailable */ }
+      window.localStorage.setItem(SAVE_KEY, JSON.stringify(this.data));
+      this.storageOk = true;
+    } catch {
+      this.storageOk = false;
+    }
   }
 
   resetAll() {
@@ -73,6 +84,18 @@ export class Economy {
     this.data = defaultProfile();
     this.data._nextOwnedId = keep + 1;
     this.save();
+  }
+
+  /** Replace the whole profile (save import). Returns false if invalid. */
+  importProfile(profile) {
+    if (!profile || typeof profile !== 'object') return false;
+    this.data = normalizeProfile(profile);
+    this.save();
+    return true;
+  }
+
+  exportProfile() {
+    return JSON.parse(JSON.stringify(this.data));
   }
 
   get coins() { return Math.floor(this.data.coins || 0); }
@@ -103,13 +126,22 @@ export class Economy {
 
   buyVehicle(type) {
     const price = CAR_PRICES[type];
-    if (!price) return { ok: false, reason: '无此车型' };
+    if (price === undefined) return { ok: false, reason: '这辆特殊座驾需要去城市里探索发现' };
     if (this.hasVehicleType(type)) return { ok: false, reason: '已拥有该车型' };
     if (!this.spend(price)) return { ok: false, reason: '金币不足' };
     const rec = { id: this.data._nextOwnedId++, type, variant: 0, upgrades: { engine: 0, handling: 0, armor: 0 } };
     this.data.owned.push(rec);
     this.save();
     return { ok: true, rec };
+  }
+
+  /** Grant a special vehicle found in the world (collectible). */
+  grantVehicle(type) {
+    if (this.hasVehicleType(type)) return this.data.owned.find((o) => o.type === type);
+    const rec = { id: this.data._nextOwnedId++, type, variant: 0, upgrades: { engine: 0, handling: 0, armor: 0 } };
+    this.data.owned.push(rec);
+    this.save();
+    return rec;
   }
 
   ownedById(id) { return this.data.owned.find((o) => o.id === id) || null; }
@@ -137,6 +169,39 @@ export class Economy {
   ownedMaxHp(rec) {
     const base = VEHICLE_STATS[rec.type]?.hp ?? 100;
     return base + 30 * (rec.upgrades?.armor || 0);
+  }
+
+  /* ---------------- Bikes ---------------- */
+  ownsBike(id) { return (this.data.bikes?.owned || []).includes(id); }
+
+  buyBike(id) {
+    const def = BIKE_TYPES[id];
+    if (!def) return { ok: false, reason: '没有这款自行车' };
+    if (def.special) return { ok: false, reason: '特殊座驾需要去城市里探索发现' };
+    if (this.ownsBike(id)) return { ok: false, reason: '已拥有这款自行车' };
+    if (!this.spend(def.price)) return { ok: false, reason: '金币不足' };
+    this.data.bikes.owned.push(id);
+    this.data.bikes.ridden[id] = true;
+    this.save();
+    return { ok: true };
+  }
+
+  grantBike(id) {
+    if (!BIKE_TYPES[id]) return false;
+    if (!this.data.bikes.owned.includes(id)) {
+      this.data.bikes.owned.push(id);
+      this.data.bikes.ridden[id] = true;
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
+  setActiveBike(id) {
+    if (!this.ownsBike(id)) return false;
+    this.data.bikes.active = id;
+    this.save();
+    return true;
   }
 
   /* ---------------- Outfits ---------------- */
@@ -174,6 +239,29 @@ export class Economy {
       cur.last = best;
     }
     this.data.missions[id] = cur;
+    this.data.stats.missionCount = (this.data.stats.missionCount || 0) + 1;
+    this.save();
+    return cur;
+  }
+
+  /* ---------------- Race records ---------------- */
+  raceRecord(id) { return this.data.raceRecords[id] || null; }
+
+  recordRace(id, { time = null, rank = 1, won = false } = {}) {
+    const cur = this.data.raceRecords[id] || { best: null, bestRank: null, wins: 0, runs: 0 };
+    cur.runs = (cur.runs || 0) + 1;
+    if (time != null) {
+      if (cur.best == null || time < cur.best) cur.best = time;
+      cur.last = time;
+    }
+    if (cur.bestRank == null || rank < cur.bestRank) cur.bestRank = rank;
+    if (won) {
+      cur.wins = (cur.wins || 0) + 1;
+      this.data.stats.racesWon = (this.data.stats.racesWon || 0) + 1;
+      this.data.stats.raceWins[id] = (this.data.stats.raceWins[id] || 0) + 1;
+    }
+    this.data.stats.racesRun = (this.data.stats.racesRun || 0) + 1;
+    this.data.raceRecords[id] = cur;
     this.save();
     return cur;
   }

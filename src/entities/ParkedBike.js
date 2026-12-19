@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { groundHeightAt } from '../game/walkArea.js';
+import { bikeType, BIKE_ORDER } from '../game/BikeTypes.js';
 
 /**
  * Parked bicycles the pelican can steal ("抢自行车").
@@ -46,7 +47,7 @@ function tube(parts, a, b, radius, hex, seg = 7) {
 }
 
 const FRAME_COLORS = {
-  teal: 0x22a39a, coral: 0xef5f4c, yellow: 0xf2b632, blue: 0x4f8ff7, purple: 0x9b7bea, green: 0x4cae62,
+  teal: 0x22a39a, coral: 0xef5f4c, yellow: 0xf2b632, blue: 0x4f8ff7, purple: 0x9b7bea, green: 0x4cae62, gold: 0xf7c948, white: 0xf3f7fc,
 };
 
 const geoCache = new Map();
@@ -150,21 +151,52 @@ export const BIKE_SPOTS = [
   { x: -85.1, z: -74.35, yaw: Math.PI / 2, color: 'yellow' },
 ];
 
+// 4.0: street parking spots are stocked with all nine regular bike types
+// (the golden bike is a hidden collectible, not sold or parked on the street).
+const STREET_TYPES = BIKE_ORDER.filter((id) => id !== 'golden');
+
 export class ParkedBikes {
   constructor(scene) {
     this.group = new THREE.Group();
     this.group.name = 'ParkedBikes';
     scene.add(this.group);
+    this._nextTempId = 1000;
     this.list = BIKE_SPOTS.map((s, i) => {
-      const mesh = new THREE.Mesh(getParkedBikeGeometry(s.color), bikePropMat);
+      const type = s.type || STREET_TYPES[i % STREET_TYPES.length];
+      const color = bikeType(type).colorName || s.color;
+      const mesh = new THREE.Mesh(getParkedBikeGeometry(color), bikePropMat);
       mesh.name = `ParkedBike-${i}`;
       mesh.castShadow = true;
       mesh.receiveShadow = false;
       this.group.add(mesh);
-      const bike = { id: i, x: s.x, z: s.z, yaw: s.yaw, color: s.color, taken: false, mesh, home: s };
+      const bike = { id: i, x: s.x, z: s.z, yaw: s.yaw, color, type, taken: false, mesh, home: s };
       this._place(bike);
       return bike;
     });
+  }
+
+  /** Spawn a temporary bike (owned bike summon / race loaner). Returns the bike entry. */
+  addTemp(type, x, z, yaw = 0) {
+    const t = bikeType(type);
+    const color = t.colorName || 'teal';
+    const mesh = new THREE.Mesh(getParkedBikeGeometry(color), bikePropMat);
+    mesh.name = `TempBike-${t.id}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    this.group.add(mesh);
+    const bike = { id: this._nextTempId++, x, z, yaw, color, type: t.id, taken: false, mesh, home: null, temp: true };
+    this._place(bike);
+    this.list.push(bike);
+    return bike;
+  }
+
+  /** Remove a temporary bike from the world & list (race cleanup). */
+  removeTemp(bike) {
+    if (!bike || !bike.temp) return false;
+    const i = this.list.indexOf(bike);
+    if (i >= 0) this.list.splice(i, 1);
+    if (bike.mesh.parent) bike.mesh.parent.remove(bike.mesh);
+    return true;
   }
 
   _place(bike) {
@@ -173,7 +205,13 @@ export class ParkedBikes {
   }
 
   reset() {
-    for (const b of this.list) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const b = this.list[i];
+      if (b.temp) {
+        if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
+        this.list.splice(i, 1);
+        continue;
+      }
       b.x = b.home.x; b.z = b.home.z; b.yaw = b.home.yaw;
       b.taken = false;
       b.mesh.visible = true;

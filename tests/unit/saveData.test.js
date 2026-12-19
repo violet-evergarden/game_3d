@@ -1,0 +1,119 @@
+import { describe, it, expect } from 'vitest';
+import {
+  defaultProfile, migrateProfile, normalizeProfile, parseImportPayload, buildExportPayload,
+  SAVE_VERSION, MAX_LEVEL, EXPORT_SIGNATURE, defaultStats, defaultRecords,
+} from '../../src/game/saveData.js';
+
+describe('saveData', () => {
+  it('default profile is a complete v4 save', () => {
+    const p = defaultProfile();
+    expect(p.saveVersion).toBe(SAVE_VERSION);
+    expect(p.saveVersion).toBe(4);
+    expect(p.coins).toBe(500);
+    expect(p.progression).toEqual({ level: 1, xp: 0, skillPoints: 0, skills: {} });
+    expect(p.bikes).toEqual({ owned: ['standard'], active: 'standard', ridden: { standard: true } });
+    expect(p.collection).toEqual({ chests: {}, souvenirs: {}, specialVehicles: {} });
+    expect(p.achievements).toEqual({});
+    expect(p.raceRecords).toEqual({});
+    expect(p.stats).toEqual(defaultStats());
+    expect(p.records).toEqual(defaultRecords());
+  });
+
+  it('migrates a legacy v2 profile (no saveVersion) to v4 without losing data', () => {
+    const legacy = {
+      coins: 1234,
+      owned: [{ id: 1, type: 'sport', variant: 0, upgrades: { engine: 2, handling: 1, armor: 0 } }],
+      outfit: 'sunny', outfits: ['classic', 'sunny'],
+      missions: { 'main-1': { done: true, times: 1, best: null } },
+      records: { driftBest: 42, ko: 3 },
+      stats: { earned: 2000, spent: 500, fish: 17 },
+      _nextOwnedId: 2,
+    };
+    const p = migrateProfile(legacy);
+    expect(p.saveVersion).toBe(4);
+    expect(p.coins).toBe(1234);
+    expect(p.outfit).toBe('sunny');
+    expect(p.owned[0].type).toBe('sport');
+    expect(p.owned[0].upgrades.engine).toBe(2);
+    expect(p.missions['main-1'].done).toBe(true);
+    expect(p.records.driftBest).toBe(42);
+    expect(p.records.bailPaid).toBe(0); // defaults merged
+    expect(p.stats.fish).toBe(17);
+    expect(p.stats.raceWins).toEqual({});
+    expect(p.progression.level).toBe(1);
+    expect(p.bikes.owned).toEqual(['standard']);
+    expect(p._nextOwnedId).toBe(2);
+  });
+
+  it('runs the v3 → v4 step (adds raceWins / visits / race counters)', () => {
+    const v3 = { saveVersion: 3, coins: 88, stats: { earned: 10 }, progression: { level: 4, xp: 12, skillPoints: 2, skills: { run: 2 } } };
+    const p = migrateProfile(v3);
+    expect(p.saveVersion).toBe(4);
+    expect(p.coins).toBe(88);
+    expect(p.progression.level).toBe(4);
+    expect(p.progression.skills.run).toBe(2);
+    expect(p.stats.raceWins).toEqual({});
+    expect(p.stats.visits).toEqual({});
+    expect(p.stats.racesRun).toBe(0);
+  });
+
+  it('normalizes malformed values safely', () => {
+    const p = normalizeProfile({
+      coins: -50, progression: { level: 999, xp: -3, skillPoints: -1, skills: { run: -2, bike: 2.9 } },
+      bikes: { owned: ['mountain'], active: 'golden', ridden: {} },
+      outfits: [], stats: null, records: 'oops', owned: [{ id: 'x', type: 5, upgrades: null }],
+    });
+    expect(p.coins).toBe(0);
+    expect(p.progression.level).toBe(MAX_LEVEL);
+    expect(p.progression.xp).toBe(0);
+    expect(p.progression.skillPoints).toBe(0);
+    expect(p.progression.skills.run).toBe(0);
+    expect(p.progression.skills.bike).toBe(2);
+    expect(p.bikes.owned).toContain('standard');
+    expect(p.bikes.owned).toContain('mountain');
+    expect(p.bikes.active).toBe('standard'); // golden not owned → fallback
+    expect(p.bikes.ridden.standard).toBe(true);
+    expect(p.outfits).toEqual(['classic']);
+    expect(p.owned[0].type).toBe('sedan');
+  });
+
+  it('keeps saves from a newer game version instead of discarding them', () => {
+    const future = { ...defaultProfile(), saveVersion: 99, coins: 777, futureField: { a: 1 } };
+    const p = migrateProfile(future);
+    expect(p.coins).toBe(777);
+    expect(p.saveVersion).toBe(SAVE_VERSION);
+  });
+
+  it('ignores invalid raw input', () => {
+    expect(migrateProfile(null).coins).toBe(500);
+    expect(migrateProfile('broken').coins).toBe(500);
+  });
+
+  it('builds and parses an export payload round-trip', () => {
+    const profile = defaultProfile();
+    profile.coins = 4321;
+    profile.progression.level = 6;
+    const payload = buildExportPayload({ profile, settings: { music: false, sfx: true, quality: 'ultra', leftHanded: true }, best: 320, stats: { games: 3 } });
+    expect(payload.game).toBe(EXPORT_SIGNATURE);
+    const parsed = parseImportPayload(JSON.stringify(payload));
+    expect(parsed.profile.coins).toBe(4321);
+    expect(parsed.profile.progression.level).toBe(6);
+    expect(parsed.settings).toEqual({ music: false, sfx: true, quality: 'ultra', leftHanded: true });
+    expect(parsed.best).toBe(320);
+    expect(parsed.stats).toEqual({ games: 3 });
+  });
+
+  it('accepts a bare profile JSON object', () => {
+    const parsed = parseImportPayload(JSON.stringify({ coins: 999, saveVersion: 2 }));
+    expect(parsed.profile.coins).toBe(999);
+    expect(parsed.profile.saveVersion).toBe(4);
+    expect(parsed.settings).toBeNull();
+  });
+
+  it('rejects invalid payloads with readable errors', () => {
+    expect(() => parseImportPayload('not json')).toThrow(/JSON/);
+    expect(() => parseImportPayload('{}')).toThrow(/找不到角色档案|格式/);
+    expect(() => parseImportPayload(JSON.stringify({ hello: 1 }))).toThrow(/格式/);
+    expect(() => parseImportPayload(JSON.stringify({ game: 'other-game', profile: { coins: 1 } }))).toThrow(/不是 Pelican City Ride/);
+  });
+});

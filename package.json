@@ -1,20 +1,28 @@
 {
   "name": "pelican-city-ride",
   "private": true,
-  "version": "3.1.0",
-  "description": "城市鹈鹕 Pelican City Ride 3.1 — 动态城市生态 + 视觉引擎升级：ACES Filmic + 动态天空 IBL + 四套环境状态 + 完整特效库 + 四档画质；有目的地的车流、公交、居民作息、动态城市事件与街头互动",
+  "version": "4.1.0",
+  "description": "城市鹈鹕 Pelican City Ride 4.1 — 城市职业（出租车司机 / 快递配送）· 感应式红绿灯与紧急优先 · 事故拖车 · 雷达导航点 · 自适应音乐与环境声；并包含 4.0 成长/收集/10 种自行车/6 类竞速/60 项成就/v4 存档、3.1 视觉引擎升级与 3.0 动态城市生态",
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "pnpm build && playwright test",
+    "test:stress": "node tests/tools/stress.mjs",
+    "test:audit": "node tests/tools/dep-graph.mjs",
+    "test:all": "pnpm test && pnpm test:audit && pnpm build && playwright test"
   },
   "dependencies": {
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "vite": "^8.4.4"
+    "@playwright/test": "1.56.1",
+    "@vitest/coverage-v8": "3.2.7",
+    "vite": "^8.4.4",
+    "vitest": "^3.2.7"
   },
   "engines": {
     "node": ">=20.19.0"

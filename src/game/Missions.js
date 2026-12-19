@@ -322,6 +322,8 @@ export class MissionSystem {
     if (d.kind === 'race') this.economy.setRecord('raceBest', timeUsed, false);
     this._cleanup();
     this.game.lastHappyT = this.game.elapsed;
+    this.game.achievements?.notify('mission', 1);
+    this.game.addXp?.(25 + Math.round((d.reward || 0) / 12), 'mission');
     this.game.audio.sfxMissionComplete();
     this.game.audio.sfxCash?.();
     this.game.hud.toast({ title: `任务完成：${d.title}`, sub: `奖励 +¥${d.reward}${best != null ? ` · 用时 ${best.toFixed(1)} 秒` : ''}`, icon: 'trophy', variant: 'combo', duration: 3200 });

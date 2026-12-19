@@ -4,6 +4,7 @@ import { makeRoundedSignTexture } from '../scene/textures.js';
 import { groundHeightAt, isCityWalkable } from './walkArea.js';
 import { ROAD_HALF } from './cityLayout.js';
 import { clamp } from '../utils/math.js';
+import { getCarPrototype, getWheelGeometry } from '../entities/TrafficCar.js';
 
 /**
  * Pelican City 3.0 — DynamicEventManager
@@ -52,6 +53,8 @@ export const EVENT_DEFS = {
 };
 
 const _pose = { x: 0, z: 0, yaw: 0 };
+let _towWheelGeo = null;
+let _towWheelMat = null;
 const _matCache = new Map();
 function mat(hex, o = {}) {
   const key = `${hex}|${JSON.stringify(o)}`;
@@ -1038,7 +1041,7 @@ export class DynamicEventManager {
           const graph = traffic.graph;
           const pose = graph.posOnEdge(edge, sA, { x: 0, z: 0, yaw: 0 });
           const obstacle = traffic.registerObstacle(pose.x, pose.z, 3.3, 34, { edge, s: sA, kind: 'accident' });
-          const d = { carA, carB, obstacle, smokeT: 0, t: 0, units: [], baseYaw: pose.yaw };
+          const d = { carA, carB, obstacle, smokeT: 0, t: 0, units: [], baseYaw: pose.yaw, edge, sA, tow: null, towDone: false };
           ev.data = d;
           ev.x = pose.x; ev.z = pose.z;
           // ambulance + police respond
@@ -1055,25 +1058,33 @@ export class DynamicEventManager {
           d.t += dt;
           const A = d.carA, B = d.carB;
           // keep the crashed cars visually crumpled at an angle (GridCar re-syncs every frame)
-          if (A.active && A.group) {
+          if (A && A.active && A.group) {
             A.group.rotation.set(0, A.yaw - 0.22, 0.05);
           }
-          if (B.active && B.group) {
+          if (B && B.active && B.group) {
             B.group.position.x += 0.45 * Math.cos(d.baseYaw);
             B.group.position.z -= 0.45 * Math.sin(d.baseYaw);
             B.group.rotation.set(0, B.yaw + 0.8, -0.06);
+          }
+          // 4.1: after the responders finish, a real tow truck arrives, hooks both wrecks & drives off
+          const towStart = ev.ttl - 11;
+          if (!d.tow && !d.towDone && ev.age > towStart) self._spawnTow(ev);
+          if (d.tow) self._updateTow(ev, dt, near);
+          if (d.towDone || (!d.tow && ev.age > ev.ttl - 3)) {
+            if (near) g.hud.toast({ title: '事故处理完毕', sub: '拖车清理了现场，道路恢复通行', icon: 'check', variant: 'combo', duration: 1900 });
+            self.finish(ev, 'done');
+            return;
           }
           if (!near) return;
           d.smokeT -= dt;
           if (d.smokeT <= 0) {
             d.smokeT = 0.22;
-            g.effects.smoke(g._v.hit.set(ev.x, 1.1, ev.z), 0x4b5563, 0.5);
-            if (Math.random() < 0.5) g.effects.smoke(g._v.hit.set(ev.x + 0.6, 0.9, ev.z + 0.4), 0x9ca3af, 0.35);
-            if (d.t < 5 && Math.random() < 0.35) g.effects.flame(g._v.hit.set(ev.x, 0.7, ev.z));
-          }
-          if (ev.age > ev.ttl - 3) {
-            g.hud.toast({ title: '事故处理完毕', sub: '拖车清理了现场，道路恢复通行', icon: 'check', variant: 'combo', duration: 1900 });
-            self.finish(ev, 'done');
+            const wreck = d.carA || d.carB;
+            if (wreck) {
+              g.effects.smoke(g._v.hit.set(ev.x, 1.1, ev.z), 0x4b5563, 0.5);
+              if (Math.random() < 0.5) g.effects.smoke(g._v.hit.set(ev.x + 0.6, 0.9, ev.z + 0.4), 0x9ca3af, 0.35);
+              if (d.t < 5 && Math.random() < 0.35) g.effects.flame(g._v.hit.set(ev.x, 0.7, ev.z));
+            }
           }
         },
         cleanup(ev) {
@@ -1081,6 +1092,7 @@ export class DynamicEventManager {
           if (d.obstacle) self.game.traffic.clearObstacle(d.obstacle);
           if (d.carA) self.game.traffic.releaseCar(d.carA);
           if (d.carB) self.game.traffic.releaseCar(d.carB);
+          if (d.tow) self._removeTow(d);
         },
       },
 
@@ -1173,6 +1185,84 @@ export class DynamicEventManager {
   }
 
   /* ------------------------ event-internal callbacks ----------------------- */
+
+  /* ------------------------- 4.1 accident tow truck ------------------------ */
+
+  _spawnTow(ev) {
+    const g = this.game;
+    const d = ev.data;
+    if (!d.edge) return;
+    try {
+      const proto = getCarPrototype('tow', 0);
+      const group = proto.group.clone(true);
+      group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+      if (!_towWheelGeo) _towWheelGeo = getWheelGeometry(1, 0.72);
+      if (!_towWheelMat) _towWheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.12 });
+      const wheels = [];
+      for (const w of proto.wheels) {
+        const wm = new THREE.Mesh(_towWheelGeo, _towWheelMat);
+        wm.scale.setScalar(proto.wheelRadius);
+        wm.position.set(w[0], proto.wheelRadius, w[1]);
+        wm.castShadow = true;
+        group.add(wm);
+        wheels.push(wm);
+      }
+      const pose = g.traffic.graph.posOnEdge(d.edge, Math.max(1, d.sA - 18), _pose);
+      group.position.set(pose.x, 0.03, pose.z);
+      group.rotation.set(0, pose.yaw, 0);
+      g.sm.scene.add(group);
+      d.tow = { group, wheels, s: Math.max(1, d.sA - 18), stopS: Math.max(2, d.sA - 4.8), phase: 'arrive', t: 0, wheelR: proto.wheelRadius };
+      if (ev.near && g.hud) g.hud.toast({ title: '拖车赶到现场', sub: '正在清理事故车辆，道路即将恢复通行', icon: 'car', variant: 'info', duration: 2000 });
+    } catch (e) {
+      console.warn('[tow] spawn failed', e);
+      d.tow = null;
+    }
+  }
+
+  _updateTow(ev, dt, near) {
+    const g = this.game;
+    const d = ev.data;
+    const tow = d.tow;
+    const edge = d.edge;
+    if (!tow || !edge) return;
+    tow.t += dt;
+    let speed = 0;
+    if (tow.phase === 'arrive') {
+      speed = 5.6;
+      tow.s = Math.min(tow.stopS, tow.s + speed * dt);
+      if (tow.s >= tow.stopS - 0.03) { tow.phase = 'dwell'; tow.t = 0; }
+    } else if (tow.phase === 'dwell') {
+      if (tow.t > 0.8 && d.carB) {
+        g.traffic.releaseCar(d.carB);
+        d.carB = null;
+        if (near) g.effects.ring(g._v.hit.set(ev.x, 1.0, ev.z), [0xffd447, 0xffffff], 2.0, 10);
+      }
+      if (tow.t > 1.5 && d.carA) {
+        g.traffic.releaseCar(d.carA);
+        d.carA = null;
+        if (near) g.effects.smoke(g._v.hit.set(ev.x, 0.8, ev.z), 0xd1d5db, 0.6);
+      }
+      if (tow.t > 2.5) { tow.phase = 'leave'; tow.t = 0; }
+    } else if (tow.phase === 'leave') {
+      speed = 6.2;
+      tow.s += speed * dt;
+      if (tow.t > 2.9) d.towDone = true;
+    }
+    const pose = g.traffic.graph.posOnEdge(edge, Math.min(edge.length - 1.2, Math.max(0.5, tow.s)), _pose);
+    tow.group.position.set(pose.x, 0.03, pose.z);
+    tow.group.rotation.set(0, pose.yaw, 0);
+    if (speed > 0) {
+      const spin = (speed * dt) / (tow.wheelR || 0.46);
+      for (const w of tow.wheels) w.rotation.x += spin;
+    }
+  }
+
+  _removeTow(d) {
+    const tow = d.tow;
+    d.tow = null;
+    if (!tow) return;
+    if (tow.group && tow.group.parent) tow.group.parent.remove(tow.group);
+  }
 
   _followPath(ev, car, edge, path) {
     const i = path.indexOf(edge.id);

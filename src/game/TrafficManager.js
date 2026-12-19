@@ -673,6 +673,22 @@ export class TrafficManager {
     const sf = this.game.difficulty?.trafficSpeedMul || 1;
     const peds = ctx.peds || this.game.pedestrians?.list || null;
     const cells = this._pedBuckets(peds, player);
+    // 4.1 adaptive signals: feed per-axis approach demand + emergency pre-emption to CityGrid
+    if (this.cityGrid?.setSignalDemand) {
+      let dz = 0, dx = 0, prio = null;
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
+        if (!c.active || c.mode !== 'edge' || !c.edge || c.edge.kind !== 'grid' || !c.edge.toNode || c.edge.toNode.kind !== 'grid') continue;
+        const stopS = c.edge.length - SIGNAL_STOP_BACK;
+        const d = stopS - (c.s + c.halfLength);
+        if (!c.ignoreSignals && d > -1.2 && d < 26) {
+          if (c.edge.axis === 'z') dz++; else dx++;
+        }
+        if (prio === null && c.emergency && c.speed > 1.2 && d > -2 && d < 46) prio = c.edge.axis;
+      }
+      this.cityGrid.setSignalDemand(dz, dx);
+      this.cityGrid.setSignalPriority(prio);
+    }
     const signalZ = this.signalState('z');
     const signalX = this.signalState('x');
     // expire obstacles

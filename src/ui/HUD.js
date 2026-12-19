@@ -55,6 +55,28 @@ export class HUD {
     this.envIco = $('env-ico');
     this.envTime = $('env-time');
     this.envLabel = $('env-label');
+    this.levelChip = $('level-chip');
+    this.levelNum = $('level-num');
+    this.xpFill = $('xp-fill');
+    this.xpText = $('xp-text');
+    this.raceEl = $('race-tracker');
+    this.rtCat = $('rt-cat');
+    this.rtName = $('rt-name');
+    this.rtRank = $('rt-rank');
+    this.rtStep = $('rt-step');
+    this.rtFill = $('rt-fill');
+    this.rtProg = $('rt-prog');
+    this.rtTimer = $('rt-timer');
+    this.rtDist = $('rt-dist');
+    this.jobEl = $('job-tracker');
+    this.jtCat = $('jt-cat');
+    this.jtName = $('jt-name');
+    this.jtReward = $('jt-reward');
+    this.jtStep = $('jt-step');
+    this.jtFill = $('jt-fill');
+    this.jtProg = $('jt-prog');
+    this.jtTimer = $('jt-timer');
+    this.jtDist = $('jt-dist');
     this.missionEl = $('mission-tracker');
     this.mtCat = $('mt-cat');
     this.mtTitle = $('mt-title');
@@ -97,8 +119,9 @@ export class HUD {
       this.lapRingFill.style.strokeDashoffset = `${this._ringLen}`;
     }
 
-    // Lives
+    // Lives (max hearts can grow with the Vitality skill via setMaxLives)
     this.hearts = [];
+    this._maxLives = MAX_LIVES;
     this._buildLives(MAX_LIVES);
 
     // Cache to avoid unnecessary DOM writes
@@ -119,6 +142,15 @@ export class HUD {
       this.livesEl.appendChild(span);
       this.hearts.push(span);
     }
+  }
+
+  /** 4.0: rebuild the heart row when the Vitality skill raises the max HP. */
+  setMaxLives(n) {
+    const v = Math.max(1, Math.floor(Number(n) || MAX_LIVES));
+    if (this._maxLives === v) return;
+    this._maxLives = v;
+    this._buildLives(v);
+    this._cache.lives = undefined;
   }
 
   setLives(lives, animateLoss = true) {
@@ -404,6 +436,70 @@ export class HUD {
         if (c.evMeta !== meta) { c.evMeta = meta; this.ebMeta.textContent = meta; }
       }
     }
+    // ---- 4.0 level / XP chip ----
+    if (this.levelChip) {
+      if (state.level !== undefined && state.level !== c.level) {
+        c.level = state.level;
+        this.levelNum.textContent = `Lv.${state.level}`;
+        this.levelChip.classList.remove('bump');
+        void this.levelChip.offsetWidth;
+        this.levelChip.classList.add('bump');
+      }
+      const xpPct = Math.round(Math.max(0, Math.min(1, state.xpFrac || 0)) * 100);
+      if (c.xpPct !== xpPct) { c.xpPct = xpPct; this.xpFill.style.width = `${xpPct}%`; }
+      if (state.xpText !== undefined && c.xpText !== state.xpText) { c.xpText = state.xpText; this.xpText.textContent = state.xpText; }
+    }
+    // ---- 4.0 race tracker ----
+    if (this.raceEl) {
+      const r = state.race;
+      if (r) {
+        if (c.raceId !== r.id) {
+          c.raceId = r.id;
+          this.raceEl.classList.add('visible');
+          this.raceEl.style.setProperty('--rt-color', r.color || '#ffd447');
+          this.rtCat.textContent = '比赛';
+          this.rtName.textContent = r.name || '';
+        }
+        const rankTxt = `第 ${r.rank} / ${r.total} 名`;
+        if (c.rtRank !== rankTxt) { c.rtRank = rankTxt; this.rtRank.textContent = rankTxt; }
+        if (c.rtStep !== r.step) { c.rtStep = r.step; this.rtStep.textContent = r.step || ''; }
+        if (c.rtProg !== r.progressText) { c.rtProg = r.progressText; this.rtProg.textContent = r.progressText || ''; }
+        const pct = Math.round(Math.max(0, Math.min(1, r.progress01 || 0)) * 100);
+        if (c.rtPct !== pct) { c.rtPct = pct; this.rtFill.style.width = `${pct}%`; }
+        const timerTxt = r.countdown > 0 ? `出发 ${r.countdown.toFixed(1)}s` : `⏱ ${r.time.toFixed(1)}s / ${Math.max(0, Math.round(r.timeLeft))}s`;
+        if (c.rtTimer !== timerTxt) { c.rtTimer = timerTxt; this.rtTimer.textContent = timerTxt; this.rtTimer.classList.toggle('warn', r.countdown <= 0 && r.timeLeft < 15); }
+        const distTxt = r.countdown > 0 ? '准备出发' : `📍 ${r.dist < 100 ? Math.round(r.dist) + 'm' : (r.dist / 1000).toFixed(1) + 'km'}`;
+        if (c.rtDist !== distTxt) { c.rtDist = distTxt; this.rtDist.textContent = distTxt; }
+      } else if (c.raceId !== null) {
+        c.raceId = null;
+        this.raceEl.classList.remove('visible');
+      }
+    }
+    // ---- 4.1 city job tracker (taxi / delivery) ----
+    if (this.jobEl) {
+      const j = state.job;
+      if (j) {
+        if (c.jobId !== j.id) {
+          c.jobId = j.id;
+          this.jobEl.classList.add('visible');
+          this.jobEl.style.setProperty('--rt-color', j.color || '#ffd447');
+          this.jtCat.textContent = '职业';
+          this.jtName.textContent = j.name || '';
+        }
+        if (c.jtReward !== j.reward) { c.jtReward = j.reward; this.jtReward.textContent = j.reward || ''; }
+        if (c.jtStep !== j.step) { c.jtStep = j.step; this.jtStep.textContent = j.step || ''; }
+        if (c.jtProg !== j.progressText) { c.jtProg = j.progressText; this.jtProg.textContent = j.progressText || ''; }
+        const pct = Math.round(Math.max(0, Math.min(1, j.progress01 || 0)) * 100);
+        if (c.jtPct !== pct) { c.jtPct = pct; this.jtFill.style.width = `${pct}%`; }
+        const timerTxt = j.timer || '';
+        if (c.jtTimer !== timerTxt) { c.jtTimer = timerTxt; this.jtTimer.textContent = timerTxt; this.jtTimer.classList.toggle('warn', Boolean(j.warn)); }
+        const distTxt = j.dist != null ? `📍 ${j.dist < 100 ? Math.round(j.dist) + 'm' : (j.dist / 1000).toFixed(1) + 'km'}` : '';
+        if (c.jtDist !== distTxt) { c.jtDist = distTxt; this.jtDist.textContent = distTxt; }
+      } else if (c.jobId !== null) {
+        c.jobId = null;
+        this.jobEl.classList.remove('visible');
+      }
+    }
     // ---- speedometer ----
     if (this.speedoEl) {
       const mode = state.mode || 'foot';
@@ -419,11 +515,11 @@ export class HUD {
           c.speedoKmh = kmh;
           this.speedoVal.textContent = String(kmh);
         }
-        const maxK = mode === 'car' && state.maxSpeedKmh ? state.maxSpeedKmh : 50;
+        const maxK = state.maxSpeedKmh ? state.maxSpeedKmh : 50;
         const frac = Math.max(0, Math.min(1, (state.speedKmh || 0) / maxK));
         const off = (this._speedoLen * (1 - frac)).toFixed(1);
         if (c.speedoOff !== off) { c.speedoOff = off; this.speedoArc.style.strokeDashoffset = off; }
-        const name = mode === 'car' ? (state.carName || '汽车') : '自行车';
+        const name = mode === 'car' ? (state.carName || '汽车') : (state.bikeName || '自行车');
         if (c.speedoName !== name) { c.speedoName = name; this.speedoName.textContent = name; }
         if (mode === 'car') {
           const fuelPct = Math.round(Math.max(0, Math.min(1, state.fuel ?? 1)) * 100);
@@ -564,10 +660,14 @@ export class HUD {
     this._cache.aShow = undefined;
     this._cache.punch = undefined;
     this._cache.missionId = undefined;
+    this._cache.raceId = undefined;
+    this._cache.jobId = undefined;
     this._cache.evShow = undefined;
     this._cache.evKey = undefined;
     this.actionBtn?.classList.remove('visible', 'highlight');
     this.attackBtn?.classList.remove('visible');
     this.missionEl?.classList.remove('visible');
+    this.raceEl?.classList.remove('visible');
+    this.jobEl?.classList.remove('visible');
   }
 }

@@ -147,11 +147,12 @@ function addWheels(group, defs, radius, width) {
   return defs.map(([x, z]) => [x, z]);
 }
 
-function buildSedan({ color, taxi = false }) {
+function buildSedan({ color, taxi = false, classic = false }) {
   const group = new THREE.Group();
   const w = batchWriter();
-  const p = paint(color, { rough: 0.34, metal: 0.3 });
-  const cream = paint(0xfff3d9, { rough: 0.5, metal: 0.05 });
+  const p = paint(color, { rough: classic ? 0.28 : 0.34, metal: classic ? 0.5 : 0.3 });
+  const cream = paint(classic ? 0xf6ecd4 : 0xfff3d9, { rough: 0.5, metal: classic ? 0.2 : 0.05 });
+  const creamRoof = classic ? paint(0xf6ecd4, { rough: 0.4, metal: 0.2 }) : cream;
   const L = 4.24;
   const W = 1.86;
 
@@ -161,7 +162,7 @@ function buildSedan({ color, taxi = false }) {
   w.b(p).addRoundedBox(1.7, 0.17, 0.82, 0.07, p, { pos: [0, 0.955, -1.56] });
   // Glass cabin + painted roof + pillars
   w.b(glassMat).addRoundedBox(1.58, 0.56, 2.12, 0.25, glassMat, { pos: [0, 1.1, -0.1] });
-  w.b(p).addRoundedBox(1.47, 0.13, 1.46, 0.06, p, { pos: [0, 1.405, -0.17] });
+  w.b(classic ? creamRoof : p).addRoundedBox(1.47, classic ? 0.15 : 0.13, 1.46, 0.06, classic ? creamRoof : p, { pos: [0, 1.405, -0.17] });
   for (const sx of [-0.755, 0.755]) {
     w.b(p).addRoundedBox(0.075, 0.58, 0.13, 0.03, p, { pos: [sx, 1.1, 0.84], rot: [-0.4, 0, 0] });
     w.b(p).addRoundedBox(0.075, 0.56, 0.13, 0.03, p, { pos: [sx, 1.1, -1.02], rot: [0.36, 0, 0] });
@@ -180,6 +181,13 @@ function buildSedan({ color, taxi = false }) {
   w.b(tailMat).addRoundedBox(0.38, 0.15, 0.09, 0.05, tailMat, { pos: [-0.6, 0.8, -L / 2 + 0.035] });
   w.b(cream).addRoundedBox(0.44, 0.13, 0.04, 0.02, cream, { pos: [0, 0.56, L / 2 + 0.055] });
   w.b(cream).addRoundedBox(0.44, 0.13, 0.04, 0.02, cream, { pos: [0, 0.6, -L / 2 - 0.015] });
+  if (classic) {
+    // 4.0 classic sedan: chrome bumpers, grille surround & side trim
+    w.b(chromeMat).addRoundedBox(1.94, 0.13, 0.18, 0.05, chromeMat, { pos: [0, 0.44, L / 2 + 0.04] });
+    w.b(chromeMat).addRoundedBox(1.94, 0.13, 0.18, 0.05, chromeMat, { pos: [0, 0.44, -L / 2 - 0.04] });
+    for (const sx of [-0.937, 0.937]) w.b(chromeMat).addBox(0.025, 0.05, 3.5, chromeMat, { pos: [sx, 0.74, 0] });
+    w.b(chromeMat).addRoundedBox(0.7, 0.2, 0.06, 0.03, chromeMat, { pos: [0, 0.63, L / 2 + 0.02] });
+  }
 
   if (taxi) {
     // Black checker belt along both sides
@@ -220,11 +228,11 @@ function _signPlane(text, bg, fg, w, h, pos, rot) {
   return mesh;
 }
 
-function buildSport(color) {
+function buildSport(color, { gold = false } = {}) {
   const group = new THREE.Group();
   const w = batchWriter();
-  const p = paint(color, { rough: 0.25, metal: 0.45 });
-  const stripe = paint(0xffffff, { rough: 0.4, metal: 0.1 });
+  const p = paint(color, { rough: gold ? 0.18 : 0.25, metal: gold ? 0.78 : 0.45 });
+  const stripe = paint(gold ? 0x2a2118 : 0xffffff, { rough: 0.4, metal: gold ? 0.6 : 0.1 });
   const L = 4.3;
   w.b(p).addRoundedBox(1.92, 0.46, L, 0.23, p, { pos: [0, 0.58, 0] });
   w.b(p).addRoundedBox(1.78, 0.24, 1.12, 0.1, p, { pos: [0, 0.82, 1.44] });
@@ -492,6 +500,46 @@ function buildMoto(color) {
 }
 
 /** Box truck: cab + tall cargo body. */
+/** 4.1 tow truck: amber cab with flatbed, crane boom and amber warning bar. */
+function buildTow() {
+  const group = new THREE.Group();
+  const w = batchWriter();
+  const orange = paint(0xf59e0b, { rough: 0.4, metal: 0.3 });
+  const yellow = paint(0xfacc15, { rough: 0.45, metal: 0.15 });
+  const amber = MAT.lamp(0xffc23d, 0xff8a00, 2.4, 0.3);
+  // cab
+  w.b(orange).addRoundedBox(2.2, 1.72, 1.9, 0.24, orange, { pos: [0, 1.52, 2.0] });
+  w.b(glassMat).addRoundedBox(1.95, 0.66, 0.1, 0.06, glassMat, { pos: [0, 1.98, 2.93], rot: [-0.12, 0, 0] });
+  for (const sx of [-1.03, 1.03]) w.b(glassMat).addRoundedBox(0.07, 0.52, 0.85, 0.04, glassMat, { pos: [sx, 1.95, 2.15] });
+  // flatbed + wheel ramps
+  w.b(darkMat).addRoundedBox(2.46, 0.36, 4.5, 0.08, darkMat, { pos: [0, 1.0, -1.35] });
+  w.b(yellow).addBox(2.34, 0.1, 4.2, yellow, { pos: [0, 1.22, -1.35] });
+  w.b(darkMat).addRoundedBox(0.3, 0.9, 0.5, 0.06, darkMat, { pos: [0, 0.86, -3.45], rot: [0.35, 0, 0] });
+  // crane boom + hook at the rear
+  w.b(darkMat).addRoundedBox(0.3, 1.55, 0.3, 0.06, darkMat, { pos: [0, 1.95, -2.75] });
+  w.b(yellow).addRoundedBox(0.24, 0.24, 2.7, 0.06, yellow, { pos: [0, 2.7, -2.15], rot: [0.32, 0, 0] });
+  w.b(darkMat).addBox(0.42, 0.36, 0.42, darkMat, { pos: [0, 3.2, -3.35] });
+  w.b(amber).addRoundedBox(0.34, 0.34, 0.34, 0.08, amber, { pos: [0, 3.2, -3.35] });
+  // amber warning bar on the cab roof
+  w.b(darkMat).addRoundedBox(1.3, 0.13, 0.32, 0.04, darkMat, { pos: [0, 2.47, 1.7] });
+  w.b(amber).addRoundedBox(1.18, 0.2, 0.26, 0.06, amber, { pos: [0, 2.6, 1.7] });
+  // bumpers, grille, lights, mirrors, exhaust
+  w.b(darkMat).addRoundedBox(2.15, 0.34, 5.7, 0.06, darkMat, { pos: [0, 0.6, -0.2] });
+  w.b(darkMat).addRoundedBox(2.34, 0.34, 0.22, 0.08, darkMat, { pos: [0, 0.72, 2.98] });
+  w.b(darkMat).addRoundedBox(2.3, 0.26, 0.2, 0.08, darkMat, { pos: [0, 0.64, -3.56] });
+  w.b(darkMat).addRoundedBox(1.4, 0.42, 0.08, 0.05, darkMat, { pos: [0, 1.5, 2.96] });
+  for (const sx of [-0.78, 0.78]) {
+    w.b(lightMat).addRoundedBox(0.36, 0.22, 0.08, 0.05, lightMat, { pos: [sx, 1.1, 2.96] });
+    w.b(tailMat).addRoundedBox(0.3, 0.18, 0.08, 0.04, tailMat, { pos: [sx * 1.3, 0.92, -3.52] });
+    w.b(darkMat).addRoundedBox(0.1, 0.4, 0.16, 0.03, darkMat, { pos: [sx * 1.5, 2.02, 2.72] });
+    w.b(orange).addRoundedBox(0.2, 0.46, 0.12, 0.05, orange, { pos: [sx * 1.64, 2.02, 2.76] });
+  }
+  w.b(chromeMat).addCylinder(0.08, 0.09, 2.2, chromeMat, { pos: [0.7, 3.0, 1.1], rot: [0, 0, 0], segments: 8 });
+  w.buildInto(group, 'TowBody');
+  const wheels = addWheels(group, [[-1.05, 2.05], [1.05, 2.05], [-1.05, -1.35], [1.05, -1.35], [-1.05, -2.55], [1.05, -2.55]], 0.46, 0.3);
+  return { group, wheels, halfWidth: 1.26, halfLength: 3.55, height: 3.3, wheelRadius: 0.46 };
+}
+
 function buildTruck(variant) {
   const color = TRUCK_COLORS[variant % TRUCK_COLORS.length];
   const group = new THREE.Group();
@@ -612,6 +660,9 @@ export const CAR_TYPE_INFO = {
   truck: { variants: TRUCK_COLORS.length, minSpeed: 3.4, maxSpeed: 4.4, score: 2 },
   ambulance: { variants: 1, minSpeed: 5.3, maxSpeed: 6.4, score: 2 },
   firetruck: { variants: 1, minSpeed: 3.3, maxSpeed: 4.2, score: 2 },
+  gold_sport: { variants: 1, minSpeed: 7.2, maxSpeed: 8.6, score: 2 },
+  classic_sedan: { variants: 1, minSpeed: 4.6, maxSpeed: 5.8, score: 1 },
+  tow: { variants: 1, minSpeed: 3.6, maxSpeed: 4.4, score: 1 },
 };
 
 const VARIANT_COLORS = {
@@ -626,6 +677,9 @@ const VARIANT_COLORS = {
   truck: TRUCK_COLORS,
   ambulance: [0xf6f8fb],
   firetruck: [0xd9332b],
+  gold_sport: [0xf5c542],
+  classic_sedan: [0x8e2436],
+  tow: [0xf59e0b],
 };
 
 /** Build (or fetch) a prototype car model. */
@@ -645,11 +699,29 @@ export function getCarPrototype(type, variant = 0) {
   else if (type === 'truck') proto = buildTruck(v);
   else if (type === 'ambulance') proto = buildAmbulance();
   else if (type === 'firetruck') proto = buildFiretruck();
+  else if (type === 'gold_sport') proto = buildSport(0xf5c542, { gold: true });
+  else if (type === 'classic_sedan') proto = buildSedan({ color: 0x8e2436, classic: true });
+  else if (type === 'tow') proto = buildTow();
   else proto = buildSedan({ color: SEDAN_COLORS[v] });
   proto.color = VARIANT_COLORS[type] ? VARIANT_COLORS[type][v] : 0xffffff;
   proto.type = type;
   protoCache.set(key, proto);
   return proto;
+}
+
+/**
+ * 4.0 audit fix: build every traffic prototype up-front at boot so the first
+ * spawn of a type/variant (e.g. the 27 ms bus build) never hitches gameplay.
+ */
+export function prewarmCarPrototypes() {
+  let n = 0;
+  for (const [type, info] of Object.entries(CAR_TYPE_INFO)) {
+    for (let v = 0; v < info.variants; v++) {
+      getCarPrototype(type, v);
+      n++;
+    }
+  }
+  return n;
 }
 
 export function disposeCarCaches() {
