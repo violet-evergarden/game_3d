@@ -41,7 +41,7 @@ test.describe('mobile touch & layout', () => {
     expect(layout.left).toBeGreaterThanOrEqual(0);
     expect(layout.right).toBeLessThanOrEqual(layout.vw + 1);
     expect(layout.overflow).toBeLessThanOrEqual(0);
-    expect(layout.tabs).toBe(6);
+    expect(layout.tabs).toBe(7);
     expect(layout.minTab).toBeGreaterThan(30);
     await page.screenshot({ path: 'test-results/mobile-profile.png' }).catch(() => {});
     expect(errors).toEqual([]);

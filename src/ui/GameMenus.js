@@ -8,6 +8,7 @@ import { JOBS } from '../game/JobsManager.js';
 import { CHEST_DEFS, SOUVENIR_DEFS, SPECIAL_VEHICLE_DEFS, FISH_BOOK } from '../game/Collectibles.js';
 import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER } from '../game/BikeTypes.js';
 import { SAVE_VERSION } from '../game/saveData.js';
+import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
 import { iconSvg } from './icons.js';
 
 const fmt = (n) => `¥${Math.floor(n)}`;
@@ -328,10 +329,12 @@ export class GameMenus {
     const g = this.game;
     const eco = g.economy;
     const prog = g.progression;
-    const tabs = [['growth', '成长'], ['collection', '图鉴'], ['achievements', '成就'], ['races', '比赛'], ['jobs', '职业'], ['save', '存档']];
-    const tabBar = `<div class="pf-tabs">${tabs.map(([id, label]) => `<button type="button" class="pf-tab ${id === tab ? 'active' : ''}" data-pf-tab="${id}">${label}${id === 'achievements' ? ` <small>${g.achievements.unlockedCount()}/${ACHIEVEMENTS.length}</small>` : id === 'races' ? ` <small>${RACES.length}</small>` : ''}</button>`).join('')}</div>`;
+    const tabs = [['growth', '成长'], ['chapters', '章节'], ['collection', '图鉴'], ['achievements', '成就'], ['races', '比赛'], ['jobs', '职业'], ['save', '存档']];
+    const chDone = chapterStatus(eco.data).doneCount;
+    const tabBar = `<div class="pf-tabs">${tabs.map(([id, label]) => `<button type="button" class="pf-tab ${id === tab ? 'active' : ''}" data-pf-tab="${id}">${label}${id === 'achievements' ? ` <small>${g.achievements.unlockedCount()}/${ACHIEVEMENTS.length}</small>` : id === 'races' ? ` <small>${RACES.length}</small>` : id === 'chapters' ? ` <small>${chDone}/${CHAPTERS.length}</small>` : ''}</button>`).join('')}</div>`;
     let title = '鹈鹕成长档案', sub = '完成任务、比赛、收集与探索获取经验值，解锁技能点与城市图鉴', html = '';
     if (tab === 'growth') html = this._profileGrowthHtml();
+    else if (tab === 'chapters') { title = '城市章节'; sub = '6 章递进式主线目标 · 完成章节解锁专属头衔与奖励'; html = this._profileChaptersHtml(); }
     else if (tab === 'collection') { title = '城市收集图鉴'; html = this._profileCollectionHtml(); }
     else if (tab === 'achievements') { title = '城市成就'; html = this._profileAchievementsHtml(); }
     else if (tab === 'races') { title = '城市竞速联赛'; sub = '6 项正式比赛 · AI 对手 · 实时排名 · 计时与奖励'; html = this._profileRacesHtml(); }
@@ -370,7 +373,7 @@ export class GameMenus {
       <div class="pf-hero-main">
         <b>经验值 ${Math.floor(prog.xp)} / ${xp.need || 'MAX'} ${prog.level >= prog.maxLevel ? '· 已满级' : ''}</b>
         <div class="pf-xpbar"><span style="width:${Math.round(xp.frac * 100)}%"></span></div>
-        <small>生命上限 ${mods.maxLives} ❤ · 步行速度 ×${mods.runSpeedMul.toFixed(2)} · 自行车操控 ×${mods.bikeTurnMul.toFixed(2)} · 汽车极速 ×${mods.driveTopMul.toFixed(2)} · 跳跃 ×${mods.jumpMul.toFixed(2)}</small>
+        <small>生命上限 ${mods.maxLives} ❤ · 步行速度 ×${mods.runSpeedMul.toFixed(2)} · 自行车操控 ×${mods.bikeTurnMul.toFixed(2)} · 汽车极速 ×${mods.driveTopMul.toFixed(2)} · 跳跃 ×${mods.jumpMul.toFixed(2)}${g.economy.data.chapters?.title ? ` · 头衔「${g.economy.data.chapters.title}」` : ''}</small>
       </div>
       <div class="pf-sp">技能点 ${prog.skillPoints}</div>
     </div>`;
@@ -396,6 +399,32 @@ export class GameMenus {
       return `<div class="pf-branch-title"><i style="background:${br.color}"></i>${br.label}</div><div class="pf-skill-grid">${cards}</div>`;
     }).join('');
     return hero + branches + `<p class="pf-note">💡 每次升级获得 1 点技能点（部分成就额外奖励技能点）。奔跑、自行车、汽车、跳跃与生命值各有 3 级强化，特殊技能包含二段跳、疾风冲刺与浴火重生。</p>`;
+  }
+
+  _profileChaptersHtml() {
+    const g = this.game;
+    const st = g.chapters.status();
+    const hero = `<div class="pf-hero">
+      <div class="pf-lv">${st.doneCount}/${st.total}</div>
+      <div class="pf-hero-main">
+        <b>${st.allDone ? '全部章节完成！' : `当前章节：第 ${st.currentIndex + 1} 章 · ${st.current.title}`}</b>
+        <small>${st.title ? `当前头衔「${st.title}」 · ` : ''}章节按顺序自动完成：目标达成后立即发放金币、经验与头衔奖励</small>
+      </div>
+    </div>`;
+    const cards = st.list.map((it, i) => {
+      const { def, progress } = it;
+      const cls = it.completed ? 'done' : it.current ? 'current' : 'locked';
+      const stateTxt = it.completed ? '✓ 已完成' : it.current ? '● 进行中' : `第 ${i + 1} 章`;
+      const goals = progress.goals.map((gl) => `<div class="pf-ch-goal ${gl.done ? 'done' : ''}"><span class="pf-ch-check">${gl.done ? '✓' : '○'}</span><span>${gl.label}</span><em>${Math.floor(gl.value)} / ${gl.target}</em></div>`).join('');
+      const rw = def.reward;
+      const rewardTxt = `+¥${rw.coins}${rw.xp ? ` · +${rw.xp} EXP` : ''}${rw.sp ? ` · 技能点 +${rw.sp}` : ''}`;
+      return `<div class="pf-chapter ${cls}" style="--ch-col:${def.color}">
+        <div class="pf-ch-head"><span class="pf-ch-no">${i + 1}</span><div class="pf-ch-title"><b>${def.title}</b><small>${def.subtitle}</small></div><span class="pf-ch-state">${stateTxt}</span></div>
+        <div class="pf-ch-goals">${goals}</div>
+        <div class="pf-ch-foot"><span class="pf-ch-title-rw">头衔「${def.titleReward}」</span><span class="pf-reward">${rewardTxt}</span></div>
+      </div>`;
+    }).join('');
+    return hero + `<div class="pf-chapters">${cards}</div><p class="pf-note">💡 章节目标与角色档案同步保存；按顺序完成，全部 6 章完成后获得头衔「港城传说」。特技玩法：骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算分数与经验。</p>`;
   }
 
   _profileCollectionHtml() {
@@ -540,11 +569,24 @@ export class GameMenus {
   _profileSaveHtml() {
     const g = this.game;
     const eco = g.economy;
-    const mig = eco.migratedFrom ? `（本次已从旧存档 ${eco.migratedFrom.key} v${eco.migratedFrom.version} 自动迁移）` : '';
+    const mig = eco.migratedFrom
+      ? `（本次已从旧存档 ${eco.migratedFrom.key} v${eco.migratedFrom.version} 自动迁移）`
+      : eco.restoredFromBackup ? '（本次已从自动备份恢复）' : '';
+    const bak = eco.backupInfo();
+    const bakTxt = bak
+      ? `Lv.${bak.level} · ¥${bak.coins} · 已完成 ${bak.missions} 个任务 · ${bak.achievements} 项成就（${bak.bytes} 字符）`
+      : '暂无自动备份';
     const exportStr = g.saveSystem.exportString();
     return `
       <div class="pf-hero"><div class="pf-hero-main"><b>本地存档 v${SAVE_VERSION} ${eco.storageOk ? '· 正常' : '· localStorage 不可用（仅本次会话有效）'}</b>
-        <small>存档包含：等级 / 经验 / 技能、金币、车辆与自行车、任务与比赛记录、收集图鉴、成就、服装、设置、最高分${mig}</small></div></div>
+        <small>存档包含：等级 / 经验 / 技能、金币、车辆与自行车、任务与比赛记录、收集图鉴、成就、章节头衔、服装、设置、最高分${mig}</small></div></div>
+      <div class="pf-sec"><h4>自动备份</h4><span class="pf-count">${bak ? '可恢复' : '暂无'}</span></div>
+      <div class="pf-hero"><div class="pf-hero-main"><b>${bakTxt}</b>
+        <small>每次启动游戏或导入 / 重置存档前会自动保存一份快照；主存档损坏时也会自动回退到该备份。</small></div></div>
+      <div class="pf-save-row">
+        <button class="v2-btn sm ghost" data-pf-act="save-backup-now">立即备份当前存档</button>
+        <button class="v2-btn sm warn ${bak ? '' : 'off'}" data-pf-act="save-restore-backup" ${bak ? '' : 'disabled'}>恢复备份</button>
+      </div>
       <div class="pf-sec"><h4>导出存档</h4><span class="pf-count">${exportStr.length} 字符</span></div>
       <textarea class="pf-textarea" id="pf-export-text" readonly>${exportStr}</textarea>
       <div class="pf-save-row">
@@ -601,6 +643,23 @@ export class GameMenus {
       const done = () => g.hud.toast({ title: '已复制到剪贴板', sub: '妥善保存这份存档文本吧', icon: 'check', variant: 'combo', duration: 1800 });
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => { if (ta) { ta.select(); document.execCommand?.('copy'); done(); } });
       else if (ta) { ta.select(); document.execCommand?.('copy'); done(); }
+    } else if (act === 'save-backup-now') {
+      const ok = g.economy.backupNow();
+      g.hud.toast(ok
+        ? { title: '已备份当前存档', sub: '主存档损坏或误操作时可在「存档」页恢复', icon: 'check', variant: 'combo', duration: 2000 }
+        : { title: '备份失败', sub: 'localStorage 不可用，请检查浏览器隐私设置', icon: 'info', variant: 'banana', duration: 2200 });
+      g.audio.sfxClick();
+      this.openProfile('save');
+    } else if (act === 'save-restore-backup') {
+      this.close();
+      try {
+        g.saveSystem.restoreBackup();
+        g.hud.toast({ title: '已恢复自动备份！', sub: `当前档案 Lv.${g.progression.level} · ¥${g.economy.coins}`, icon: 'check', variant: 'golden', duration: 2800 });
+        g.audio.sfxMissionComplete?.();
+      } catch (err) {
+        g.hud.toast({ title: '恢复备份失败', sub: err?.message || '没有可用的自动备份', icon: 'close', variant: 'wanted', duration: 2400 });
+        g.audio.sfxClick();
+      }
     } else if (act === 'save-import') {
       const ta = this.bodyEl.querySelector('#pf-import-text');
       const text = (ta?.value || '').trim();

@@ -15,6 +15,9 @@ export const ACH_CATEGORIES = {
   collect: { label: '收集', color: '#ff9f43' },
   mission: { label: '任务', color: '#4ade80' },
   job: { label: '职业', color: '#fb7185' },
+  stunt: { label: '特技', color: '#fb923c' },
+  fun: { label: '休闲', color: '#f9a8d4' },
+  story: { label: '章节', color: '#fde047' },
   hidden: { label: '隐藏', color: '#f472b6' },
 };
 
@@ -95,6 +98,22 @@ export const ACHIEVEMENTS = [
   A('job_del1', 'job', '配送新手', '完成 1 单快递配送', 'deliveryDone', 1, { coins: 50, xp: 40, icon: 'bolt' }),
   A('job_del8', 'job', '闪送之王', '累计完成 8 单快递配送', 'deliveryDone', 8, { coins: 200, xp: 150, sp: 1, icon: 'bolt' }),
   A('job_combo5', 'job', '连击达人', '快递配送连击达到 5 连', 'deliveryCombo', 5, { metric: 'max', coins: 150, xp: 110, icon: 'sparkles' }),
+
+  /* ------------------------------ 特技 stunt (4.2) -------------------------- */
+  A('st_first', 'stunt', '特技首秀', '完成 1 次空中特技（转体或后空翻）', 'stunt', 1, { coins: 50, xp: 40, icon: 'bolt' }),
+  A('st_combo2', 'stunt', '连招高手', '单次落地完成 2 个特技动作', 'stuntCombo', 2, { metric: 'max', coins: 90, xp: 70, icon: 'sparkles' }),
+  A('st_spin10', 'stunt', '旋转陀螺', '累计完成 10 次 360° 转体', 'stuntSpin', 10, { coins: 110, xp: 85, icon: 'restart' }),
+  A('st_flip5', 'stunt', '后空翻达人', '累计完成 5 次后空翻', 'stuntFlip', 5, { coins: 120, xp: 90, icon: 'star' }),
+  A('st_master', 'stunt', '街头特技王', '累计完成 30 个特技动作', 'stunt', 30, { coins: 240, xp: 180, sp: 1, icon: 'trophy' }),
+
+  /* ------------------------------ 休闲 fun (4.2) ----------------------------- */
+  A('fun_ferris', 'fun', '云端眺望', '乘坐一次海滨嘉年华的摩天轮', 'ferrisRide', 1, { coins: 50, xp: 35, icon: 'trophy' }),
+  A('fun_carousel', 'fun', '旋转木马', '乘坐一次旋转木马', 'carouselRide', 1, { coins: 40, xp: 30, icon: 'sparkles' }),
+  A('fun_snack', 'fun', '嘉年华小吃货', '在嘉年华摊位买一份小吃', 'carnivalSnack', 1, { coins: 40, xp: 25, icon: 'heart' }),
+
+  /* ------------------------------ 章节 story (4.2) --------------------------- */
+  A('story_ch1', 'story', '城市新人', '完成第 1 章「新手上路」', 'chapter', 1, { coins: 80, xp: 40, icon: 'flag' }),
+  A('story_all', 'story', '港城传说', '完成全部 6 个城市章节', 'chapter', 6, { coins: 350, xp: 260, sp: 1, icon: 'trophy' }),
 
   /* ------------------------------ 隐藏 hidden ------------------------------ */
   A('hid_golden', 'hidden', '黄金骑士', '解锁并骑上传说中的黄金自行车', 'rideGolden', 1, { hidden: true, coins: 120, xp: 90, icon: 'trophy' }),

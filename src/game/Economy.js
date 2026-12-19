@@ -1,8 +1,11 @@
 import { CAR_PRICES, CAR_LABELS, VEHICLE_STATS } from '../entities/DriveCar.js';
 import { BIKE_TYPES } from './BikeTypes.js';
 import {
-  SAVE_KEY, LEGACY_KEYS, SAVE_VERSION, defaultProfile, migrateProfile, normalizeProfile,
+  SAVE_KEY, BACKUP_KEY, LEGACY_KEYS, SAVE_VERSION, defaultProfile, migrateProfile, normalizeProfile,
 } from './saveData.js';
+
+const isProfileObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+  && ('coins' in v || 'saveVersion' in v || 'progression' in v || 'owned' in v);
 
 /** Buyable pelican outfits (scarf colour + tip + hat accessory). */
 export const OUTFITS = [
@@ -33,6 +36,7 @@ export class Economy {
     this.data = defaultProfile();
     this.storageOk = true;
     this.migratedFrom = null;
+    this.restoredFromBackup = false;
     this.load();
   }
 
@@ -45,24 +49,65 @@ export class Economy {
     }
   }
 
+  _write(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+      this.storageOk = true;
+      return true;
+    } catch {
+      this.storageOk = false;
+      return false;
+    }
+  }
+
+  /** Parse a raw save string into a migrated profile, or null when it is not a valid profile. */
+  _parseProfile(raw) {
+    if (!raw) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!isProfileObj(parsed)) return null;
+    return parsed;
+  }
+
   load() {
     this.migratedFrom = null;
+    this.restoredFromBackup = false;
     try {
       let raw = this._read(SAVE_KEY);
       let fromKey = SAVE_KEY;
+      let parsed = this._parseProfile(raw);
+      if (!parsed) {
+        // Main save missing or corrupted → try the automatic backup before giving up.
+        const bak = this._parseProfile(this._read(BACKUP_KEY));
+        if (bak) {
+          this.data = migrateProfile(bak);
+          this.restoredFromBackup = true;
+          this._write(SAVE_KEY, JSON.stringify(this.data));
+          return;
+        }
+        raw = null;
+      }
       if (!raw) {
         for (const key of LEGACY_KEYS) {
           const legacy = this._read(key);
-          if (legacy) { raw = legacy; fromKey = key; break; }
+          const lp = this._parseProfile(legacy);
+          if (lp) { raw = legacy; fromKey = key; parsed = lp; break; }
         }
       }
-      if (!raw) { this.data = defaultProfile(); return; }
-      const parsed = JSON.parse(raw);
-      const version = Number.isFinite(parsed?.saveVersion) ? parsed.saveVersion : 2;
+      if (!raw || !parsed) { this.data = defaultProfile(); return; }
+      const version = Number.isFinite(parsed.saveVersion) ? parsed.saveVersion : 2;
       this.data = migrateProfile(parsed);
       if (fromKey !== SAVE_KEY || version < SAVE_VERSION) {
         this.migratedFrom = { key: fromKey, version };
         this.save(); // persist the migrated v4 profile
+        if (!this._read(BACKUP_KEY)) this._write(BACKUP_KEY, JSON.stringify(this.data));
+      } else {
+        // Fresh boot from a valid save: snapshot it as the automatic backup for this session.
+        this._write(BACKUP_KEY, JSON.stringify(this.data));
       }
     } catch {
       // Corrupted JSON / unavailable storage → fall back to a clean profile without crashing.
@@ -71,15 +116,53 @@ export class Economy {
   }
 
   save() {
+    this._write(SAVE_KEY, JSON.stringify(this.data));
+    // First save of a brand-new profile: seed a backup so corruption is always recoverable.
+    if (!this._read(BACKUP_KEY)) this._write(BACKUP_KEY, JSON.stringify(this.data));
+  }
+
+  /** Snapshot the current primary save as the automatic backup (before import / reset / manual backup). */
+  backupNow() {
     try {
-      window.localStorage.setItem(SAVE_KEY, JSON.stringify(this.data));
-      this.storageOk = true;
+      const prev = window.localStorage.getItem(SAVE_KEY);
+      if (prev && this._parseProfile(prev)) return this._write(BACKUP_KEY, prev);
+      // No primary save yet (fresh profile) → snapshot the live profile instead.
+      return this._write(BACKUP_KEY, JSON.stringify(this.data));
     } catch {
       this.storageOk = false;
+      return false;
     }
   }
 
+  /** Summary of the automatic backup for the save tab UI (or null when none exists). */
+  backupInfo() {
+    const raw = this._read(BACKUP_KEY);
+    const parsed = this._parseProfile(raw);
+    if (!raw || !parsed) return null;
+    const p = migrateProfile(parsed);
+    return {
+      bytes: raw.length,
+      coins: p.coins,
+      level: p.progression.level,
+      missions: Object.values(p.missions || {}).filter((m) => m?.done).length,
+      achievements: Object.values(p.achievements || {}).filter((a) => a?.unlocked).length,
+    };
+  }
+
+  /** Restore the automatic backup over the live profile. Returns the restored profile or null. */
+  restoreBackup() {
+    const raw = this._read(BACKUP_KEY);
+    const parsed = this._parseProfile(raw);
+    if (!raw || !parsed) return null;
+    this.data = migrateProfile(parsed);
+    this.restoredFromBackup = true;
+    this.migratedFrom = null;
+    this.save();
+    return this.data;
+  }
+
   resetAll() {
+    this.backupNow();
     const keep = this.data._nextOwnedId || 1;
     this.data = defaultProfile();
     this.data._nextOwnedId = keep + 1;
@@ -89,6 +172,7 @@ export class Economy {
   /** Replace the whole profile (save import). Returns false if invalid. */
   importProfile(profile) {
     if (!profile || typeof profile !== 'object') return false;
+    this.backupNow();
     this.data = normalizeProfile(profile);
     this.save();
     return true;

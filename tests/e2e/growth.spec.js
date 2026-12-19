@@ -54,14 +54,14 @@ test.describe('Pelican City Ride — growth, bikes, collection, races, achieveme
     expect(errors).toEqual([]);
   });
 
-  test('K opens the profile panel: 6 tabs render and the skill button spends points', async ({ page }) => {
+  test('K opens the profile panel: 7 tabs render and the skill button spends points', async ({ page }) => {
     const errors = await bootGame(page);
     await page.evaluate(() => { const g = window.__pelicanGame; g.startRun(); g.addXp(160, 'test'); });
     await page.keyboard.press('KeyK');
     await page.waitForTimeout(250);
     await expect(page.locator('#v2-overlay')).toHaveClass(/open/);
     const tabs = await page.locator('.pf-tab[data-pf-tab]').evaluateAll((els) => els.map((e) => e.dataset.pfTab));
-    expect(tabs).toEqual(['growth', 'collection', 'achievements', 'races', 'jobs', 'save']);
+    expect(tabs).toEqual(['growth', 'chapters', 'collection', 'achievements', 'races', 'jobs', 'save']);
     for (const tab of tabs) {
       await page.locator(`.pf-tab[data-pf-tab="${tab}"]`).click();
       await page.waitForTimeout(120);

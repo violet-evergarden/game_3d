@@ -358,3 +358,52 @@ flowchart TD
 | 组合极端（200 NPC + 106 车 + 5★ + 480 粒子 + 6 灯 + 雷暴夜） | 46.6 | 21.4 ms | 28.5 ms | 296 | 1.37 M | `_updatePlaying` 2.68 ms（max 9.2） |
 
 - 结论：4.1 新增的职业系统、自适应信号需求统计（O(车辆数) 轻量循环）、拖车与自适应音频未对每帧耗时造成可测回归；基线 `_updatePlaying` 平均 0.67 ms、最大 2.5 ms（无 >10 ms 尖峰）。`ERRORS none`。
+
+---
+
+## 4.2 增补（街头特技 · 城市章节 · 海滨嘉年华 · 自动备份）
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **81**、内部依赖边 **243**、循环依赖 **0**、自环 **0**、无法解析导入 **0**；新增 `src/game/Chapters.js`、`src/game/Stunts.js`、`src/scene/Carnival.js`、`src/scene/StuntRamps.js` 与 `pnpm-workspace.yaml`。
+- 最大文件：`Game.js` 3553 行、`CityGrid.js` 1414、`DynamicEventManager.js` 1326、`OuterWorld.js 1255`、`City.js` 1135、`Pelican.js` 1113、`AudioManager.js` 1035；`Game.js` 仍偏大（已列入下一轮架构拆分计划）。
+- 场景依赖方向保持 `scene → game` 单向数据 / 常量引用：`Carnival.js` 只接收 `game`（sm / palette / economy 运行时访问），`StuntRamps.js` 读取 `game/Stunts.js` 的 `STUNT_RAMPS` 与 `walkArea.groundHeightAt`；`Chapters.js` / `Stunts.js` 纯逻辑，不依赖 THREE / DOM（可直接 Vitest 单测）。
+
+### 4.2 开发中发现并修复的问题
+
+| # | 问题 | 位置 | 修复 |
+| --- | --- | --- | --- |
+| 1 | GitHub Pages 部署在 4.0/4.1 推送后失败：pnpm 12 默认 `strictDepBuilds=true`，vitest 引入的 `esbuild@0.28.2` 构建脚本未批准 → CI `pnpm install --frozen-lockfile` 报 `ERR_PNPM_IGNORED_BUILDS` | `pnpm-workspace.yaml`（新增） | 显式 `allowBuilds: { esbuild: true }`；临时目录模拟全新安装通过，重新推送后 Deploy to GitHub Pages 成功 |
+| 2 | 成长面板头部引用未定义的 `eco`（4.2 新加头衔显示）导致按 K 打开档案抛 `ReferenceError` | `ui/GameMenus.js` | 改为 `g.economy.data.chapters`；浏览器探针 + e2e 覆盖 |
+| 3 | `OUTER.swimX` 在 `isOuterWalkable` 中被引用但常量表未定义（`x > undefined - r` 恒 false，游动上限靠 maxX 隐式兜底） | `game/outerZones.js` | 补上 `swimX: 312`（与 `maxX` 一致），新增单测断言 |
+| 4 | 乘坐嘉年华设施期间可能残留警笛循环（乘坐分支不跑 `_updateWanted`） | `game/Game.js` `_updateRide` | 每帧 `audio.setSiren(false, 0)`，离开后由通缉系统恢复 |
+| 5 | 新系统与旧系统耦合点逐一核对：章节完成发放的头衔 / 奖励需持久化；乘坐中暂停 / 重开 / 回首页 / 导入需清理 `player.ride` 与 HUD 按钮覆盖 | `Game.js`、`Carnival.js`、`HUD.js` | `cancelRide()` + `HUD.setActionOverride(null)` + `startRun / _enterMenu / _finishGameOver(经 startRun)` 全路径清理；e2e 验证重开清理 |
+| 6 | 从暂停菜单打开档案并导入 / 恢复存档时状态为 `PAUSED`，原 `_refreshLive` 仅在 `PLAYING` 重开 | `game/SaveSystem.js` | `_refreshLive` 同时处理 `PAUSED`（`startRun` 会关闭暂停界面并以新档案重开） |
+| 7 | 嘉年华视觉占地与碰撞占地不同源 | `scene/Carnival.js`、`game/outerZones.js` | 在 `getOuterFootprints()` 同步旋转木马 / 摩天轮支脚 / 售票亭 / 摊位占地并移动两把冲突遮阳伞；新增 `tests/unit/carnival.test.js` 校验提示点可站立、设施可阻挡 |
+| 8 | 配送取货完成时 `job.state` 与包裹箱显隐分属不同帧（`_updateDelivery` 在状态切换前更新包裹可见性），低帧率 / 卡顿帧下出现包裹晚一帧出现、完成 / 超时后晚一帧消失的竞态（e2e 偶发失败暴露） | `game/JobsManager.js` | 抽取 `_syncParcel(p, visible)`，取货完成同帧显示包裹、送达 / 超时同帧隐藏；e2e 回归稳定通过 |
+
+### 4.2 测试覆盖增量
+
+- **Vitest 单元测试**：12 文件 **72 用例全部通过**。新增：`chapters.test.js`（6：章节定义、目标指标读取、顺序状态、完成结算 / 头衔 / 存档 / 成就、`flush()` 全章链、`update()` 节流）、`stunts.test.js`（6：坡道可行走性、落地结算与标签、坡道触发方向判定、`StuntManager.onLand` 奖励 / 统计 / 重置、`checkRamps` 弹射 / 冷却 / 步行 / 汽车、新成就与存档默认值迁移）、`carnival.test.js`（4：提示与价格、提示点 / 出口可行走、设施阻挡、`OUTER.swimX`）、`saveBackup.test.js`（7：首次保存种备份、损坏自动回退、会话快照语义、导入前保护、重置前保护、无 / 坏备份降级、localStorage 不可用）。
+- **Playwright 端到端**：5 文件 **27 用例全部通过**。新增 `tests/e2e/city42.spec.js`（4：真实按键 `D + S + Space` 转体 + 后空翻连招 → 3 动作结算 / 统计 / 成就 / 坡道弹射与冷却；章节自动与链式完成、头衔、存档写入、章节页 6 卡片与徽标、全章完成 `story_all`；嘉年华提示 / F 键乘坐摩天轮 / 旋转木马 / 小吃（回血、满血拒绝不扣费、爆米花经验）/ 重开清理；暂停快捷入口 + 备份 / 恢复 / 主存档损坏后重载自动回退）。既有 `growth.spec.js` 与 `mobile.spec.js` 同步为 7 个档案标签。
+- 浏览器探针：主菜单启动、按 K 打开成长 / 章节 / 存档页、特技 / 坡道 / 摩天轮 / 旋转木马 / 摊位 / 章节结算全程无 console error / pageerror。
+
+### 4.2 构建结果
+
+- `pnpm build`：**通过**（103 个模块；`dist/index.html` 32.1 kB / gzip 8.9 kB、CSS 88.97 kB / gzip 18.25 kB、JS 1,439.84 kB / gzip 443.96 kB，较 4.1 约 +12 KB gzip）。
+- 子路径构建（`GITHUB_ACTIONS=true GITHUB_REPOSITORY=pelican-test/pelican-roundabout pnpm build`）：**通过**，资源前缀 `/pelican-roundabout/` 正确。
+- CI：`pnpm-workspace.yaml` 修复后 GitHub Actions “Deploy to GitHub Pages” 成功，线上 `https://violet-evergarden.github.io/game_3d/` HTTP 200。
+
+### 4.2 压力复测（同一 `tests/tools/stress.mjs`，4.2 构建，headless Chromium 1440×900，high 档）
+
+| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 基线（白天步行） | 38.1 | 26.3 ms | 29.9 ms | 410 | 1.58 M | `_updatePlaying` 0.92 ms（max 3.0），`sm.render` 20.3 ms；较 4.1 基线 +13 draw calls（嘉年华 / 坡道，场景常驻） |
+| 100 辆车（105 车） | 33.7 | 29.7 ms | 44.1 ms | 445 | 1.71 M | 生成 12.9 ms；`traffic.update` 0.46 ms、`spawn.update` 0.77 ms |
+| 200 个 NPC | 37.7 | 26.5 ms | 31.0 ms | 389 | 1.67 M | `pedestrians.update` 3.41 ms，仍是最大 JS 热区 |
+| 500 动态对象（Instanced） | 35.4 | 28.3 ms | 39.5 ms | 409 | 1.61 M | 独立 Mesh 552 calls / 34.8 FPS |
+| 5 星通缉 4 警车 | 32.7 | 30.6 ms | 60.0 ms | 395 | 1.62 M | 粒子峰值 168 |
+| 480 粒子持续 | 34.9 | 28.7 ms | 32.3 ms | 381 | 1.61 M | `effects.update` 0.01 ms |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 46.8 | 21.4 ms | 28.7 ms | 308 | 1.40 M | `_updatePlaying` 1.48 ms（max 2.7） |
+
+- 结论：4.2 新增的章节轮询（0.4 s 一次，纯对象读取，均摊 <0.01 ms）、特技 / 坡道检测（O(3)）、嘉年华更新（旋转矩阵 + 灯光强度）与自动备份（仅存档时）未造成可测的每帧回归；常驻代价主要是嘉年华 + 坡道带来的约 13 个 draw call。所有场景 `ERRORS none`。headless FPS 绝对值较 4.1 波动属机器 / 渲染提交噪声（`sm.render` 仍占约 20 ms）。

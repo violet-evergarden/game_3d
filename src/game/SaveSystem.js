@@ -55,16 +55,31 @@ export class SaveSystem {
       g.stats = merged;
       saveStats(merged);
     }
-    // refresh live systems that depend on the profile
+    this._refreshLive();
+    this.lastImport = { at: Date.now(), version: SAVE_VERSION };
+    return { ok: true, profile: g.economy.data };
+  }
+
+  /** Restore the automatic backup (taken at boot / before import or reset). Throws when none exists. */
+  restoreBackup() {
+    const g = this.game;
+    const profile = g.economy.restoreBackup();
+    if (!profile) throw new Error('没有可用的自动备份');
+    this._refreshLive();
+    this.lastImport = { at: Date.now(), version: SAVE_VERSION, backup: true };
+    return { ok: true, profile };
+  }
+
+  /** Refresh live systems that depend on the profile after import / backup restore. */
+  _refreshLive() {
+    const g = this.game;
     g.collectibles?.sync?.();
     g.races?.reset?.();
     g.pauseMenu?.hide?.();
     g.menus?.close?.();
     if (g.state === 'MENU') g.menu?.sync?.(g.settings, g.score?.best ?? 0);
     g._syncSettingsUI?.();
-    if (g.state === 'PLAYING') g.startRun(); // clean fresh run with the imported profile
-    this.lastImport = { at: Date.now(), version: SAVE_VERSION };
-    return { ok: true, profile: g.economy.data };
+    if (g.state === 'PLAYING' || g.state === 'PAUSED') g.startRun(); // clean fresh run with the restored profile
   }
 
   /** Trigger a browser download of the save file. Returns the generated filename. */

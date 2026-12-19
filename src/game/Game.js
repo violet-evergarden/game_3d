@@ -3,6 +3,8 @@ import { SceneManager } from '../scene/SceneManager.js';
 import { Lighting } from '../scene/Lighting.js';
 import { Environment } from '../scene/Environment.js';
 import { OuterWorld } from '../scene/OuterWorld.js';
+import { Carnival } from '../scene/Carnival.js';
+import { StuntRamps } from '../scene/StuntRamps.js';
 import { SkySystem } from '../scene/SkySystem.js';
 import { WeatherFx } from '../scene/WeatherFx.js';
 import { NightLights } from '../scene/NightLights.js';
@@ -65,6 +67,8 @@ import { AchievementsManager } from './Achievements.js';
 import { CollectibleManager } from './Collectibles.js';
 import { RaceManager } from './RaceManager.js';
 import { JobsManager } from './JobsManager.js';
+import { StuntManager, TRICK } from './Stunts.js';
+import { ChaptersManager } from './Chapters.js';
 import { SaveSystem } from './SaveSystem.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
 import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
@@ -105,6 +109,8 @@ export class Game {
     this.env = new Environment(this.sm.scene, { quality });
     this.cityGrid = new CityGrid(this.sm.scene, this.palette, { quality });
     this.outerWorld = new OuterWorld(this.sm.scene, this.palette, { quality });
+    this.carnival = new Carnival(this);
+    this.stuntRamps = new StuntRamps(this.sm.scene, this.palette);
     this.weatherFx = new WeatherFx(this.sm.scene, { quality });
     this.sky = new SkySystem(this.sm.scene, this.lighting, this.env, { quality });
     this.sky.onThunder = (seed) => this.audio.sfxThunder?.(seed);
@@ -183,6 +189,8 @@ export class Game {
     this.collectibles = new CollectibleManager(this);
     this.races = new RaceManager(this);
     this.jobs = new JobsManager(this);
+    this.chapters = new ChaptersManager(this);
+    this.stunts = new StuntManager(this);
     this.saveSystem = new SaveSystem(this);
     this.secondWindReadyAt = 0;
     this.vehicle = null;
@@ -241,6 +249,8 @@ export class Game {
       onResume: () => this.resumeRun(),
       onRestart: () => this.restartRun(),
       onHome: () => this.goHome(),
+      onOpenProfile: () => this._openProfileFromPause(),
+      onOpenMissions: () => this._openMissionsFromPause(),
       onToggleMusic: () => this._toggleMusic(),
       onToggleSfx: () => this._toggleSfx(),
       onOpenSettings: () => this._openModal('settings'),
@@ -413,6 +423,7 @@ export class Game {
       visited: new Set(), curbCooldown: 0, seenRing: false,
       knockVx: 0, knockVz: 0, currentBike: null, actionCooldown: 0, attackCooldown: 0,
       inside: null, emotion: 'neutral', jumpCount: 0, bikeType: 'standard',
+      ride: null, trickSpin: 0, trickFlip: 0,
     };
   }
 
@@ -533,6 +544,9 @@ export class Game {
     this.audio.setRiding(false, 0, 0);
 
     const p = this.player;
+    if (p.ride) this.carnival?.cancelRide();
+    p.ride = null;
+    this.hud?.setActionOverride?.(null);
     this._menuDist = 0;
     const pose = menuPose(this._menuDist, this._menuOut);
     p.x = pose.x;
@@ -636,6 +650,11 @@ export class Game {
     p.bikeType = 'standard';
     p.actionCooldown = 0;
     p.inside = null;
+    p.ride = null;
+    p.trickSpin = 0;
+    p.trickFlip = 0;
+    this.carnival?.cancelRide();
+    this.stunts?.resetRamps();
     this.interiors.leave();
     this.menus.close();
     this.missions.abandon(true);
@@ -887,6 +906,7 @@ export class Game {
     if (x > 282 && x <= 300 && z >= 60 && z <= 240) mark('beach', '阳光沙滩');
     if (x >= 290 && x <= 335 && z >= 12 && z <= 26) mark('pier', '木栈码头');
     if (dist(288, -92) < 12) mark('lighthouse', '海角灯塔');
+    if (dist(290.5, 227) < 15.5) mark('carnival', '海滨嘉年华');
     if (x > 262 && x < 290 && z > 184 && z < 220) mark('tunnel', '穿山隧道');
     if (x > 178 && x <= 300 && !(x > 282 && z >= 60)) mark('harbor', '海港新区');
   }
@@ -966,6 +986,56 @@ export class Game {
     }
   }
 
+  /** 4.2 pause menu shortcuts: open the profile / mission board on top of the pause screen. */
+  _openProfileFromPause() {
+    if (this.state !== GameState.PAUSED || this.menus.isOpen()) return;
+    this.audio.unlock();
+    this.audio.sfxButton();
+    this.menus.openProfile('growth');
+  }
+
+  _openMissionsFromPause() {
+    if (this.state !== GameState.PAUSED || this.menus.isOpen()) return;
+    this.audio.unlock();
+    this.audio.sfxButton();
+    this.menus.openMissions();
+  }
+
+  /** 4.2: per-frame update while riding a carnival ride (Ferris wheel / carousel). */
+  _updateRide(dt) {
+    const p = this.player;
+    const ride = p.ride;
+    this.elapsed += dt;
+    const pose = this.carnival.riderPose(ride, dt);
+    if (!pose) { this.carnival.endRide('done'); return; }
+    if (!p.ride) return; // ride ended inside riderPose
+    p.x = pose.x;
+    p.z = pose.z;
+    p.groundY = pose.y;
+    p.jumpY = 0;
+    p.jumpVel = 0;
+    p.speed = 0;
+    p.steerVis = 0;
+    p.yaw = pose.yaw;
+    this.pelican.root.scale.setScalar(PELICAN_SCALE);
+    this.pelican.root.position.set(p.x, p.groundY, p.z);
+    this.pelican.root.rotation.set(0, p.yaw, 0);
+    this.pelican.root.visible = true;
+    this.pelican.update(dt, {
+      onFoot: true, sitting: ride.id === 'ferris', speed: 0, steer: 0, accel: 0,
+      boosting: false, shield: p.shieldT > 0, crashed: false, grounded: true, jumpVel: 0,
+      emotion: 'happy', swimming: false, tumble: false,
+    });
+    this.cameraCtrl.update(dt, this._viewState(0, 0));
+    this.hud.setActionOverride?.(ride.id === 'ferris' ? '离开摩天轮' : '离开旋转木马', 'heart');
+    this.audio.setRiding(false, 0, 0);
+    this.audio.setEngine(false, 'car', 0, 0);
+    this.audio.setSiren(false, 0);
+    this.audio.setMusicContext({ region: 'beach', night: this.sky.night, chase: 0, race: this.races?.isActive() ? 1 : 0 });
+    this.audio.setAmbient(dt, this.sky, 0, { region: 'beach' });
+    if (pose.done) this.carnival.endRide('done');
+  }
+
   onPauseKey() {
     if (this.menus.isOpen()) {
       this.audio.sfxClick();
@@ -1013,6 +1083,8 @@ export class Game {
     this.deathTimer = 1.0;
     this.player.boostT = 0;
     this.player.boosting = false;
+    this.player.trickSpin = 0;
+    this.player.trickFlip = 0;
     this._resetInputs();
     this.cameraCtrl.addShake(0.7);
   }
@@ -1072,6 +1144,7 @@ export class Game {
   tryJump() {
     if (this.state !== GameState.PLAYING || this.dying) return false;
     const p = this.player;
+    if (p.ride) { this.carnival.endRide('manual'); return false; }
     if (p.sitting) { this.interactions.standUp(); return false; }
     if (p.mode === 'car') {
       // Space in a car: friendly horn!
@@ -1096,6 +1169,8 @@ export class Game {
     }
     p.grounded = false;
     p.jumpCount = 1;
+    p.trickSpin = 0;
+    p.trickFlip = 0;
     if (foot && !p.inside && Math.abs(p.speed) > 1.6) {
       // running jump → forward somersault vault (clears low obstacles & benches)
       p.jumpVel = 6.6 * gm.jumpMul;
@@ -1106,6 +1181,7 @@ export class Game {
     if (!foot) {
       this._jumpOver.clear();
       this.achievements?.notify('bikeJump', 1);
+      this.stunts?.hintOnce();
     }
     this.audio.sfxJump();
     this.effects.jumpDust(this._v.hit.set(p.x, (p.groundY || 0) + 0.05, p.z), foot ? 5 : 8, foot ? 0.7 : 0.9);
@@ -1116,6 +1192,7 @@ export class Game {
   _onLand() {
     const p = this.player;
     p.jumpCount = 0;
+    this.stunts?.onLand(p);
     this.pelican.triggerLand();
     this.audio.sfxLand();
     this.effects.landDust(this._v.hit.set(p.x, 0.05, p.z), 10, 1.15);
@@ -1242,6 +1319,7 @@ export class Game {
     this.sm.post?.setMood?.(this.sky.grade, this.sky.night);
     this.outerWorld.setEnvironment(this.sky.out);
     this.outerWorld.update(dt, this.time);
+    if (this.carnival) this.carnival.update(dt, this.time, this.sky.night);
     const indoors = Boolean(this.player.inside);
     this.weatherFx.update(dt, this.time, this.sm.camera, {
       rain: indoors ? 0 : this.sky.rain, wetness: indoors ? 0 : this.sky.wetness, wind: this.sky.wind, storm: this.sky.storm,
@@ -1307,6 +1385,7 @@ export class Game {
 
   _updatePlaying(dt) {
     const p = this.player;
+    if (p.ride) { this._updateRide(dt); return; }
     const d = this.difficulty;
     const simDt = this.dying ? dt * 0.55 : dt;
     if (!this.dying) this.elapsed += dt;
@@ -1440,9 +1519,14 @@ export class Game {
       if (!p.boosting && !this.dying) p.speed = Math.min(p.speed, bs.max + 0.2);
       p.accelVisual = damp(p.accelVisual, accelInput, 6, dt);
 
-      // Turn the handlebars (needs some forward speed, reduced while airborne)
-      const steerFactor = clamp(p.speed / 4.2, 0, 1) * (p.grounded ? 1 : 0.4);
-      p.yaw -= p.steerVis * bs.turn * steerFactor * (p.speed > bs.max * 0.82 ? 0.82 : 1) * simDt;
+      // Turn the handlebars on the ground; 4.2: airborne steer spins (A/D) and brake backflips (S)
+      if (p.grounded) {
+        const steerFactor = clamp(p.speed / 4.2, 0, 1);
+        p.yaw -= p.steerVis * bs.turn * steerFactor * (p.speed > bs.max * 0.82 ? 0.82 : 1) * simDt;
+      } else if (!this.dying) {
+        p.trickSpin = (p.trickSpin || 0) + p.steerVis * TRICK.SPIN_RATE * simDt;
+        if (this.keys.brake) p.trickFlip = (p.trickFlip || 0) - TRICK.FLIP_RATE * simDt;
+      }
 
       // Ring boulevard riding assist: with no steering input while riding with the
       // counter-clockwise flow on the ring, gently follow the curve of the road so
@@ -1506,6 +1590,12 @@ export class Game {
     else if (p.inside) p.groundY = INTERIOR_Y;
     else p.groundY = damp(p.groundY || 0, groundHeightAt(p.x, p.z, p.groundY || 0), 16, dt);
 
+    // 4.2: stunt ramps launch riders who hit them at speed
+    if (!this.dying && !inCar && !p.inside) {
+      this.stunts?.checkRamps(p);
+      this.stunts?.update(simDt);
+    }
+
     // ---------- Pelican ----------
     const emo = this._emotionNow();
     if (inCar && this.vehicle) {
@@ -1522,7 +1612,11 @@ export class Game {
     } else {
       this.pelican.root.scale.setScalar(PELICAN_SCALE);
       this.pelican.root.position.set(p.x, p.groundY + p.jumpY, p.z);
-      this.pelican.root.rotation.y = p.yaw;
+      if (p.mode === 'bike' && !p.grounded) {
+        this.pelican.root.rotation.set(p.trickFlip || 0, p.yaw + (p.trickSpin || 0), 0);
+      } else {
+        this.pelican.root.rotation.set(0, p.yaw, 0);
+      }
       this.pelican.update(dt, {
         onFoot: foot,
         speed: p.speed,
@@ -1609,6 +1703,7 @@ export class Game {
     this.jobs.update(simDt, this.elapsed);
     this.collectibles.update(simDt, this.elapsed, p);
     this.achievements.update(simDt);
+    this.chapters?.update(simDt);
     if (!this.dying) this._updateGrowth(simDt);
     this._updateWaypoint(dt);
     if (!this.dying) this._updateWanted(simDt);
@@ -1808,6 +1903,15 @@ export class Game {
         best = cp2.dist;
       }
     }
+    // 4.2 beach carnival: ride & snack prompts (F to interact)
+    if (this.carnival) {
+      const cp3 = this.carnival.findPrompt(px, pz);
+      if (cp3 && cp3.dist < best - 0.1) {
+        this._cityPrompt = { kind: cp3.kind, label: cp3.label, icon: cp3.icon, target: cp3, owner: 'carnival' };
+        target = null;
+        best = cp3.dist;
+      }
+    }
     this._interactTarget = target;
     this._nearBike = target && target.kind === 'bike' ? target.bike : null;
     if (this._cityPrompt) {
@@ -1852,6 +1956,7 @@ export class Game {
     if (this.state !== GameState.PLAYING || this.dying) return;
     const p = this.player;
     if (p.actionCooldown > 0) return;
+    if (p.ride) { p.actionCooldown = 0.25; this.carnival.endRide('manual'); return; }
     if (p.mode === 'foot') {
       if (p.sitting) { this.interactions.standUp(); return; }
       if (p.inside) {
@@ -1862,6 +1967,7 @@ export class Game {
       if (this._cityPrompt) {
         const cp = this._cityPrompt;
         if (cp.kind === 'stand') { this.interactions.standUp(); return; }
+        if (cp.owner === 'carnival' && this.carnival) { this.carnival.use(cp.target); return; }
         if (cp.owner === 'collectibles' && this.collectibles) { this.collectibles.use(cp.target); return; }
         if (this.interactions) this.interactions.use(cp);
         return;
@@ -2181,6 +2287,8 @@ export class Game {
     p.steerVis = 0;
     p.accelVisual = 0.4;
     p.curbCooldown = 0;
+    p.trickSpin = 0;
+    p.trickFlip = 0;
     this._interactTarget = null;
     this._nearBike = null;
     this.stealMarker.visible = false;
@@ -2228,6 +2336,8 @@ export class Game {
     p.boosting = false;
     p.boostT = 0;
     p.currentBike = null;
+    p.trickSpin = 0;
+    p.trickFlip = 0;
     this.pelican.root.scale.setScalar(PELICAN_SCALE);
     this.pelican.setOnFoot(true);
     this.pelican.root.position.set(p.x, p.groundY, p.z);

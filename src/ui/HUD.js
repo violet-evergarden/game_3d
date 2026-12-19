@@ -333,7 +333,9 @@ export class HUD {
     }
 
     // GTA-style context action button: steal / enter / exit / refuel / repair
-    if (this.actionBtn) {
+    if (this._actionOverride) {
+      this._applyAction(this._actionOverride.label, this._actionOverride.icon, true, false);
+    } else if (this.actionBtn) {
       const mode = state.mode || 'bike';
       const ride = mode !== 'foot';
       const service = state.service || null;
@@ -649,7 +651,39 @@ export class HUD {
     this._hitTimer = setTimeout(() => this.hitFx.classList.remove('flash'), 560);
   }
 
+  /** Pin the action button to a custom label (e.g. "离开摩天轮" while riding a carnival ride). */
+  setActionOverride(label, icon = 'heart') {
+    if (!label) {
+      if (!this._actionOverride) return;
+      this._actionOverride = null;
+      const c = this._cache;
+      c.aShow = undefined; c.aRide = undefined; c.aLabel = undefined; c.aIcon = undefined; c.aHi = undefined;
+      return;
+    }
+    this._actionOverride = { label, icon };
+    this._applyAction(label, icon, true, false);
+  }
+
+  _applyAction(label, icon, show, ride) {
+    if (!this.actionBtn) return;
+    const c = this._cache;
+    if (c.aShow !== show) { c.aShow = show; this.actionBtn.classList.toggle('visible', show); }
+    if (c.aRide !== ride) { c.aRide = ride; this.actionBtn.classList.toggle('ride', ride); this.actionKey.textContent = 'F'; }
+    if (c.aHi !== true) { c.aHi = true; this.actionBtn.classList.add('highlight'); }
+    if (c.aLabel !== label) {
+      c.aLabel = label;
+      this.actionText.textContent = label;
+      this.actionBtn.setAttribute('aria-label', label);
+    }
+    if (c.aIcon !== icon && this.actionIco) {
+      c.aIcon = icon;
+      this.actionIco.dataset.icon = icon;
+      this.actionIco.innerHTML = iconSvg(icon);
+    }
+  }
+
   clearTransient() {
+    this._actionOverride = null;
     if (this.toastLayer) this.toastLayer.innerHTML = '';
     if (this.floaterLayer) this.floaterLayer.innerHTML = '';
     for (const entry of this._powerEls.values()) entry.el.remove();

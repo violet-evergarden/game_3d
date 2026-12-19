@@ -4410,6 +4410,32 @@ kbd.wide {
 }
 
 
+
+/* ====================== 4.2 city chapters ====================== */
+.pf-chapters { display: flex; flex-direction: column; gap: 10px; }
+.pf-chapter { padding: 11px 13px; border-radius: 15px; background: rgba(255, 255, 255, 0.045); border: 1.5px solid rgba(255, 255, 255, 0.09); display: flex; flex-direction: column; gap: 8px; }
+.pf-chapter.current { border-color: var(--ch-col, #ffd447); background: rgba(255, 212, 71, 0.07); }
+.pf-chapter.done { border-color: rgba(83, 194, 107, 0.45); background: rgba(83, 194, 107, 0.07); }
+.pf-chapter.locked { opacity: 0.78; }
+.pf-ch-head { display: flex; align-items: center; gap: 10px; }
+.pf-ch-no { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-family: var(--font-display); font-weight: 900; font-size: 14px; background: var(--ch-col, #ffd447); color: #1b1306; flex-shrink: 0; }
+.pf-chapter.locked .pf-ch-no { background: rgba(255, 255, 255, 0.14); color: #cfe0f2; }
+.pf-ch-title { flex: 1; min-width: 0; }
+.pf-ch-title b { font-size: 13.5px; display: block; }
+.pf-ch-title small { font-size: 10.5px; color: rgba(214, 230, 250, 0.7); font-weight: 700; }
+.pf-ch-state { font-size: 10.5px; font-weight: 800; color: var(--ch-col, #ffd447); white-space: nowrap; }
+.pf-chapter.done .pf-ch-state { color: #86efac; }
+.pf-ch-goals { display: flex; flex-direction: column; gap: 4px; }
+.pf-ch-goal { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; color: rgba(226, 238, 255, 0.86); }
+.pf-ch-goal em { margin-left: auto; font-style: normal; font-weight: 800; font-size: 10.5px; color: rgba(214, 230, 250, 0.7); white-space: nowrap; }
+.pf-ch-goal.done { color: #a7f3c0; }
+.pf-ch-goal.done em { color: #86efac; }
+.pf-ch-check { width: 14px; text-align: center; font-weight: 900; color: var(--ch-col, #ffd447); }
+.pf-ch-goal.done .pf-ch-check { color: #86efac; }
+.pf-ch-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px dashed rgba(255, 255, 255, 0.1); padding-top: 7px; }
+.pf-ch-title-rw { font-size: 10.5px; font-weight: 800; color: rgba(214, 230, 250, 0.75); }
+.pf-ch-foot .pf-reward { font-family: var(--font-display); font-weight: 900; color: #ffd447; font-size: 12px; white-space: nowrap; }
+
 /* ====================== 4.1 city jobs · waypoint chip ====================== */
 .wp-chip {
   display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px 4px 6px; border-radius: 999px;

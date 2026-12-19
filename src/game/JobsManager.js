@@ -367,6 +367,7 @@ export class JobsManager {
     this.log.push({ kind: 'delivered', dest: dest.id, pay, combo: job.combo, t: +g.elapsed.toFixed(1) });
     // next order shortly
     job.state = 'between';
+    this.parcel.visible = false;
     job.timer = 1.4;
     job.pickup = null;
     job.dest = null;
@@ -592,15 +593,7 @@ export class JobsManager {
       return;
     }
     // parcel visual behind the bike / on the car roof
-    if (job.state === 'deliver') {
-      this.parcel.visible = true;
-      const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
-      if (p.mode === 'bike') this.parcel.position.set(p.x - fx * 0.72, (p.groundY || 0) + 1.12, p.z - fz * 0.72);
-      else this.parcel.position.set(p.x - fx * 0.3, (p.groundY || 0) + 1.55, p.z - fz * 0.3);
-      this.parcel.rotation.y = p.yaw;
-    } else {
-      this.parcel.visible = false;
-    }
+    this._syncParcel(p, job.state === 'deliver');
     if (job.state === 'between') {
       job.timer -= dt;
       if (job.timer <= 0) this._newOrder();
@@ -613,6 +606,7 @@ export class JobsManager {
     if (job.state === 'pickup') {
       if (d < target.r + 1 && speed < 8.5) {
         job.state = 'deliver';
+        this._syncParcel(p, true); // show the parcel on the same frame the pickup completes
         job.timer = clamp(Math.round(40 + job.orderDist / 5.5), 42, 110);
         job.limit = job.timer;
         g.audio.sfxCollect?.('small');
@@ -633,10 +627,21 @@ export class JobsManager {
         g.hud.toast({ title: '配送超时！', sub: `订单取消 · 连击中断${wasCombo ? `（原连击 ×${wasCombo}）` : ''}`, icon: 'close', variant: 'wanted', duration: 2400 });
         this.log.push({ kind: 'timeout', dest: target.id, t: +elapsed.toFixed(1) });
         job.state = 'between';
+        this.parcel.visible = false;
         job.timer = 1.6;
         job.pickup = null; job.dest = null;
       }
     }
+  }
+
+  /** Position / toggle the delivery parcel box carried by the rider (bike seat or car roof). */
+  _syncParcel(p, visible) {
+    this.parcel.visible = visible;
+    if (!visible) return;
+    const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+    if (p.mode === 'bike') this.parcel.position.set(p.x - fx * 0.72, (p.groundY || 0) + 1.12, p.z - fz * 0.72);
+    else this.parcel.position.set(p.x - fx * 0.3, (p.groundY || 0) + 1.55, p.z - fz * 0.3);
+    this.parcel.rotation.y = p.yaw;
   }
 
   /* ------------------------------ HUD / radar ---------------------------- */

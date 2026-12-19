@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.1：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.1 新增出租车司机与快递配送职业、感应式自适应红绿灯与紧急车辆优先、真实拖车清理事故、雷达点击导航点，以及随区域 / 时段 / 赛事 / 追捕变化的自适应音乐与海浪环境声；配合等级技能树、全城收集图鉴、10 种自行车、6 类带 AI 对手的竞速联赛、60 项成就与可导入导出的版本化存档。" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.2：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.2 新增骑车腾空转体 / 后空翻特技与 3 处特技飞坡、6 章递进式城市章节与专属头衔、可乘坐摩天轮与旋转木马的沙滩嘉年华，以及存档自动备份恢复与暂停菜单快捷入口；配合出租车 / 快递职业、感应式红绿灯、自适应音乐、等级技能树、全城收集图鉴、10 种自行车、6 类 AI 竞速、70 项成就与可导入导出的版本化存档。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -291,6 +291,14 @@
                 <span class="btn-ico" data-icon="home"></span><span>返回首页</span>
               </button>
             </div>
+            <div class="pause-row">
+              <button id="pause-profile" class="btn btn-cream" type="button">
+                <span class="btn-ico" data-icon="star"></span><span>成长档案</span>
+              </button>
+              <button id="pause-missions" class="btn btn-cream" type="button">
+                <span class="btn-ico" data-icon="flag"></span><span>任务面板</span>
+              </button>
+            </div>
           </div>
           <div class="pause-sound">
             <button class="sound-toggle" id="pause-music" type="button" aria-pressed="true">
@@ -392,7 +400,8 @@
               <h3><span data-icon="keyboard"></span> 怎么操作</h3>
               <ul class="key-list">
                 <li><span><kbd>W</kbd><kbd>↑</kbd> / <kbd>S</kbd><kbd>↓</kbd></span><em>步行时前进 / 后退，骑车或开车时加速 / 刹车、倒车</em></li>
-                <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>按住向左 / 向右转向（步行、骑车与开车通用）</em></li>
+                <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>按住向左 / 向右转向（步行、骑车与开车通用）；<b>骑车腾空时</b>按住可做 360° 转体特技</em></li>
+                <li><span><kbd>空格</kbd></span><em>跳跃 / 开车时鸣笛；骑车腾空时按住 <kbd>S</kbd> 后空翻，落地结算分数与经验；沙滩 / 码头 / 球场的飞坡可弹射起飞</em></li>
                 <li><span><kbd>F</kbd></span><em>靠近自行车 / 路边的汽车 / 来往车辆时<b>抢车</b>；骑车或开车时<b>下车</b>（车会停在原地，随时能再抢回来）</em></li>
                 <li><span><kbd>J</kbd></span><em>步行时<b>出拳</b>：可以教训街头混混（KO +30 分），也可以……欺负路人或砸车（会涨通缉）</em></li>
                 <li><span><kbd class="wide">空格</kbd></span><em>骑车时跳跃飞越车辆（+20 分）；步行时小跳；开车时<b>鸣笛</b></em></li>

@@ -9,6 +9,7 @@
 export const OUTER = {
   minX: 176,
   maxX: 312, // walkers can wade/swim up to here
+  swimX: 312, // deepest wading/swimming limit for walkers (matches maxX)
   minZ: -110,
   maxZ: 240,
   shoreX: 298, // waterline
@@ -71,7 +72,9 @@ export const OUTER_PALMS = [
 /** Sunshade / beach umbrella spots [x, z, colorIndex]. */
 export const OUTER_UMBRELLAS = [
   [287, 72, 0], [291, 80, 1], [288, 92, 2], [293, 104, 3], [287, 130, 1], [292, 140, 0],
-  [288.5, 152, 3], [293, 170, 2], [288, 184, 0], [291.5, 196, 1], [287, 228, 3], [292, 232, 2],
+  [288.5, 152, 3], [293, 170, 2], [288, 184, 0], [291.5, 196, 1],
+  // 4.2: two umbrellas moved aside to make room for the beach carnival
+  [285.6, 214.5, 3], [284.6, 218, 2],
 ];
 
 const inRect = (x, z, r, pad = 0) => x >= r.x0 - pad && x <= r.x1 + pad && z >= r.z0 - pad && z <= r.z1 + pad;
@@ -112,6 +115,13 @@ export function getOuterFootprints() {
   }
   for (const [px, pz] of OUTER_PALMS) circles.push({ x: px, z: pz, r: 0.38 });
   for (const [ux, uz] of OUTER_UMBRELLAS) circles.push({ x: ux, z: uz, r: 0.25 });
+  // 4.2 beach carnival (visuals in scene/Carnival.js — keep footprints in sync):
+  // carousel platform, four Ferris-wheel legs, ticket booth and the two snack stalls.
+  circles.push({ x: 287.0, z: 223.8, r: 3.5 });
+  for (const fx of [290.3, 296.1]) for (const fz of [223.0, 231.4]) circles.push({ x: fx, z: fz, r: 0.6 });
+  rects.push({ x0: 287.5, x1: 289.7, z0: 231.1, z1: 232.9 });
+  rects.push({ x0: 283.9, x1: 286.5, z0: 235.5, z1: 237.7 });
+  rects.push({ x0: 287.5, x1: 290.1, z0: 235.5, z1: 237.7 });
   return { rects, circles };
 }
 

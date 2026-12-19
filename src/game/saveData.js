@@ -9,6 +9,7 @@
  *   pelican_roundabout_profile_v2   ← legacy 2.x / 3.x profile, migrated on first load
  */
 export const SAVE_KEY = 'pelican_roundabout_profile_v4';
+export const BACKUP_KEY = 'pelican_roundabout_profile_v4_backup';
 export const LEGACY_KEYS = ['pelican_roundabout_profile_v2'];
 export const SAVE_VERSION = 4;
 export const MAX_LEVEL = 30;
@@ -31,6 +32,9 @@ export function defaultStats() {
     // 4.1 city jobs
     taxiFares: 0, taxiEarned: 0,
     deliveries: 0, deliveryEarned: 0, bestCombo: 0,
+    // 4.2 street stunts & beach carnival
+    stunts: 0, trickSpins: 0, trickFlips: 0, trickBestCombo: 0,
+    carnivalRides: 0, carnivalSnacks: 0,
   };
 }
 
@@ -40,6 +44,7 @@ export function defaultRecords() {
     ko: 0, deliveries: 0, arrests: 0, bailPaid: 0,
     bestSpeed: 0, driftTotal: 0, flyovers: 0, escapes: 0, punches: 0,
     walkDist: 0, bikeDist: 0, driveDist: 0, airTime: 0, bikeJumps: 0,
+    trickScore: 0,
   };
 }
 
@@ -59,6 +64,8 @@ export function defaultProfile() {
     collection: { chests: {}, souvenirs: {}, specialVehicles: {} },
     achievements: {}, // id -> { unlocked: true, progress, t }
     raceRecords: {}, // id -> { best, bestRank, wins, runs }
+    // 4.2 city chapters: completed chapters + the latest earned title
+    chapters: { completed: {}, title: '' },
   };
 }
 
@@ -142,6 +149,11 @@ export function normalizeProfile(input) {
   };
   out.achievements = isObj(p.achievements) ? clone(p.achievements) : {};
   out.raceRecords = isObj(p.raceRecords) ? clone(p.raceRecords) : {};
+  const ch = isObj(p.chapters) ? p.chapters : {};
+  out.chapters = {
+    completed: isObj(ch.completed) ? clone(ch.completed) : {},
+    title: typeof ch.title === 'string' ? ch.title : '',
+  };
   return out;
 }
 

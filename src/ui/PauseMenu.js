@@ -4,7 +4,7 @@ import { hydrateIcons } from './icons.js';
 const $ = (id) => document.getElementById(id);
 
 export class PauseMenu {
-  constructor({ onResume, onRestart, onHome, onToggleMusic, onToggleSfx, onOpenSettings, audio }) {
+  constructor({ onResume, onRestart, onHome, onOpenProfile, onOpenMissions, onToggleMusic, onToggleSfx, onOpenSettings, audio }) {
     this.el = $('pause-screen');
     this.audio = audio;
     this.els = {
@@ -39,6 +39,14 @@ export class PauseMenu {
     $('pause-settings').addEventListener('click', () => {
       this.audio?.sfxClick();
       onOpenSettings?.();
+    });
+    $('pause-profile')?.addEventListener('click', () => {
+      this.audio?.sfxClick();
+      onOpenProfile?.();
+    });
+    $('pause-missions')?.addEventListener('click', () => {
+      this.audio?.sfxClick();
+      onOpenMissions?.();
     });
   }
 
