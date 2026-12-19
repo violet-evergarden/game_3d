@@ -54,6 +54,12 @@ import { Radar } from '../ui/Radar.js';
 import { DriveCar, ParkedCars, VEHICLE_STATS, CAR_LABELS } from '../entities/DriveCar.js';
 import { Thugs } from '../entities/Thugs.js';
 import { PoliceSystem } from './PoliceSystem.js';
+import { TrafficManager } from './TrafficManager.js';
+import { CityLifeManager, SHOP_HOURS } from './CityLifeManager.js';
+import { NPCScheduleManager } from './NPCScheduleManager.js';
+import { PoliceDispatchManager } from './PoliceDispatchManager.js';
+import { InteractionManager } from './InteractionManager.js';
+import { DynamicEventManager } from './DynamicEventManager.js';
 import { getCarPrototype } from '../entities/TrafficCar.js';
 import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
 import { loadSettings, saveSettings, saveBestScore, loadStats, saveStats } from '../utils/storage.js';
@@ -133,6 +139,18 @@ export class Game {
     this.police = new PoliceSystem(this.sm.scene, this.spawn, this);
     this.spawn.parkedCars = this.parkedCars;
     this.spawn.policeCars = this.police.cars;
+
+    // ---------- 3.0 Dynamic city simulation ----------
+    this._cityPrompt = null;
+    this.traffic = new TrafficManager(this, this.spawn.graph);
+    this.spawn.traffic = this.traffic;
+    this.cityLife = new CityLifeManager(this);
+    this.cityLife.reset();
+    this.npcSchedule = new NPCScheduleManager(this);
+    this.npcSchedule.init();
+    this.policeDispatch = new PoliceDispatchManager(this);
+    this.interactions = new InteractionManager(this);
+    this.events = new DynamicEventManager(this);
     this.vehicle = null;
     this._interactTarget = null;
     this.heat = 0;
@@ -333,7 +351,7 @@ export class Game {
       mode: 'foot', groundY: 0.2,
       speed: 0, steerInput: 0, steerVis: 0, accelVisual: 0.2,
       lives: MAX_LIVES, invulnerable: 0, shieldT: 0, magnetT: 0, boostT: 0, boostCooldown: 0,
-      jumpY: 0, jumpVel: 0, grounded: true, boosting: false,
+      jumpY: 0, jumpVel: 0, grounded: true, boosting: false, sitting: null,
       visited: new Set(), curbCooldown: 0, seenRing: false,
       knockVx: 0, knockVz: 0, currentBike: null, actionCooldown: 0, attackCooldown: 0,
       inside: null, emotion: 'neutral',
@@ -580,8 +598,15 @@ export class Game {
 
     this.difficulty.reset();
     this.score.reset();
+    this.events.reset();
+    this.policeDispatch.reset();
+    this.traffic.reset();
+    this.interactions.reset();
+    this._cityPrompt = null;
     this.spawn.reset(p);
     this.spawn.group.visible = true;
+    this.cityLife.reset();
+    this.npcSchedule.reset();
 
     this.pelican.setOnFoot(true);
     this.pelican.root.visible = true;
@@ -759,6 +784,7 @@ export class Game {
   tryJump() {
     if (this.state !== GameState.PLAYING || this.dying) return false;
     const p = this.player;
+    if (p.sitting) { this.interactions.standUp(); return false; }
     if (p.mode === 'car') {
       // Space in a car: friendly horn!
       this.audio.sfxHorn(0.3, ['bus', 'delivery', 'truck', 'firetruck', 'ambulance'].includes(p.vehicle?.type), 0, true, p.vehicle?.engineType);
@@ -870,6 +896,7 @@ export class Game {
     if (this.elapsed - this.lastAttackT < 0.6) return 'angry';
     if (this.wantedStars > 0 && this.police.nearest < 26) return 'scared';
     if (p.swimming) return 'happy';
+    if (p.sitting) return 'happy';
     if (this.sky && this.sky.night > 0.7 && p.mode === 'foot' && Math.abs(p.speed) < 0.2) return 'sleepy';
     return 'neutral';
   }
@@ -878,6 +905,10 @@ export class Game {
     this.time += dt;
     this.env.update(dt, this.time, this.cameraCtrl.overheadBlend);
     this.cityGrid.update(dt, this.time);
+    if (this.state === GameState.PLAYING && !this.menus.isOpen()) {
+      this.cityLife.update(dt, this.time);
+      this.npcSchedule.update(dt, this.time);
+    }
     this.pedestrians.update(dt, this.time, this.player, { game: this, rain: this.sky.rain, night: this.sky.night, wanted: this.wantedStars, cars: this.spawn.cars });
     this.lighting.follow(this.player.x, this.player.z);
     this.sky.update(dt, this.time);
@@ -905,6 +936,7 @@ export class Game {
           range: pl.mode === 'car' ? 80 : undefined,
           bikes: this.bikes.list, cars: this.spawn.cars, police: this.police.cars, thugs: this.thugs.list, elapsed: this.elapsed,
           mission: this.missions ? this.missions.radarInfo() : null,
+          events: this.events ? this.events.radarInfo() : null,
           inside: pl.inside || null,
         });
       }
@@ -1008,6 +1040,12 @@ export class Game {
       if (this.dying) {
         targetSpeed = 0;
         accelInput = -0.2;
+      } else if (p.sitting) {
+        targetSpeed = 0;
+        accelInput = 0;
+        if (this.keys.accel || this.keys.brake || Math.abs(steerIn) > 0.5) {
+          this.interactions.standUp();
+        }
       } else if (p.boosting) {
         targetSpeed = FOOT_BOOST_SPEED;
         accelInput = 1;
@@ -1024,7 +1062,7 @@ export class Game {
 
       // Turn on the spot or while strolling (snappier at speed)
       const turnRate = 2.25 + 1.05 * clamp(Math.abs(p.speed) / 5, 0, 1);
-      p.yaw -= p.steerVis * turnRate * (p.grounded ? 1 : 0.55) * simDt;
+      if (!p.sitting) p.yaw -= p.steerVis * turnRate * (p.grounded ? 1 : 0.55) * simDt;
 
       const fx = Math.sin(p.yaw);
       const fz = Math.cos(p.yaw);
@@ -1163,6 +1201,7 @@ export class Game {
         emotion: emo,
         swimming: foot && Boolean(p.swimming),
         tumble: foot && !p.grounded && Math.hypot(p.knockVx, p.knockVz) > 2,
+        sitting: foot && Boolean(p.sitting),
       });
       if (p.invulnerable > 0 && this.elapsed > 1.15 && !this.dying && !p.boosting) {
         this.pelican.root.visible = Math.floor(this.elapsed * 15) % 2 === 0;
@@ -1219,9 +1258,13 @@ export class Game {
     }
 
     // ---------- Entities: traffic, thugs, police, wanted level ----------
+    if (this.traffic) this.traffic.update(simDt, this.elapsed, p, { peds: this.pedestrians.list });
     this.spawn.update(simDt, this.elapsed, p, { magnet: p.magnetT > 0, overhead: this.cameraCtrl.overhead });
     this.thugs.update(simDt, this.elapsed, this);
     this.police.update(simDt, this.elapsed, p, this.wantedStars);
+    this.policeDispatch.update(simDt, this.elapsed);
+    this.events.update(simDt, this.elapsed);
+    this.interactions.update(simDt, this.elapsed);
     if (!this.dying) this._updateWanted(simDt);
 
     // ---------- Camera ----------
@@ -1253,8 +1296,12 @@ export class Game {
       boostActive: p.boosting,
       powerups,
       mode: p.mode,
-      canSteal: Boolean(this._interactTarget) || Boolean(this._interiorPrompt),
+      canSteal: Boolean(this._interactTarget) || Boolean(this._interiorPrompt) || Boolean(this._cityPrompt),
       stealKind: this._interiorPrompt ? 'door' : (this._interactTarget ? (this._interactTarget.kind === 'bike' ? 'bike' : 'car') : 'bike'),
+      interactLabel: this._cityPrompt ? this._cityPrompt.label : (this._interiorPrompt && this._interiorPrompt.closed ? '已打烊' : null),
+      interactIcon: this._cityPrompt ? this._cityPrompt.icon : (this._interiorPrompt && this._interiorPrompt.closed ? 'door' : null),
+      event: this.events ? this.events.hudInfo() : null,
+      cityPhase: this.cityLife ? { phase: this.cityLife.phase, label: this.cityLife.info.label, buses: this.cityLife.info.buses, open: this.cityLife.shopsOpen } : null,
       service: this._servicePrompt ? this._servicePrompt.label : null,
       serviceKind: this._servicePrompt ? this._servicePrompt.kind : null,
       fuel: ev ? ev.fuel / Math.max(1, ev.maxFuel) : null,
@@ -1346,6 +1393,7 @@ export class Game {
   _updateInteraction(dt) {
     const p = this.player;
     this._interiorPrompt = null;
+    this._cityPrompt = null;
     if (p.inside) {
       this._interactTarget = null;
       this._nearBike = null;
@@ -1356,6 +1404,13 @@ export class Game {
       this._interactTarget = null;
       this._nearBike = null;
       this.stealMarker.visible = false;
+      return;
+    }
+    if (p.sitting) {
+      this._interactTarget = null;
+      this._nearBike = null;
+      this.stealMarker.visible = false;
+      this._cityPrompt = { kind: 'stand', label: '起身', icon: 'heart' };
       return;
     }
     const px = p.x;
@@ -1378,13 +1433,26 @@ export class Game {
       const d = this._pointToCarDist(px, pz, c) + 0.35;
       if (d < 2.0 && d < best) { best = d; target = { kind: 'traffic', car: c, x: c.x, z: c.z }; }
     }
+    // 3.0 street interactions: benches / vending machines / phone booths / NPC chat
+    if (this.interactions) {
+      const cp = this.interactions.findPrompt(px, pz, 2.4);
+      if (cp && (!target || cp.dist < best - 0.15)) {
+        this._cityPrompt = { kind: cp.kind, label: cp.label, icon: cp.icon, target: cp.target };
+        target = null;
+        best = cp.dist;
+      }
+    }
     this._interactTarget = target;
     this._nearBike = target && target.kind === 'bike' ? target.bike : null;
+    if (this._cityPrompt) {
+      this.stealMarker.visible = false;
+      return;
+    }
     // Street doors to enterable interiors (when nothing closer to steal)
     if (!target) {
       const door = this.interiors.doorNear(px, pz, 2.5);
       if (door) {
-        this._interiorPrompt = { kind: 'enter', id: door.id, name: door.name };
+        this._interiorPrompt = { kind: 'enter', id: door.id, name: door.name, closed: this.cityLife ? !this.cityLife.isOpen(door.id) : false };
         const fx = Math.sin(door.door.yaw), fz = Math.cos(door.door.yaw);
         this.stealMarker.visible = true;
         this.stealMarker.position.set(door.door.x + fx * 0.9, 4.1 + Math.sin(this.time * 3.6) * 0.1, door.door.z + fz * 0.9);
@@ -1419,9 +1487,16 @@ export class Game {
     const p = this.player;
     if (p.actionCooldown > 0) return;
     if (p.mode === 'foot') {
+      if (p.sitting) { this.interactions.standUp(); return; }
       if (p.inside) {
         const pad = this.interiors.nearestPad(p.x, p.z, 1.75);
         if (pad) this._useInteriorPad(pad);
+        return;
+      }
+      if (this._cityPrompt) {
+        const cp = this._cityPrompt;
+        if (cp.kind === 'stand') { this.interactions.standUp(); return; }
+        if (this.interactions) this.interactions.use(cp);
         return;
       }
       if (this._interiorPrompt) { this._enterInterior(this._interiorPrompt.id); return; }
@@ -1440,6 +1515,14 @@ export class Game {
 
   _enterInterior(id) {
     const p = this.player;
+    if (this.cityLife && !this.cityLife.isOpen(id)) {
+      const sl = SHOP_HOURS[id];
+      this.audio.sfxClick?.();
+      this.hud.toast({ title: `${sl?.name || '店铺'}已打烊`, sub: `营业时间 ${sl?.label || '白天再来吧'} · 换个时段再来逛逛`, icon: 'door', variant: 'banana', duration: 2000 });
+      p.actionCooldown = 0.35;
+      return;
+    }
+    if (p.sitting) this.interactions?.standUp(true);
     const spot = this.interiors.enter(id);
     if (!spot) return;
     const def = INTERIOR_BY_ID[id];
@@ -2271,6 +2354,7 @@ export class Game {
   tryAttack() {
     if (this.state !== GameState.PLAYING || this.dying) return;
     const p = this.player;
+    if (p.sitting) { this.interactions.standUp(); return; }
     if (p.mode !== 'foot' || p.attackCooldown > 0) return;
     p.attackCooldown = 0.34;
     this.pelican.triggerPunch();
@@ -2300,6 +2384,9 @@ export class Game {
       }
       return;
     }
+
+    // 1.5) Dynamic event targets (thief / brawlers)
+    if (this.events && this.events.onPlayerAttack(p.x, p.z, p.yaw)) return;
 
     // 2) Pedestrians (crime!)
     const ped = this.pedestrians.hitTest(p.x + fx * 0.95, p.z + fz * 0.95, 1.05);
@@ -2505,6 +2592,7 @@ export class Game {
       this._damageVehicle(24);
       return;
     }
+    if (p.sitting) this.interactions?.standUp(true);
     if (p.shieldT > 0) {
       p.shieldT = 0;
       p.invulnerable = 1.6;
@@ -2698,7 +2786,7 @@ export class Game {
 
     // On foot (GTA-style): getting run over throws the pelican back & costs a heart
     if (p.mode === 'foot') {
-      car.hitSlow = 1.6; // the driver slams the brakes after knocking someone down
+      car.hitSlow = 3.6; // the driver slams the brakes and stops for a few seconds after knocking someone down
       this._footImpact(car.x, car.z, car.yaw, hitPos, heavy);
       return;
     }
@@ -2750,6 +2838,7 @@ export class Game {
   /** Being hit while on foot: shield check, knock-back impulse, pop into the air, lose a heart. */
   _footImpact(srcX, srcZ, srcYaw, hitPos, heavy, cause = 'crash') {
     const p = this.player;
+    if (p.sitting) this.interactions?.standUp(true);
     if (p.shieldT > 0) {
       p.shieldT = 0;
       p.invulnerable = 1.6;

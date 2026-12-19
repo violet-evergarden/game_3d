@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride 2.0：一款 GTA 风格的 3D 卡通开放世界——在 7×7 街区、环城大道与海港沙滩之间自由探索；昼夜更替与动态天气，11 种车辆可抢可买可改装，5 处可进入室内，13 个主线/支线/竞速/配送任务，巡逻警车、路障、伪装与保释系统等你来体验！" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 3.0：一座会自己运转的 GTA 风格 3D 卡通开放世界——车辆有目的地并按红绿灯通行，公交沿固定线路停靠，居民按早中晚作息出行、商店按时开门打烊，街头随机发生赛车、事故、堵车、抢劫、斗殴、警匪追逐、消防与救护出勤、节日庆典与天气突变，你既可以参与也可以旁观！" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -175,6 +175,11 @@
           <div class="mt-step" id="mt-step">任务目标</div>
           <div class="mt-bar"><span id="mt-fill"></span></div>
           <div class="mt-foot"><span id="mt-prog">0 / 1</span><span id="mt-timer" class="mt-timer"></span><span id="mt-dist" class="mt-dist"></span></div>
+        </div>
+        <div class="event-banner" id="event-banner" aria-live="polite">
+          <span class="eb-ico" id="eb-ico" data-icon="flag"></span>
+          <div class="eb-text"><b id="eb-title">城市事件</b><small id="eb-hint">…</small></div>
+          <span class="eb-meta" id="eb-meta">0m · 0s</span>
         </div>
         <div class="speedo" id="speedo" aria-hidden="true">
           <svg viewBox="0 0 120 120" class="speedo-svg">

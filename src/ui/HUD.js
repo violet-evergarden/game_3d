@@ -64,6 +64,11 @@ export class HUD {
     this.mtProg = $('mt-prog');
     this.mtTimer = $('mt-timer');
     this.mtDist = $('mt-dist');
+    this.eventEl = $('event-banner');
+    this.ebIco = $('eb-ico');
+    this.ebTitle = $('eb-title');
+    this.ebHint = $('eb-hint');
+    this.ebMeta = $('eb-meta');
     this.speedoEl = $('speedo');
     this.speedoArc = $('speedo-arc');
     this.speedoVal = $('speedo-val');
@@ -305,6 +310,7 @@ export class HUD {
       let highlight = Boolean(service) || (mode === 'foot' && Boolean(state.canSteal));
       let icon = ride ? (mode === 'car' ? 'car' : 'bike') : (state.stealKind === 'car' ? 'car' : 'bike');
       if (service) { label = service; icon = state.serviceKind === 'fuel' ? 'fuel' : 'wrench'; }
+      else if (!ride && state.interactLabel) { label = state.interactLabel; icon = state.interactIcon || 'info'; }
       else if (state.stealKind === 'door') { label = '进入'; icon = 'door'; }
       if (c.aShow !== show) { c.aShow = show; this.actionBtn.classList.toggle('visible', show); }
       if (c.aRide !== ride) { c.aRide = ride; this.actionBtn.classList.toggle('ride', ride); this.actionKey.textContent = 'F'; }
@@ -375,6 +381,27 @@ export class HUD {
       } else if (c.missionId !== null) {
         c.missionId = null;
         this.missionEl.classList.remove('visible');
+      }
+    }
+    // ---- dynamic city event banner ----
+    if (this.eventEl) {
+      const ev = state.event;
+      const show = Boolean(ev);
+      if (c.evShow !== show) {
+        c.evShow = show;
+        this.eventEl.classList.toggle('visible', show);
+        if (show) this.eventEl.style.setProperty('--ev-color', ev.type === 'festival' ? '#ffd447' : ev.type === 'robbery' || ev.type === 'fight' || ev.type === 'accident' ? '#ff6b6b' : '#5ce1ff');
+      }
+      if (ev) {
+        const key = ev.id + '|' + ev.title + '|' + ev.icon;
+        if (c.evKey !== key) {
+          c.evKey = key;
+          this.ebTitle.textContent = ev.title || '城市事件';
+          this.ebIco.innerHTML = iconSvg(ev.icon) || iconSvg('flag');
+        }
+        if (c.evHint !== ev.hint) { c.evHint = ev.hint; this.ebHint.textContent = ev.hint || ''; }
+        const meta = `${ev.distance < 100 ? ev.distance + 'm' : (ev.distance / 1000).toFixed(1) + 'km'} · ${Math.max(0, Math.round(ev.remaining))}s${ev.joined ? ' · 已参与' : ''}`;
+        if (c.evMeta !== meta) { c.evMeta = meta; this.ebMeta.textContent = meta; }
       }
     }
     // ---- speedometer ----
@@ -537,6 +564,8 @@ export class HUD {
     this._cache.aShow = undefined;
     this._cache.punch = undefined;
     this._cache.missionId = undefined;
+    this._cache.evShow = undefined;
+    this._cache.evKey = undefined;
     this.actionBtn?.classList.remove('visible', 'highlight');
     this.attackBtn?.classList.remove('visible');
     this.missionEl?.classList.remove('visible');

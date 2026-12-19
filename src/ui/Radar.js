@@ -262,6 +262,35 @@ export class Radar {
         ctx.stroke();
       }
     }
+    // Dynamic city events (diamonds: gold = festival, red = incident, cyan = other)
+    if (state.events && state.events.length) {
+      const t = state.elapsed || 0;
+      for (const ev of state.events) {
+        const dx = ev.x - px, dz = ev.z - pz;
+        if (dx * dx + dz * dz > (range + 12) * (range + 12)) continue;
+        const col = ev.type === 'festival' ? '#ffd447' : (ev.type === 'robbery' || ev.type === 'fight' || ev.type === 'accident' || ev.type === 'fire') ? '#ff6b6b' : '#5ce1ff';
+        const pulse = 0.65 + 0.35 * Math.sin(t * 5 + ev.x);
+        ctx.save();
+        ctx.translate(ev.x, ev.z);
+        ctx.rotate(Math.PI / 4);
+        const rr = 4 + pulse * 1.6;
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#0c1622';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.rect(-rr, -rr, rr * 2, rr * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.5 * pulse;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(ev.x, ev.z, 8 + (1 - pulse) * 6, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
     ctx.restore();
 
     // Soft vignette ring

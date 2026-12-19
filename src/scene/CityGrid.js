@@ -960,6 +960,13 @@ export class CityGrid {
     this._updateSignals(true);
   }
 
+  /** Current signal colour for a traffic axis ('z' = north-south, 'x' = east-west). */
+  signalState(axis) {
+    const t = ((this.time % 12) + 12) % 12;
+    if (axis === 'z') return t < 5 ? 'green' : t < 6 ? 'yellow' : 'red';
+    return t < 6 ? 'red' : t < 11 ? 'green' : 'yellow';
+  }
+
   _updateSignals(force = false) {
     // 12 s cycle: NS green 5s → NS yellow 1s → EW green 5s → EW yellow 1s
     const t = this.time % 12;

@@ -4247,3 +4247,31 @@ kbd.wide {
   .v2-head h2 { font-size: 17px; }
   .v2-body { padding: 10px 12px 12px; }
 }
+
+
+/* ====================== 3.0 dynamic city: event banner ====================== */
+.event-banner {
+  position: fixed; left: 50%; top: 96px; transform: translate(-50%, -8px);
+  display: flex; align-items: center; gap: 9px; max-width: min(460px, 46vw);
+  padding: 7px 12px 7px 9px; border-radius: 16px;
+  background: rgba(12, 21, 35, 0.86); border: 1.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 26px rgba(2, 8, 18, 0.42); color: #f2f8ff; z-index: 6;
+  opacity: 0; pointer-events: none; transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.event-banner.visible { opacity: 1; transform: translate(-50%, 0); }
+.event-banner .eb-ico { width: 28px; height: 28px; border-radius: 10px; flex-shrink: 0; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: var(--ev-color, #ffd447); }
+.event-banner .eb-ico svg { width: 17px; height: 17px; }
+.event-banner .eb-text { display: flex; flex-direction: column; line-height: 1.22; min-width: 0; }
+.event-banner .eb-text b { font-family: var(--font-display); font-size: 12.5px; font-weight: 900; color: var(--ev-color, #ffd447); white-space: nowrap; }
+.event-banner .eb-text small { font-size: 10.5px; color: rgba(214, 230, 250, 0.82); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
+.event-banner .eb-meta { font-family: var(--font-display); font-size: 10.5px; font-weight: 800; color: rgba(255, 255, 255, 0.78); white-space: nowrap; margin-left: 4px; }
+@media (max-width: 900px) and (min-width: 721px) {
+  .event-banner { top: 92px; max-width: 52vw; }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .event-banner { display: none; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .event-banner { top: 62px; }
+  .event-banner .eb-text small { max-width: 46vw; }
+}

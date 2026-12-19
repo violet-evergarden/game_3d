@@ -1,8 +1,8 @@
 {
   "name": "pelican-city-ride",
   "private": true,
-  "version": "2.0.0",
-  "description": "城市鹈鹕 Pelican City Ride 2.0 — GTA 风格 3D 卡通开放世界：7×7 街区 + 环城大道 + 海港/沙滩/高架/隧道，昼夜天气、11 种可驾驶车辆、5 处可进入室内、13 个任务、车库改装与服装店、巡逻警车与徒步巡警、保释与伪装系统",
+  "version": "3.0.0",
+  "description": "城市鹈鹕 Pelican City Ride 3.0 — 动态城市生态模拟：有目的地的路线规划车流、真实红绿灯与公交线路、居民作息与商铺营业时间、10 类动态城市事件、长椅/售货机/电话亭/NPC 对话等互动，以及统一的事件调度器",
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "scripts": {

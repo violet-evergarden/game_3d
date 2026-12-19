@@ -58,6 +58,15 @@ export const INTERIOR_LIST = [
       { x: 0, z: 8.1, action: 'exit', label: '离开车库', kind: 'exit', color: 0x38bdf8 },
     ],
   },
+  {
+    id: 'parking', name: '立体停车楼 · B1 停车场', sub: 'PARKING GARAGE', color: '#2f8fb8', idx: 5,
+    door: { x: 256.0, z: 43.4, yaw: 0 },
+    theme: { floor: 0x474c56, wall: 0x747d8c, accent: 0x2f8fb8, trim: 0xffc23c, ceil: 0x32363f },
+    pads: [
+      { x: -6.5, z: 0.8, action: 'rest', cost: 10, label: '在车里小憩 ¥10 · 回 1 心', kind: 'rest', color: 0x53c26b },
+      { x: 0, z: 8.1, action: 'exit', label: '离开停车场', kind: 'exit', color: 0x38bdf8 },
+    ],
+  },
 ];
 export const INTERIOR_BY_ID = Object.fromEntries(INTERIOR_LIST.map((it) => [it.id, it]));
 
@@ -282,6 +291,28 @@ export class Interiors {
       clerk(0.4, -8.8, 0x7b5cff, 0xff5ad1);
       // ceiling stars
       for (let i = 0; i < 7; i++) b.addSphere(0.16, mat(scrCols[i % scrCols.length], { emissive: scrCols[i % scrCols.length], emissiveIntensity: 2.0 }), { pos: [-10 + i * 3.3, 3.3, (i % 2 ? 1 : -1) * 2], segments: 8 });
+    } else if (def.id === 'parking') {
+      // B1 parking garage: bays, boxy parked cars, hazard-striped pillars, pipes & exit sign
+      for (let i = 0; i <= 4; i++) bAdd(0.12, 0.02, 5.8, mTrim, [-10 + i * 5.0, 0.02, -5.6]);
+      const carCols = [0x2f8fb8, 0xd94a30, 0xe8b93c];
+      for (let i = 0; i < 4; i++) {
+        const cx = -10 + i * 5.0 + 2.5;
+        if (i === 3) continue;
+        bAdd(2.0, 0.62, 4.2, mat(carCols[i % 3], { roughness: 0.4, metalness: 0.3 }), [cx, 0.56, -5.4]);
+        bAdd(1.72, 0.5, 2.0, mat(0x22364e, { roughness: 0.2, metalness: 0.4 }), [cx, 1.1, -4.9]);
+        bAdd(1.6, 0.12, 0.1, mat(0xfff3c4, { emissive: 0xffe08a, emissiveIntensity: 1.4 }), [cx, 0.62, -3.26]);
+        for (const wx of [-0.95, 0.95]) for (const wz of [-1.25, 1.25]) b.addCylinder(0.36, 0.36, 0.26, mDark, { pos: [cx + wx, 0.36, -5.4 + wz], rot: [0, 0, Math.PI / 2], segments: 10 });
+        blockers.push({ x0: cx - 1.25, x1: cx + 1.25, z0: -7.7, z1: -3.0 });
+      }
+      for (const [px, pz] of [[-12.6, -1.2], [12.6, -1.2], [-12.6, 5.6], [12.6, 5.6], [0, 1.4]]) {
+        bAdd(0.75, W, 0.75, mat(0xb7bec8), [px, W / 2, pz]);
+        bAdd(0.82, 0.9, 0.82, mTrim, [px, 0.48, pz]);
+        blockers.push({ x0: px - 0.55, x1: px + 0.55, z0: pz - 0.5, z1: pz + 0.5 });
+      }
+      for (const pz of [-6.5, -2.5]) bAdd(ROOM_HW * 2 - 2, 0.16, 0.2, mat(0xd94a30, { roughness: 0.5 }), [0, W - 0.35, pz]);
+      bAdd(5.4, 0.42, 0.12, mat(0x1f9e5c, { emissive: 0x1f9e5c, emissiveIntensity: 1.1 }), [0, 3.0, -ROOM_HD + 0.36]);
+      bAdd(2.2, 0.04, 5.2, mat(0xffd23f, { roughness: 0.6 }), [0, 0.035, 5.4]);
+      for (const lx of [-7, 0, 7]) bAdd(3.4, 0.09, 0.55, mat(0xeaf2ff, { emissive: 0xdceaff, emissiveIntensity: 1.3 }), [lx, W - 0.07, 0]);
     } else {
       // garage: concrete floor with parking bays / pillars / workbench / car on lift
       for (let i = 0; i < 6; i++) bAdd(0.16, 0.02, 7, mTrim, [-10.5 + i * 4.2, 0.02, 2.6]);
@@ -342,6 +373,11 @@ export class Interiors {
     this.rooms.set(def.id, g);
     this.blockers.set(def.id, blockers);
     this.roomsGroup.add(g);
+  }
+
+  /** CityLifeManager: mark shops that are closed at the current hour (dim their door markers). */
+  setClosed(set) {
+    this.closedIds = set || new Set();
   }
 
   /** Street door near (x,z) within radius, or null. */
@@ -420,7 +456,13 @@ export class Interiors {
     this.time += dt;
     for (const m of this.doorMarkers) {
       m.pad.scale.setScalar(1 + Math.sin(elapsed * 3 + m.def.idx) * 0.08);
-      m.padMat.opacity = 0.55 + 0.3 * Math.sin(elapsed * 3 + m.def.idx) * 0.5 + night * 0.15;
+      const closed = this.closedIds && this.closedIds.has(m.def.id);
+      m.padMat.opacity = (0.55 + 0.3 * Math.sin(elapsed * 3 + m.def.idx) * 0.5 + night * 0.15) * (closed ? 0.3 : 1);
+      if (m.signMat !== undefined) {
+        const sm = m.sign.material;
+        const k = closed ? 0.5 : 1.3;
+        if (m._signK !== k) { m._signK = k; sm.color.setScalar(k); }
+      }
     }
     for (const c of this.clerkAnims) {
       c.g.position.y = Math.sin(elapsed * 2.2 + c.phase) * 0.015;

@@ -54,6 +54,7 @@ export class PoliceSystem {
     for (const b of this.blockades) this._removeBlockade(b);
     this.blockades.length = 0;
     this.blockadeTimer = 0;
+    this.patrolTarget = this.patrolTarget || 2;
     this._updateLights(0);
     this.game.audio.setSiren(false, 0);
   }
@@ -257,7 +258,7 @@ export class PoliceSystem {
 
     let target = stars > 0 ? Math.min(4, stars) : 0;
     if (disguised && target > 1) target -= 1;
-    const patrolTarget = 2;
+    const patrolTarget = this.patrolTarget || 2;
 
     // count chasers & total active
     let chasers = 0, active = 0;

@@ -4,6 +4,7 @@ import { roundedBox } from '../utils/three.js';
 import { TAU, wrapAngle, damp } from '../utils/math.js';
 import { BLOCK_CENTERS } from '../game/cityLayout.js';
 import { groundHeightAt, isCityWalkable } from '../game/walkArea.js';
+import { buildAmbientNpcDefs, buildNightOfficerDefs } from '../game/NPCScheduleManager.js';
 
 const SKIN = [0xffd7b5, 0xf1b98f, 0xd99a6c, 0xa86b47, 0xffe0c4];
 const HAIR = [0x3b2a20, 0x6b4423, 0xd9a441, 0x1f2937, 0xb4532a, 0x4b5563];
@@ -135,6 +136,9 @@ export class Pedestrians {
       route('officer', 1.05, 0.2, [[77, -6.2], [93.5, -6.2]], { officer: true, cap: true }),
       route('officer', 1.0, 2.7, [[12, 24.4], [22, 24.4]], { officer: true, cap: true }),
     ];
+    // 3.0: daily-scheduled ambient citizens (home/commercial/park/restaurant/entertainment/harbor)
+    // + two extra night-patrol officers (hidden until evening/night).
+    defs.push(...buildAmbientNpcDefs(132), ...buildNightOfficerDefs());
     this.list = [];
     const n = defs.length;
     const make = (geo, count, castShadow) => {
@@ -220,6 +224,7 @@ export class Pedestrians {
         fleeT: 0, hitCd: 0, chatT: 0, chatCd: 0, pauseT: 0, photoT: 0, photoCd: 4 + rng() * 8,
         hidden: false, active: true, outdoor: Boolean(d.outdoor), static: pts.length === 1,
         officer: role === 'officer', vendor: role === 'vendor', guard: role === 'guard',
+        ambient: Boolean(d.ambient), nightOnly: Boolean(d.nightOnly), schedHidden: undefined, curZone: null, schedSeed: 0, schedWait: 0,
         chaseT: 0, unitCd: 0, holdUmb: false, homeNight: (role === 'citizen' || role === 'shopper' || role === 'tourist' || role === 'vendor'),
       };
       if (pts.length > 1) p.yaw = Math.atan2(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
@@ -298,6 +303,7 @@ export class Pedestrians {
 
   update(dt, elapsed, player = null, ctx = {}) {
     this._now = elapsed;
+    this._frame = (this._frame || 0) + 1;
     const game = ctx.game || null;
     const rain = ctx.rain ?? 0;
     const night = ctx.night ?? 0;
@@ -312,8 +318,8 @@ export class Pedestrians {
       const i = p.item;
       if (p.hitCd > 0) p.hitCd -= dt;
       if (p.chatCd > 0) p.chatCd -= dt;
-      // Night: ordinary folk go home; guards & officers stay on duty
-      const hideNow = p.homeNight && night > 0.66;
+      // Night / schedule: NPCScheduleManager decides for ambient & night-only NPCs
+      const hideNow = p.schedHidden !== undefined ? p.schedHidden : (p.homeNight && night > 0.66);
       if (hideNow !== p.hidden) {
         p.hidden = hideNow;
         if (!hideNow) { p.wx = p.pts[0][0]; p.wz = p.pts[0][1]; p.seg = p.pts.length > 1 ? 1 : 0; p.fleeT = 0; p.chatT = 0; }
@@ -321,6 +327,11 @@ export class Pedestrians {
       if (p.hidden) {
         this._hideItem(p, i);
         continue;
+      }
+      // LOD: far-away ambient NPCs are simulated at half rate (still fully instanced)
+      if (player && p.ambient && ((k + this._frame) & 1)) {
+        const ddx = p.wx - player.x, ddz = p.wz - player.z;
+        if (ddx * ddx + ddz * ddz > 3025) continue;
       }
       let moving = 0.15;
       let targetYaw = p.yaw;
@@ -365,7 +376,14 @@ export class Pedestrians {
         az = az / al + Math.cos(t * 3 + p.phase) * 0.25;
         const fl = Math.hypot(ax, az) || 1;
         const step = 5.2 * dt;
-        this._move(p, (ax / fl) * step, (az / fl) * step, 0.3);
+        const fled = this._move(p, (ax / fl) * step, (az / fl) * step, 0.3);
+        if (!fled) {
+          // blocked by a wall: dodge sideways along it instead of freezing
+          const sd = Math.sin(t * 2.4 + p.phase) >= 0 ? 1 : -1;
+          if (!this._move(p, (az / fl) * step * sd, -(ax / fl) * step * sd, 0.3)) {
+            this._move(p, -(az / fl) * step * sd, (ax / fl) * step * sd, 0.3);
+          }
+        }
         targetYaw = Math.atan2(ax / fl, az / fl);
         p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, dt * 12);
         p.holdUmb = false;
@@ -460,6 +478,7 @@ export class Pedestrians {
         const o = this.list[j];
         if (o.hidden) continue;
         const ox = p.wx - o.wx, oz = p.wz - o.wz;
+        if (ox > 0.8 || ox < -0.8 || oz > 0.8 || oz < -0.8) continue;
         const od = ox * ox + oz * oz;
         if (od > 0.0001 && od < 0.42) { const ol = Math.sqrt(od); sx += (ox / ol) * (0.65 - ol); sz += (oz / ol) * (0.65 - ol); }
       }

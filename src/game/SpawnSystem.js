@@ -12,9 +12,9 @@ import { makeGlowTexture } from '../scene/textures.js';
 import { rand, randInt, pick, clamp, TAU } from '../utils/math.js';
 
 const HALF_LEN = { sedan: 2.08, taxi: 2.08, sport: 2.1, bus: 3.98, delivery: 2.7, police: 2.08, suv: 2.25, moto: 1.2, truck: 3.55, ambulance: 2.85, firetruck: 4.5 };
-const MAX_CARS = 18;
-const MAX_SHADOWS = 40;
-const MAX_WHEELS = 170;
+const MAX_CARS = 58;
+const MAX_SHADOWS = 104;
+const MAX_WHEELS = 440;
 const FISH_CAPS = { small: 44, golden: 12, special: 8 };
 const MAX_GLOW = 16;
 const _pose = { x: 0, z: 0, yaw: 0 };
@@ -42,6 +42,9 @@ export class SpawnSystem {
     this.powerupPool = [];
     this.obstacles = [];
     this.obstaclePool = [];
+    this.maxCars = MAX_CARS;
+    this.traffic = null; // set by Game: TrafficManager (routing, signals, buses, ambient target)
+    this.extraTarget = 0;
     this.parkedCars = null; // set by Game: drivable parked cars (wheels & blob shadows)
     this.playerVehicle = null; // set by Game while the pelican drives a car
     this.policeCars = null; // set by Game: police cruisers (wheels & blob shadows)
@@ -194,6 +197,7 @@ export class SpawnSystem {
       car.configure({ type, variant, edge: pt.edge, s: pt.s, speed: rand(info.minSpeed, info.maxSpeed), graph: this.graph });
       this.group.add(car.group);
       this.cars.push(car);
+      if (this.traffic) this.traffic.onCarSpawned(car);
       this._clearFishNear(pt.x, pt.z, halfLen + 2.8);
       return true;
     }
@@ -430,6 +434,7 @@ export class SpawnSystem {
       if (arr.length > 1) arr.sort((a, b) => a.s - b.s);
       for (let i = 0; i < arr.length; i++) {
         const cur = arr[i];
+        if (cur.car.ignoreFollow) continue;
         let ahead = null;
         for (let j = i + 1; j < arr.length; j++) {
           if (arr[j].car !== cur.car) { ahead = arr[j]; break; }
@@ -445,7 +450,9 @@ export class SpawnSystem {
       if (!c.active) continue;
       if (c.skidded) { c.update(dt, elapsed, speedFactor); continue; }
       const con = caps.get(c);
-      c.update(dt, elapsed, speedFactor, con ? con.cap : Infinity, con ? con.gap : Infinity);
+      let cap = con ? con.cap : Infinity;
+      if (c.tmCap !== undefined && c.tmCap < cap) cap = c.tmCap;
+      c.update(dt, elapsed, speedFactor, cap, con ? con.gap : Infinity);
     }
     // Despawn: only far away or well behind the rider (never pops in view)
     const fy = Math.sin(player.yaw || 0);
@@ -457,7 +464,7 @@ export class SpawnSystem {
       const dist = Math.hypot(dx, dz);
       const behindDot = dx * fy + dz * fz;
       const moving = (player.speed || 0) > 2.5;
-      const gone = overhead ? dist > 145 : dist > 105 || (moving && behindDot < -8 && dist > 56);
+      const gone = !c.noDespawn && (overhead ? dist > 145 : dist > 105 || (moving && behindDot < -8 && dist > 56));
       if (!c.active || gone) {
         if (c.active) c.deactivate();
         this.cars.splice(i, 1);
@@ -470,9 +477,10 @@ export class SpawnSystem {
       this.carTimer -= dt;
       if (this.carTimer <= 0) {
         const n = this.cars.filter((c) => c.active && !c.skidded).length;
-        if (n < d.targetCars && this._trySpawnCar(player, overhead)) {
+        const carTarget = d.targetCars + (this.extraTarget || 0);
+        if (n < carTarget && this.cars.length < MAX_CARS && this._trySpawnCar(player, overhead)) {
           // Fill up quickly when traffic is sparse, then settle to the phase rhythm
-          const fill = n < d.targetCars * 0.55 ? 0.42 : 1;
+          const fill = n < carTarget * 0.7 ? 0.3 : 1;
           this.carTimer = d.spawnInterval * fill * rand(0.8, 1.2);
         } else this.carTimer = 0.35;
       }

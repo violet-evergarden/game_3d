@@ -366,6 +366,7 @@ export class PelicanAnimator {
     const landP = anim.landT > 0 ? anim.landT / 0.24 : 0;
     const landSquash = Math.sin(landP * Math.PI);
     const swimming = !driving && Boolean(params.swimming);
+    const sitting = !driving && !swimming && Boolean(params.sitting);
     const tumble = Boolean(params.tumble);
     anim.tumbleT = damp(anim.tumbleT || 0, tumble ? 1 : 0, tumble ? 8 : 12, dt);
     if (anim.vaultT > 0) anim.vaultT = Math.max(0, anim.vaultT - dt);
@@ -394,6 +395,12 @@ export class PelicanAnimator {
       bodyPivot.position.y = BODY_WALK_Y - 0.46 + Math.sin(t * 4.4) * 0.035;
       bodyPivot.rotation.x = 0.98 + Math.sin(t * 3.1) * 0.05;
       bodyPivot.rotation.z = Math.sin(t * 2.6) * 0.09;
+    } else if (sitting) {
+      // perched on a bench: hips drop onto the seat, gentle breathing sway
+      bodyPivot.position.y = BODY_WALK_Y - 0.3 + Math.sin(t * 1.9) * 0.012;
+      bodyPivot.rotation.x = -0.05 + Math.sin(t * 1.3) * 0.02;
+      bodyPivot.rotation.z = Math.sin(t * 1.1) * 0.015;
+      bodyPivot.rotation.y = 0;
     }
 
     // ---------- Head / eyes / beak ----------
@@ -514,6 +521,10 @@ export class PelicanAnimator {
         const kick = Math.sin(t * 8 + (side > 0 ? 0 : Math.PI));
         footY = 0.14 + kick * 0.08;
         footZ = 0.22 + kick * 0.22;
+      } else if (sitting) {
+        const sway = Math.sin(t * 2.2 + (side > 0 ? 0 : 0.7)) * 0.035;
+        footY = 0.42 + sway * 0.4;
+        footZ = 0.4 + sway;
       }
       const foot = ped.feet[key];
       foot.position.set(footX, footY, footZ);
@@ -542,6 +553,10 @@ export class PelicanAnimator {
         // both wings forward gripping the steering wheel / handlebars of the car
         V.b.set(side * 0.2, 1.12 + 0.04 * Math.sin(t * 5 + side), 0.36);
         V.pole.set(side * 0.9, -0.1, -0.5);
+      } else if (sitting) {
+        // wings resting on the lap / bench
+        V.b.set(side * 0.3, 0.82 + Math.sin(t * 1.6 + side) * 0.02, 0.36);
+        V.pole.set(side * 0.9, -0.2, -0.6);
       } else if (swimming) {
         // wing-paddling through the water
         const pad = t * 6.5 + (side > 0 ? 0 : Math.PI);

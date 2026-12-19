@@ -106,6 +106,29 @@ export class GridCar {
     this.spinT = 0;
     this.spinAngle = 0;
     this.hitSlow = 0; // >0: driver is braking after knocking a pedestrian down
+    // reset per-life traffic script flags so pooled cars never inherit them
+    this.managed = false;
+    this.scripted = false;
+    this.noDespawn = false;
+    this.isBus = false;
+    this.busLine = null;
+    this.busPath = null;
+    this.busStopEdges = null;
+    this.busIdx = 0;
+    this.dwellT = 0;
+    this.busLastDwell = null;
+    this.emergency = false;
+    this.ignoreSignals = false;
+    this.ignoreYield = false;
+    this.ignoreFollow = false;
+    this.fixedDestNode = null;
+    this.holdCap = null;
+    this.route = null;
+    this.routeIdx = -1;
+    this.raceFinished = false;
+    this.tmCap = Infinity; // traffic-manager speed cap (signals, obstacles, yielding)
+    this.ignoreFollow = false; // race cars / fleeing suspects / emergency units ignore headway caps
+    this.stopReason = null;
     this.vx = 0;
     this.vz = 0;
     this.phase = Math.random() * Math.PI * 2;
@@ -166,6 +189,7 @@ export class GridCar {
     const target = braking ? 0 : Math.min(this.baseSpeed * speedFactor, speedCap);
     this.speed = damp(this.speed, target, braking ? 7.5 : 2.6, dt);
     if (braking && this.speed < 0.08) this.speed = 0;
+    if (speedCap < 0.25 && this.speed < 0.18) this.speed = 0;
     let step = this.speed * dt;
     if (gapAhead < Infinity) {
       const maxStep = Math.max(0, gapAhead - 1.3);
