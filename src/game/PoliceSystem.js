@@ -356,6 +356,19 @@ export class PoliceSystem {
     }
     this.nearest = nearest;
     this._updateLights(elapsed);
+    // 4.0: red / blue strobe flare particles on nearby cruisers
+    const fx = this.game.effects;
+    if (fx && fx.policeFlash && nearest < 46) {
+      this._flashFxT = (this._flashFxT || 0) - dt;
+      if (this._flashFxT <= 0) {
+        this._flashFxT = 0.24;
+        const red = Math.sin(elapsed * 15) > 0;
+        for (const c of this.cars) {
+          if (!c.active) continue;
+          if (Math.hypot(c.x - this.game.player.x, c.z - this.game.player.z) < 38) fx.policeFlash({ x: c.x, y: 1.72, z: c.z }, red);
+        }
+      }
+    }
     const sirenOn = stars > 0 && nearest < 85;
     this.game.audio.setSiren(sirenOn, clamp(1 - nearest / 60, 0, 1));
   }

@@ -103,7 +103,7 @@ export class Game {
     this.sky.onThunder = (seed) => this.audio.sfxThunder?.(seed);
     this.nightLights = new NightLights(this.sm.scene, this.cityGrid, this.palette, this.outerWorld);
     this.pedestrians = new Pedestrians(this.sm.scene, { quality });
-    this.effects = new Effects(this.sm.scene);
+    this.effects = new Effects(this.sm.scene, { quality });
 
     this.pelican = new Pelican();
     this.sm.scene.add(this.pelican.root);
@@ -221,6 +221,17 @@ export class Game {
     this.menus = new GameMenus(this);
     hydrateIcons(this.app);
     this._applyOutfit();
+    // 4.0: light-weight warm-up of the drive rig materials (the shared SpotLight in
+    // Lighting already keeps the scene shader variants stable, so hopping into a car
+    // no longer triggers a large shader recompile).
+    try {
+      const warm = new DriveCar('sport', 0, 0, 0, 0);
+      warm.group.position.set(0, -60, 0);
+      warm.setNight(0);
+      this.sm.scene.add(warm.group);
+      this.sm.renderer.compile(warm.group, this.sm.camera);
+      this.sm.scene.remove(warm.group);
+    } catch { /* non-fatal */ }
     this.menu.sync(this.settings, this.score.best);
     this._applyLeftHanded();
 
@@ -363,7 +374,7 @@ export class Game {
   /* ------------------------------------------------------------------ */
 
   _resolveQuality(setting) {
-    if (setting && setting !== 'auto') return setting;
+    if (setting && setting !== 'auto') return ['low', 'medium', 'high', 'ultra'].includes(setting) ? setting : 'high';
     if (this.isTouch || this.isMobileUA) {
       const mem = navigator.deviceMemory || 4;
       const cores = navigator.hardwareConcurrency || 4;
@@ -378,6 +389,9 @@ export class Game {
     this.currentQuality = q;
     this.sm.setQuality(q);
     this.lighting.applyQuality(q);
+    this.weatherFx?.setQuality(q);
+    this.effects?.setQuality(q);
+    this.env?.applyQuality(q);
   }
 
   _applyLeftHanded() {
@@ -812,7 +826,8 @@ export class Game {
     const p = this.player;
     this.pelican.triggerLand();
     this.audio.sfxLand();
-    this.effects.jumpDust(this._v.hit.set(p.x, 0.05, p.z), 10, 1.15);
+    this.effects.landDust(this._v.hit.set(p.x, 0.05, p.z), 10, 1.15);
+    if (p.swimming) this.effects.waterRipple(p.x, -0.02, p.z, 2.4);
     this.cameraCtrl.addShake(0.16);
   }
 
@@ -903,7 +918,7 @@ export class Game {
 
   _frame(dt) {
     this.time += dt;
-    this.env.update(dt, this.time, this.cameraCtrl.overheadBlend);
+    this.env.update(dt, this.time, this.cameraCtrl.overheadBlend, this.sky);
     this.cityGrid.update(dt, this.time);
     if (this.state === GameState.PLAYING && !this.menus.isOpen()) {
       this.cityLife.update(dt, this.time);
@@ -912,7 +927,8 @@ export class Game {
     this.pedestrians.update(dt, this.time, this.player, { game: this, rain: this.sky.rain, night: this.sky.night, wanted: this.wantedStars, cars: this.spawn.cars });
     this.lighting.follow(this.player.x, this.player.z);
     this.sky.update(dt, this.time);
-    this.nightLights.update(dt, this.sky, this.time);
+    this.nightLights.update(dt, this.sky, this.time, this.sm.preset.lightPools);
+    this.sm.post?.setMood?.(this.sky.grade, this.sky.night);
     this.outerWorld.setEnvironment(this.sky.out);
     this.outerWorld.update(dt, this.time);
     const indoors = Boolean(this.player.inside);
@@ -952,10 +968,6 @@ export class Game {
     }
 
     this.effects.update(dt, this.sm.camera, this.sm.renderer);
-    if (this.currentQuality !== 'high') {
-      this._shadowFrame = (this._shadowFrame + 1) % 2;
-      this.sm.renderer.shadowMap.needsUpdate = this._shadowFrame === 0;
-    }
     this.sm.render(dt);
   }
 
@@ -1154,6 +1166,12 @@ export class Game {
       if (!p.swimming) {
         this.audio.sfxSplash?.(0.6);
         this.effects.ring(this._v.hit.set(p.x, -0.35, p.z), [0xd7f2ff, 0xffffff], 1.6, 10);
+        this.effects.waterRipple(p.x, -0.02, p.z, 2.6);
+      }
+      p._rippleAcc = (p._rippleAcc || 0) + dt;
+      if (p._rippleAcc > 0.42 && Math.abs(p.speed) > 0.5) {
+        p._rippleAcc = 0;
+        this.effects.waterRipple(p.x + rand(-0.3, 0.3), -0.02, p.z + rand(-0.3, 0.3), 1.3 + Math.min(1, Math.abs(p.speed) / 3));
       }
       p._splashAcc = (p._splashAcc || 0) + dt;
       if (p._splashAcc > 0.22 && Math.abs(p.speed) > 0.4) {
@@ -1259,7 +1277,11 @@ export class Game {
 
     // ---------- Entities: traffic, thugs, police, wanted level ----------
     if (this.traffic) this.traffic.update(simDt, this.elapsed, p, { peds: this.pedestrians.list });
-    this.spawn.update(simDt, this.elapsed, p, { magnet: p.magnetT > 0, overhead: this.cameraCtrl.overhead });
+    this.spawn.update(simDt, this.elapsed, p, {
+      magnet: p.magnetT > 0, overhead: this.cameraCtrl.overhead,
+      night: Math.max(this.sky.night, this.sky.storm * 0.55), halos: this.sm.preset.halos,
+      wet: this.weatherFx.wetLevel, effects: this.effects,
+    });
     this.thugs.update(simDt, this.elapsed, this);
     this.police.update(simDt, this.elapsed, p, this.wantedStars);
     this.policeDispatch.update(simDt, this.elapsed);
@@ -1969,6 +1991,7 @@ export class Game {
     this.audio.sfxClick();
     this.audio.sfxLand();
     this.audio.setEngine(false, 'car', 0, 0);
+    if (this.lighting.playerHeadlight) this.lighting.playerHeadlight.intensity = 0;
     this.effects.jumpDust(this._v.hit.set(p.x, p.groundY + 0.05, p.z), 7, 0.9);
     this.hud.setMode('foot');
   }
@@ -2085,7 +2108,7 @@ export class Game {
         for (const side of [-1, 1]) {
           const wx = bx + cs * side * v.halfWidth * 0.72;
           const wz = bz - sn * side * v.halfWidth * 0.72;
-          this.effects.smoke(this._v.hit.set(wx, v.y + 0.28, wz), 0xd6dae0, 0.44);
+          this.effects.driftSmoke(this._v.hit.set(wx, v.y + 0.26, wz), clamp(Math.abs(v.slip) * 2.4, 0.55, 1.45));
           this.effects.skidMark(wx, wz, v.yaw, v.halfWidth * 0.5);
         }
       }
@@ -2111,14 +2134,19 @@ export class Game {
         if (impact > 4.2) {
           this.cameraCtrl.addShake(Math.min(0.8, impact * 0.055));
           this.audio.sfxCrash();
-          this.effects.burst(this._v.hit.set(v.x + fx * (v.halfLength * 0.8), v.y + 0.7, v.z + fz * (v.halfLength * 0.8)), { count: 10, colors: [0xffd23f, 0xffffff, 0x9aa4b2, 0xff7a1a], speed: [2, 6], up: 3, size: [0.14, 0.3], life: [0.25, 0.5], gravity: 7, radius: 0.3 });
+          const hp = this._v.hit.set(v.x + fx * (v.halfLength * 0.8), v.y + 0.7, v.z + fz * (v.halfLength * 0.8));
+          this.effects.burst(hp, { count: 10, colors: [0xffd23f, 0xffffff, 0x9aa4b2, 0xff7a1a], speed: [2, 6], up: 3, size: [0.14, 0.3], life: [0.25, 0.5], gravity: 7, radius: 0.3 });
+          this.effects.sparks(hp, { count: 20, dirX: -fx, dirZ: -fz, power: 1.15 });
+          v.impact?.(Math.min(1.5, impact / 8 + 0.25));
           this._damageVehicle(impact > 9 ? 14 : 6);
         }
       } else if (res === 'slide') {
         v.velYaw += wrapAngle(v.yaw - v.velYaw) * Math.min(1, dt * 8);
         if (Math.abs(v.speed) > 5 && this.elapsed - (this._carHitCd.get('scrapeT') || -9) > 0.25) {
           this._carHitCd.set('scrapeT', this.elapsed);
-          this.effects.burst(this._v.hit.set(v.x + fx * (v.halfLength * 0.7), v.y + 0.5, v.z + fz * (v.halfLength * 0.7)), { count: 5, colors: [0xffd23f, 0xffffff, 0xff8a3c], speed: [1.5, 3.5], up: 2.4, size: [0.1, 0.22], life: [0.2, 0.4], gravity: 8, radius: 0.2 });
+          const sp = this._v.hit.set(v.x + fx * (v.halfLength * 0.7), v.y + 0.5, v.z + fz * (v.halfLength * 0.7));
+          this.effects.burst(sp, { count: 5, colors: [0xffd23f, 0xffffff, 0xff8a3c], speed: [1.5, 3.5], up: 2.4, size: [0.1, 0.22], life: [0.2, 0.4], gravity: 8, radius: 0.2 });
+          this.effects.sparks(sp, { count: 7, dirX: fx, dirZ: fz, power: 0.75 });
           this._damageVehicle(1.5);
         }
         v.speed *= Math.max(0, 1 - 1.25 * dt);
@@ -2141,9 +2169,27 @@ export class Game {
     }
     v.group.position.set(v.x, v.y + 0.03, v.z);
     v.group.rotation.set(v.pitch + shP, v.yaw, v.roll + shR);
-    // working lights
-    v.setNight(Math.max(this.sky.night, this.sky.storm * 0.55));
+    // working lights (shared headlight SpotLight follows the car)
+    const nightK = Math.max(this.sky.night, this.sky.storm * 0.55);
+    v.setNight(nightK);
     v.updateLights(dt, p.steerVis, v.braking, v.reversing);
+    const hl = this.lighting.playerHeadlight;
+    if (hl) {
+      const hfx = Math.sin(v.yaw), hfz = Math.cos(v.yaw);
+      hl.position.set(v.x + hfx * v.halfLength * 0.6, v.y + 1.05, v.z + hfz * v.halfLength * 0.6);
+      hl.target.position.set(v.x + hfx * (v.halfLength + 16), v.y + 0.2, v.z + hfz * (v.halfLength + 16));
+      hl.target.updateMatrixWorld();
+      hl.intensity = Math.max(0, Math.min(1, nightK)) * 78;
+    }
+    // 4.0: wet-road tyre spray behind the player's car
+    if (!this.dying && this.weatherFx && this.weatherFx.wetLevel > 0.28 && Math.abs(v.speed) > 3.5) {
+      v._sprayAcc = (v._sprayAcc || 0) + dt * (4 + Math.abs(v.speed) * 0.9) * this.weatherFx.wetLevel;
+      let n = 0;
+      while (v._sprayAcc >= 1 && n++ < 3) {
+        v._sprayAcc -= 1;
+        this.effects.tireSpray({ x: v.x, y: v.y + 0.08, z: v.z }, v.yaw, clamp(Math.abs(v.speed) / 12, 0.6, 1.4));
+      }
+    }
 
     // damage smoke & fire
     if (v.hp < 50) {
@@ -2199,11 +2245,14 @@ export class Game {
         const hx = (c.x + v.x) * 0.5;
         const hz = (c.z + v.z) * 0.5;
         this.effects.crash(new THREE.Vector3(hx, 0.9, hz));
-        this.effects.burst(this._v.hit.set(hx, 0.9, hz), { count: 10, colors: [0xffd23f, 0xffffff, 0xff7a1a], speed: [2, 5], up: 3, size: [0.14, 0.28] });
+        const ip = this._v.hit.set(hx, 0.9, hz);
+        this.effects.burst(ip, { count: 10, colors: [0xffd23f, 0xffffff, 0xff7a1a], speed: [2, 5], up: 3, size: [0.14, 0.28] });
+        this.effects.sparks(ip, { count: 26, dirX: -fx, dirZ: -fz, power: 1.4 });
         this.audio.sfxHorn(0.3, c.type === 'bus' || c.type === 'delivery', 0, true);
         this.audio.sfxCrash();
         this.cameraCtrl.addShake(0.55);
         v.speed *= 0.42;
+        v.impact?.(Math.min(1.6, rel / 8 + 0.3));
         this._damageVehicle(Math.min(30, 4 + rel * 1.4));
         if (rel > 8) this._addHeat(0.4, '鲁莽驾驶！');
         this._floaterWorld({ text: '砰！', variant: 'danger', world: new THREE.Vector3(hx, 1.2, hz), lift: 1.0 });
@@ -2217,6 +2266,8 @@ export class Game {
       if (o.collidesCircle(v.x + fx * off, v.z + fz * off, 1.15) || o.collidesCircle(v.x - fx * off, v.z - fz * off, 1.15)) {
         this.spawn.consumeHazard(o);
         this.effects.crash(new THREE.Vector3(o.gx, 0.8, o.gz));
+        this.effects.sparks(this._v.hit.set(o.gx, 0.8, o.gz), { count: 18, dirX: -fx, dirZ: -fz, power: 1.1 });
+        v.impact?.(0.9);
         this.audio.sfxHazardHit();
         this.cameraCtrl.addShake(0.4);
         v.speed *= 0.55;
@@ -2277,13 +2328,12 @@ export class Game {
     const ez = v.z;
     const eyaw = v.yaw;
     const pos = new THREE.Vector3(ex, v.y + 0.8, ez);
-    this.effects.crash(pos);
-    this.effects.lapBurst(pos);
-    this.effects.burst(pos, { count: 42, colors: [0xffd23f, 0xff7a1a, 0xff3d2e, 0x2b2b2b, 0xfff3c4], speed: [4, 12], up: 8, size: [0.3, 0.72], life: [0.6, 1.25], gravity: 9, radius: 0.9 });
+    this.effects.explosion(pos);
     this.audio.sfxExplosion();
     this.audio.sfxCrash();
     this.cameraCtrl.addShake(1.3);
     this.hud.flashHit();
+    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
     this.hud.toast({ title: '汽车爆炸了！', sub: '鹈鹕被气浪掀翻在地……', icon: 'bolt', variant: 'banana', duration: 2500 });
 
     const rec = this.parkedCars.list.find((c) => c.taken && c.id === v.parkedId);
@@ -2304,6 +2354,7 @@ export class Game {
     }
     this.spawn.playerVehicle = null;
     this.vehicle = null;
+    if (this.lighting.playerHeadlight) this.lighting.playerHeadlight.intensity = 0;
 
     const spot = this._pickExitSpot(v, rec ? rec.id : -1);
     p.mode = 'foot';
@@ -2560,6 +2611,7 @@ export class Game {
     this.effects.burst(hitPos, { count: 10, colors: [0xffffff, 0xffd23f, 0xff8a5c], speed: [2, 4.5], up: 3.2, size: [0.16, 0.3], life: [0.3, 0.5], gravity: 7, radius: 0.3 });
     this.audio.sfxCrash();
     this.hud.flashHit();
+    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
     this.hud.setLives(p.lives);
     this.lastHitCause = 'thug';
     this._floaterWorld({ text: '爱心 -1', sub: '被混混打了一拳！', variant: 'danger', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.5, p.z), lift: 1.4 });
@@ -2588,6 +2640,7 @@ export class Game {
       this.effects.crash(hitPos);
       this.cameraCtrl.addShake(0.95);
       this.hud.flashHit();
+    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
       this._floaterWorld({ text: '警车撞击！', variant: 'danger', world: new THREE.Vector3(v.x, v.y + 1.4, v.z), lift: 1.2 });
       this._damageVehicle(24);
       return;
@@ -2629,6 +2682,7 @@ export class Game {
     this.cameraCtrl.addShake(1.05);
     this.effects.crash(hitPos);
     this.hud.flashHit();
+    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
     this.hud.setLives(p.lives);
     this.lastHitCause = 'police';
     this._floaterWorld({ text: '爱心 -1', sub: '被警车撞到了！', variant: 'danger', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.4, p.z), lift: 1.4 });
@@ -2715,7 +2769,7 @@ export class Game {
         this.hud.toast({ title: '鱼王！+100 分', sub: '这可是城市里最稀有的美味', icon: 'fish', variant: 'special', duration: 2200 });
         this.effects.ring(pos, [0xff6fb0, 0xffe066, 0x5eead4], 3.0, 20);
       } else if (fish.type === 'golden') {
-        this.effects.ring(pos, [0xffd23f, 0xfff3b0], 1.6, 10);
+        this.effects.coinBurst(pos);
       }
     }
     const pu = inCar
@@ -2735,8 +2789,7 @@ export class Game {
       banana: [0xffd21f, 0xfff3a6, 0x7be495],
     };
     this.spawn.consumePowerUp(pu);
-    this.effects.confetti(pos, palette[type] || palette.shield);
-    this.effects.ring(pos, palette[type] || palette.shield, 2.2, 14);
+    this.effects.pickupBurst(pos, palette[type] || palette.shield);
     this.audio.sfxPowerUp(type);
     this.hud.powerUpToast(type);
     this._floaterWorld({ text: { shield: '护盾！', magnet: '磁铁！', boost: '冲刺！', banana: '香蕉皮！' }[type], variant: 'bonus', world: pos, lift: 0.7 });
@@ -2829,6 +2882,7 @@ export class Game {
     this.audio.sfxHorn(heavy ? 0.36 : 0.24, heavy, 0, true);
     this.audio.sfxCrash();
     this.hud.flashHit();
+    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
     this.hud.setLives(p.lives);
     this._floaterWorld({ text: '爱心 -1', sub: heavy ? '小心大公交！' : '撞到汽车啦！', variant: 'danger', world: new THREE.Vector3(cp.x, 0.9, cp.z), lift: 1.4 });
     if (p.lives <= 0) this._beginDying();
@@ -2876,6 +2930,7 @@ export class Game {
     this.audio.sfxHorn(heavy ? 0.36 : 0.26, heavy, 0, true);
     this.audio.sfxCrash();
     this.hud.flashHit();
+    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
     this.hud.setLives(p.lives);
     this.lastHitCause = cause;
     this._floaterWorld({ text: '爱心 -1', sub: '被撞飞啦！', variant: 'danger', world: hitPos, lift: 1.4 });
@@ -2932,6 +2987,7 @@ export class Game {
     this.audio.sfxHazardHit();
     this.audio.sfxCrash();
     this.hud.flashHit();
+    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
     this.hud.setLives(p.lives);
     this._floaterWorld({ text: '爱心 -1', sub: '撞到施工路障车啦！', variant: 'danger', world: hitPos, lift: 1.4 });
     if (p.lives <= 0) this._beginDying();

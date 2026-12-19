@@ -326,7 +326,9 @@ export class MissionSystem {
     this.game.audio.sfxCash?.();
     this.game.hud.toast({ title: `任务完成：${d.title}`, sub: `奖励 +¥${d.reward}${best != null ? ` · 用时 ${best.toFixed(1)} 秒` : ''}`, icon: 'trophy', variant: 'combo', duration: 3200 });
     this.game._floaterWorld?.({ text: `+¥${d.reward}`, variant: 'golden', world: new THREE.Vector3(this.game.player.x, (this.game.player.groundY || 0) + 3.4, this.game.player.z), lift: 1.6 });
-    this.game.effects.confetti?.(new THREE.Vector3(this.game.player.x, (this.game.player.groundY || 0) + 2.2, this.game.player.z));
+    const fxPos = new THREE.Vector3(this.game.player.x, (this.game.player.groundY || 0) + 2.0, this.game.player.z);
+    if (this.game.effects.celebrate) this.game.effects.celebrate(fxPos);
+    else this.game.effects.confetti?.(fxPos);
   }
 
   _fail(reason) {
@@ -379,6 +381,7 @@ export class MissionSystem {
           g.audio.sfxCollect?.('golden');
           g.audio.sfxSecret?.();
           g.effects.collectFish(new THREE.Vector3(it.x, 1.4, it.z), 'golden');
+          g.effects.coinBurst?.(new THREE.Vector3(it.x, 1.45, it.z));
           g.hud.toast({ title: '找到金色纪念币！', sub: `${it.label} · ${rt.progress} / ${rt.items.length}`, icon: 'trophy', variant: 'combo', duration: 1700 });
           if (rt.progress >= rt.items.length) { this._complete(); return; }
           this._refreshMarkers();

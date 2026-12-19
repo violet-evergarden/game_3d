@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32, TAU } from '../utils/math.js';
-import { makeNeonTexture } from './textures.js';
+import { makeNeonTexture, makeGlowTexture } from './textures.js';
 
 const LIT_COLORS = [0xffd98a, 0xffe8b0, 0xffc56b, 0xfff3d1, 0xfff0c2, 0xa9d4ff];
 const _dummy = new THREE.Object3D();
@@ -25,6 +25,7 @@ export class NightLights {
     this.toggleT = 0;
     this._buildWindows();
     this._buildNeon();
+    this._buildLightPools();
     this._dayGlow = palette.emissiveWarm.emissiveIntensity;
     this.update(0.016, { night: 0, daylight: 1 }, 0);
   }
@@ -169,7 +170,40 @@ export class NightLights {
     }
   }
 
-  update(dt, sky, elapsed) {
+  /** Warm pools of light under every street lamp (1 InstancedMesh, additive). */
+  _buildLightPools() {
+    const pts = this.cityGrid.glowPoints || [];
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const tex = makeGlowTexture(128, 'rgba(255,214,140,0.85)', 'rgba(255,180,90,0)');
+    this.poolMat = new THREE.MeshBasicMaterial({
+      map: tex, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false, fog: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    const n = Math.max(1, pts.length);
+    this.lightPools = new THREE.InstancedMesh(geo, this.poolMat, n);
+    this.lightPools.frustumCulled = false;
+    this.lightPools.renderOrder = 3;
+    this.lightPools.name = 'LampLightPools';
+    this.lightPools.visible = false;
+    const d = new THREE.Object3D();
+    const c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const p = pts[i] || { x: 0, y: 0, z: 0 };
+      d.position.set(p.x, 0.26, p.z);
+      d.rotation.set(0, (i * 1.7) % TAU, 0);
+      d.scale.set(9.5, 1, 9.5);
+      d.updateMatrix();
+      this.lightPools.setMatrixAt(i, d.matrix);
+      c.setHex(i % 3 === 0 ? 0xffd7a0 : 0xffe6c0);
+      this.lightPools.setColorAt(i, c);
+    }
+    this.lightPools.instanceMatrix.needsUpdate = true;
+    if (this.lightPools.instanceColor) this.lightPools.instanceColor.needsUpdate = true;
+    this.group.add(this.lightPools);
+  }
+
+  update(dt, sky, elapsed, lightPoolsEnabled = true) {
     const nightK = sky?.night ?? 0;
     const vis = nightK > 0.04;
     // windows
@@ -196,6 +230,15 @@ export class NightLights {
     // street lamps brighten at night, dim by day
     const lampMat = this.palette.emissiveWarm;
     lampMat.emissiveIntensity = 0.75 + nightK * 2.8;
+    // additive halos around the lamp heads + warm pools on the ground below
+    if (this.cityGrid.lampGlowMat) {
+      this.cityGrid.lampGlowMat.opacity = 0.16 + nightK * 0.62;
+      this.cityGrid.lampGlowMat.size = 2.2 + nightK * 1.1;
+    }
+    if (this.lightPools) {
+      this.lightPools.visible = lightPoolsEnabled && nightK > 0.1;
+      if (this.lightPools.visible) this.poolMat.opacity = Math.min(0.5, nightK * 0.46) * (0.85 + 0.15 * Math.sin(elapsed * 1.3));
+    }
     // neon
     for (const n of this.neons) {
       if (vis) {

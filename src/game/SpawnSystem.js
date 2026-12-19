@@ -17,6 +17,7 @@ const MAX_SHADOWS = 104;
 const MAX_WHEELS = 440;
 const FISH_CAPS = { small: 44, golden: 12, special: 8 };
 const MAX_GLOW = 16;
+const MAX_HALOS = MAX_CARS * 4;
 const _pose = { x: 0, z: 0, yaw: 0 };
 const _v = { x: 0, z: 0, yaw: 0 };
 
@@ -65,11 +66,38 @@ export class SpawnSystem {
 
     // ---- All traffic wheels in one InstancedMesh (1 draw call) ----
     const wheelGeo = getWheelGeometry(1, 0.72);
-    this.wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2 });
+    this.wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.12, envMapIntensity: 0.75 });
     this.wheelMesh = new THREE.InstancedMesh(wheelGeo, this.wheelMat, MAX_WHEELS);
     this.wheelMesh.frustumCulled = false;
     this.wheelMesh.name = 'GridCarWheels';
     this.group.add(this.wheelMesh);
+
+    // ---- AI traffic headlight / tail-light halos at night (1 InstancedMesh) ----
+    const haloGeo = new THREE.PlaneGeometry(1, 1);
+    const haloTex = makeGlowTexture(128, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    this.haloMat = new THREE.MeshBasicMaterial({
+      map: haloTex, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false, fog: false,
+    });
+    this.haloMesh = new THREE.InstancedMesh(haloGeo, this.haloMat, MAX_HALOS);
+    this.haloMesh.frustumCulled = false;
+    this.haloMesh.renderOrder = 6;
+    this.haloMesh.visible = false;
+    this.haloMesh.name = 'TrafficLightHalos';
+    const hc = new THREE.Color();
+    const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let k = 0; k < MAX_CARS; k++) {
+      for (let j = 0; j < 4; j++) {
+        const idx = k * 4 + j;
+        this.haloMesh.setMatrixAt(idx, zeroM);
+        if (j < 2) hc.setRGB(1.0, 0.92, 0.72); else hc.setRGB(1.0, 0.17, 0.1);
+        this.haloMesh.setColorAt(idx, hc);
+      }
+    }
+    this.haloMesh.instanceMatrix.needsUpdate = true;
+    if (this.haloMesh.instanceColor) this.haloMesh.instanceColor.needsUpdate = true;
+    this._haloDummy = new THREE.Object3D();
+    this.group.add(this.haloMesh);
 
     // ---- Fish rendered through 3 InstancedMeshes + 1 glow Points batch ----
     this.fishMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.18, emissive: 0x1a1a22, emissiveIntensity: 0.22 });
@@ -552,8 +580,77 @@ export class SpawnSystem {
       }
     }
 
+    this._updateHalos(player, activeEffects);
+    this._updateWetSpray(dt, player, activeEffects);
     this._updateShadows();
     this._updateWheels();
+  }
+
+  /* --------------------- night light halos & wet spray ------------------ */
+
+  _updateHalos(player, ctx) {
+    const mesh = this.haloMesh;
+    if (!mesh) return;
+    const night = ctx.night ?? 0;
+    const on = ctx.halos !== false && night > 0.05;
+    mesh.visible = on;
+    if (!on) return;
+    this.haloMat.opacity = Math.min(1, night * 0.95);
+    const dummy = this._haloDummy;
+    let i = 0;
+    for (const c of this.cars) {
+      if (!c.active) continue;
+      if (i + 4 > MAX_HALOS) break;
+      const isMoto = c.type === 'moto';
+      const hw = c.halfWidth || 0.95;
+      const hl = c.halfLength || 2.0;
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      const rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
+      const off = isMoto ? 0 : hw * 0.56;
+      const hy = isMoto ? 1.06 : Math.min(0.86, (c.height || 1.5) * 0.55);
+      const ty = isMoto ? 0.96 : Math.min(0.92, (c.height || 1.5) * 0.55);
+      // front pair (headlights)
+      for (let k = 0; k < 2; k++) {
+        const s = k === 0 ? -1 : 1;
+        dummy.position.set(c.x + rx * off * s + fx * (hl + 0.12), hy, c.z + rz * off * s + fz * (hl + 0.12));
+        dummy.rotation.set(0, c.yaw, 0);
+        dummy.scale.set(isMoto ? 1.3 : 1.1, isMoto ? 1.05 : 0.82, 1);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i++, dummy.matrix);
+      }
+      // rear pair (tail lights)
+      for (let k = 0; k < 2; k++) {
+        const s = k === 0 ? -1 : 1;
+        dummy.position.set(c.x + rx * off * s - fx * (hl + 0.1), ty, c.z + rz * off * s - fz * (hl + 0.1));
+        dummy.rotation.set(0, c.yaw + Math.PI, 0);
+        dummy.scale.set(isMoto ? 0.9 : 0.8, isMoto ? 0.75 : 0.6, 1);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i++, dummy.matrix);
+      }
+    }
+    dummy.position.set(0, -50, 0);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(0.0001);
+    dummy.updateMatrix();
+    for (let k = i; k < MAX_HALOS; k++) mesh.setMatrixAt(k, dummy.matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Rainy roads: AI cars kick up a fine spray behind their tyres. */
+  _updateWetSpray(dt, player, ctx) {
+    const wet = ctx.wet ?? 0;
+    const fx = ctx.effects;
+    if (!fx || wet < 0.3) return;
+    let budget = 2;
+    for (const c of this.cars) {
+      if (budget <= 0) break;
+      if (!c.active || c.speed < 3.2) continue;
+      const dx = c.x - player.x, dz = c.z - player.z;
+      if (dx * dx + dz * dz > 46 * 46) continue;
+      if (Math.random() > dt * 6.5 * wet) continue;
+      fx.tireSpray({ x: c.x, y: 0.05, z: c.z }, c.yaw, clamp(c.speed / 11, 0.5, 1.3));
+      budget--;
+    }
   }
 
   /* --------------------------- instanced rendering --------------------- */

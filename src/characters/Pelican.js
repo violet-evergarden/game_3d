@@ -3,6 +3,7 @@ import { createBicycle } from './Bicycle.js';
 import { PelicanAnimator } from './PelicanAnimation.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roundedBox, makeLimbGeometry, GeometryBatch } from '../utils/three.js';
+import { MAT } from '../scene/MaterialLibrary.js';
 import { polarXZ, PELICAN_SCALE } from '../game/constants.js';
 
 /** Head/beak anchor points in model space (before root scaling). */
@@ -440,30 +441,50 @@ export class Pelican {
     this.bike = createBicycle();
     this.tilt.add(this.bike.group);
 
-    // ---------- Materials ----------
+    // ---------- Materials (unified PBR: velvet-sheen feathers, clear-coated bill & eyes) ----------
     const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, ...o });
     const mats = {
-      feather: std({ color: 0xfffaf0, roughness: 0.78 }),
-      featherCream: std({ color: 0xfff0d8, roughness: 0.82 }),
-      featherShade: std({ color: 0xeef2f1, roughness: 0.8 }),
-      featherDark: std({ color: 0x4d5a74, roughness: 0.75 }),
+      // layered plumage: soft sheen catches rim light like real down
+      feather: MAT.feather(0xf6f1e6, { rough: 0.8, sheen: 0.42, sheenColor: 0xfff1dc }),
+      featherCream: MAT.feather(0xf3e6cd, { rough: 0.82, sheen: 0.4, sheenColor: 0xffe9cc }),
+      featherShade: MAT.feather(0xe4e9e8, { rough: 0.8, sheen: 0.36, sheenColor: 0xe6f2ff }),
+      featherDark: MAT.feather(0x4d5a74, { rough: 0.72, sheen: 0.4, sheenColor: 0x9fb4d8 }),
       brow: std({ color: 0x394150, roughness: 0.7 }),
-      head: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 }),
+      head: new THREE.MeshPhysicalMaterial({
+        vertexColors: true, roughness: 0.74, metalness: 0,
+        sheen: 0.5, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xfff3e0),
+        clearcoat: 0.18, clearcoatRoughness: 0.5, envMapIntensity: 0.9,
+      }),
       face: std({ color: 0xffbea6, roughness: 0.68 }),
-      beak: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.02 }),
-      pouch: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.02 }),
-      eyeWhite: std({ color: 0xffffff, roughness: 0.22 }),
-      iris: std({ color: 0x2b7bc9, roughness: 0.25 }),
-      pupil: std({ color: 0x10151d, roughness: 0.18 }),
+      // glossy keratin bill with clear-coat highlight
+      beak: new THREE.MeshPhysicalMaterial({
+        vertexColors: true, roughness: 0.3, metalness: 0.02,
+        clearcoat: 0.8, clearcoatRoughness: 0.14, envMapIntensity: 1.25,
+      }),
+      // stretchy throat pouch: soft translucent-looking sheen
+      pouch: new THREE.MeshPhysicalMaterial({
+        vertexColors: true, roughness: 0.42, metalness: 0.02,
+        sheen: 0.55, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffb8a0),
+        clearcoat: 0.35, clearcoatRoughness: 0.25, envMapIntensity: 1.05,
+      }),
+      eyeWhite: MAT.glossy(0xffffff, { rough: 0.06, coat: 1.0 }),
+      iris: MAT.glossy(0x2b7bc9, { rough: 0.08, coat: 1.0 }),
+      pupil: MAT.glossy(0x10151d, { rough: 0.04, coat: 1.0 }),
       highlight: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-      eye: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.0 }),
-      leg: std({ color: 0xffa41f, roughness: 0.58 }),
-      foot: std({ color: 0xffb226, roughness: 0.62 }),
-      scarf: std({ color: 0xe63c48, roughness: 0.72 }),
-      scarfTip: std({ color: 0xfff3da, roughness: 0.75 }),
+      eye: new THREE.MeshPhysicalMaterial({
+        vertexColors: true, roughness: 0.05, metalness: 0.0,
+        clearcoat: 1.0, clearcoatRoughness: 0.02, envMapIntensity: 1.7,
+      }),
+      leg: new THREE.MeshPhysicalMaterial({ color: 0xffa41f, roughness: 0.52, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
+      foot: new THREE.MeshPhysicalMaterial({ color: 0xffb226, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.35 }),
+      scarf: new THREE.MeshPhysicalMaterial({ color: 0xe63c48, roughness: 0.72, metalness: 0, sheen: 1.0, sheenRoughness: 0.35, sheenColor: new THREE.Color(0xffd0d4) }),
+      scarfTip: new THREE.MeshPhysicalMaterial({ color: 0xfff3da, roughness: 0.75, metalness: 0, sheen: 0.8, sheenRoughness: 0.4, sheenColor: new THREE.Color(0xffffff) }),
       nostril: std({ color: 0xc9681f, roughness: 0.5 }),
     };
     this.mats = mats;
+    // materials that flash red when the pelican is hurt
+    this._flashMats = [mats.feather, mats.featherCream, mats.featherShade, mats.head];
+    for (const m of this._flashMats) { m.emissive = m.emissive || new THREE.Color(0); m.emissive.setRGB(0, 0, 0); }
 
     // ---------- Rider (pelican body) ----------
     this.rider = new THREE.Group();
@@ -499,6 +520,16 @@ export class Pelican {
       [0.21, 1.79, -0.5, Math.PI + 0.26, -1.05, 0.34, 0.082, 1],
       [-0.11, 1.66, -0.56, Math.PI - 0.14, -1.16, 0.34, 0.08, 0],
       [0.11, 1.66, -0.56, Math.PI + 0.14, -1.16, 0.34, 0.08, 1],
+      // 4.0: lower mantle / flank / rump coverts — denser layered plumage silhouette
+      [-0.28, 1.82, -0.43, Math.PI - 0.55, -1.0, 0.28, 0.07, 0],
+      [0.28, 1.82, -0.43, Math.PI + 0.55, -1.0, 0.28, 0.07, 1],
+      [-0.34, 1.68, -0.4, Math.PI - 0.72, -1.1, 0.27, 0.07, 1],
+      [0.34, 1.68, -0.4, Math.PI + 0.72, -1.1, 0.27, 0.07, 0],
+      [-0.22, 1.57, -0.5, Math.PI - 0.3, -1.22, 0.3, 0.075, 0],
+      [0.22, 1.57, -0.5, Math.PI + 0.3, -1.22, 0.3, 0.075, 1],
+      [0.0, 1.53, -0.6, Math.PI, -1.28, 0.3, 0.08, 0],
+      [-0.36, 1.86, -0.28, Math.PI - 0.95, -0.9, 0.22, 0.06, 0],
+      [0.36, 1.86, -0.28, Math.PI + 0.95, -0.9, 0.22, 0.06, 1],
     ];
     for (const [bx, by, bz, yaw, pitch, len, wid, cream] of backFeatherDefs) {
       const geo = makeFeatherGeometry(len, wid, 0.022, 0.045);
@@ -761,6 +792,18 @@ export class Pelican {
     }
     const tipsGeo = mergeGeometries(tipParts, false);
     this.hands = {};
+    // layered flight-feather fan behind the palm (4.0): long primary blades in two tones
+    const fanBatch = new GeometryBatch();
+    for (let i = 0; i < 5; i++) {
+      const off = i - 2;
+      const len = 0.36 - Math.abs(off) * 0.035;
+      fanBatch.add(makeFeatherGeometry(len, 0.05, 0.018, 0.07), i % 2 === 0 ? mats.featherCream : mats.feather, {
+        pos: [off * 0.042, 0.028, -0.08],
+        rot: [-0.18, Math.PI + off * 0.16, off * 0.1],
+      });
+    }
+    const fanGeoBuilt = fanBatch.build({ castShadow: false, receiveShadow: false, name: 'WingFeatherFan' });
+    const fanGeo = fanGeoBuilt.children[0]?.geometry;
     for (const k of ['L', 'R']) {
       const hand = new THREE.Group();
       const palm = new THREE.Mesh(handGeo, mats.featherShade);
@@ -768,6 +811,11 @@ export class Pelican {
       const tips = new THREE.Mesh(tipsGeo, mats.featherDark);
       tips.castShadow = false;
       hand.add(palm, tips);
+      if (fanGeo) {
+        const fan = new THREE.Mesh(fanGeo, fanGeoBuilt.children[0].material);
+        fan.castShadow = false;
+        hand.add(fan);
+      }
       this.hands[k] = hand;
       limbGroup.add(hand);
     }
@@ -1032,5 +1080,12 @@ export class Pelican {
   update(dt, params = {}) {
     if (params.onFoot) this.animator.updateOnFoot(dt, params);
     else this.animator.update(dt, params);
+    // 4.0: hurt flash — plumage briefly glows hot red-orange when struck
+    const hitT = this.anim.hitT || 0;
+    const pulse = hitT > 0 ? Math.max(0, hitT / this.anim.hitDur) * (0.65 + 0.35 * Math.sin(this.anim.time * 46)) : 0;
+    if (Math.abs(pulse - (this._lastPulse || 0)) > 0.004 || (pulse === 0 && this._lastPulse !== 0)) {
+      this._lastPulse = pulse;
+      for (const m of this._flashMats) m.emissive.setRGB(1.0 * pulse, 0.24 * pulse, 0.16 * pulse);
+    }
   }
 }

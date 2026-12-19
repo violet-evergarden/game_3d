@@ -6,6 +6,7 @@ import {
   makeGrassTexture,
   makeRoofTexture,
 } from './textures.js';
+import { MAT } from './MaterialLibrary.js';
 
 function cloneRepeat(tex, rx, ry) {
   const t = tex.clone();
@@ -60,7 +61,7 @@ export function createPalette() {
     trunkLight: std({ color: 0xa9754c, roughness: 0.95, flatShading: true }),
     emissiveWarm: std({ color: 0xfff1bf, emissive: 0xffd477, emissiveIntensity: 1.6, roughness: 0.4 }),
     emissiveRed: std({ color: 0xff5a4e, emissive: 0xff2d20, emissiveIntensity: 1.2, roughness: 0.4 }),
-    glass: std({ color: 0x9adcf7, roughness: 0.15, metalness: 0.25, transparent: true, opacity: 0.55 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0x9adcf7, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.72, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.45, depthWrite: false }),
     glassDark: std({ color: 0x345070, roughness: 0.2, metalness: 0.45 }),
     water: std({ color: 0x4fc3f7, roughness: 0.15, metalness: 0.05, transparent: true, opacity: 0.88, emissive: 0x0c4a6e, emissiveIntensity: 0.25 }),
     white: std({ color: 0xffffff, roughness: 0.7 }),
@@ -93,5 +94,22 @@ export function createPalette() {
     roofBlue: std({ color: 0x476b9e, roughness: 0.85 }),
     roofCream: std({ color: 0xf2e3c8, roughness: 0.9 }),
   };
+  // ---- unified PBR wet-response registry (rain gloss on ground surfaces) ----
+  MAT.registerWet(p.asphaltRing, { wetRoughness: 0.24, wetMetalness: 0.48, wetDarken: 0.58, wetEnv: 1.6 });
+  MAT.registerWet(p.asphaltRoad, { wetRoughness: 0.24, wetMetalness: 0.48, wetDarken: 0.58, wetEnv: 1.6 });
+  MAT.registerWet(p.paving, { wetRoughness: 0.42, wetMetalness: 0.22, wetDarken: 0.8, wetEnv: 1.3 });
+  MAT.registerWet(p.plaza, { wetRoughness: 0.36, wetMetalness: 0.26, wetDarken: 0.78, wetEnv: 1.35 });
+  MAT.registerWet(p.stone, { wetRoughness: 0.5, wetMetalness: 0.12, wetDarken: 0.86, wetEnv: 1.2 });
+  MAT.registerWet(p.stoneShade, { wetRoughness: 0.5, wetMetalness: 0.12, wetDarken: 0.84, wetEnv: 1.2 });
+  MAT.registerWet(p.grass, { wetRoughness: 0.78, wetMetalness: 0.02, wetDarken: 0.84, wetEnv: 1.15 });
+  MAT.registerWet(p.grassPlain, { wetRoughness: 0.78, wetMetalness: 0.02, wetDarken: 0.82, wetEnv: 1.15 });
+  MAT.registerWet(p.paint, { wetRoughness: 0.32, wetMetalness: 0.18, wetDarken: 0.9, wetEnv: 1.25 });
+  MAT.registerWet(p.paintWarm, { wetRoughness: 0.32, wetMetalness: 0.18, wetDarken: 0.9, wetEnv: 1.25 });
+  MAT.registerWet(p.roofSlab, { wetRoughness: 0.4, wetMetalness: 0.2, wetDarken: 0.8, wetEnv: 1.3 });
+  MAT.registerWet(p.roofTerracotta, { wetRoughness: 0.42, wetMetalness: 0.12, wetDarken: 0.82, wetEnv: 1.25 });
+  MAT.registerWet(p.roofTeal, { wetRoughness: 0.38, wetMetalness: 0.16, wetDarken: 0.82, wetEnv: 1.3 });
+  MAT.registerWet(p.roofBlue, { wetRoughness: 0.38, wetMetalness: 0.16, wetDarken: 0.82, wetEnv: 1.3 });
+  MAT.registerWet(p.wood, { wetRoughness: 0.5, wetMetalness: 0.08, wetDarken: 0.76, wetEnv: 1.25 });
+  MAT.registerWet(p.woodDark, { wetRoughness: 0.5, wetMetalness: 0.08, wetDarken: 0.76, wetEnv: 1.25 });
   return p;
 }

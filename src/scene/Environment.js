@@ -4,6 +4,9 @@ import { GeometryBatch } from '../utils/three.js';
 import { SUN_DIRECTION } from './Lighting.js';
 import { makeGrassTexture } from './textures.js';
 import { mulberry32, TAU } from '../utils/math.js';
+import { QUALITY_PRESETS } from './SceneManager.js';
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
  * Sky dome, drifting low-poly clouds, distant pastel hills, base ground and a
@@ -16,13 +19,25 @@ export class Environment {
     this.group.name = 'Environment';
     scene.add(this.group);
     this.time = 0;
+    this.quality = quality;
+    this.preset = QUALITY_PRESETS[quality] || QUALITY_PRESETS.high;
 
     this._buildSky();
     this._buildGround();
     this._buildHills();
-    this._buildClouds(quality);
+    this._buildClouds(13);
+    this.clouds.forEach((c, i) => { c.userData.tierHidden = i >= (this.preset.clouds ?? 9); });
+    this._buildCloudShadows();
     this._buildGulls();
     this._buildAirplane();
+  }
+
+  applyQuality(quality) {
+    this.quality = quality;
+    this.preset = QUALITY_PRESETS[quality] || QUALITY_PRESETS.high;
+    if (this.cloudShadows) this.cloudShadows.visible = this.preset.cloudShadows;
+    // toggle extra cloud groups for the tier (cheap, no rebuild)
+    this.clouds.forEach((c, i) => { c.userData.tierHidden = i >= this.preset.clouds; });
   }
 
   _buildSky() {
@@ -39,7 +54,6 @@ export class Environment {
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      toneMapped: false,
       vertexShader: /* glsl */ `
         varying vec3 vDir;
         void main() {
@@ -67,6 +81,7 @@ export class Environment {
           float glow = pow(sd, 14.0) * 0.28 + pow(sd, 3.0) * 0.10;
           col += sunColor * (disc * 1.1 + glow);
           gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
@@ -178,9 +193,8 @@ export class Environment {
     this.group.add(hills);
   }
 
-  _buildClouds(quality) {
+  _buildClouds(count = 9) {
     this.clouds = [];
-    const count = quality === 'low' ? 6 : 9;
     const rng = mulberry32(808);
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -221,6 +235,64 @@ export class Environment {
       this.group.add(cloud);
       this.clouds.push(cloud);
     }
+  }
+
+  /** Soft moving cloud shadows on the ground (1 InstancedMesh, 1 draw call). */
+  _buildCloudShadows() {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grd.addColorStop(0, 'rgba(10,22,40,0.62)');
+    grd.addColorStop(0.45, 'rgba(10,22,40,0.42)');
+    grd.addColorStop(0.8, 'rgba(10,22,40,0.12)');
+    grd.addColorStop(1, 'rgba(10,22,40,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    // a few lobes so the blob reads as a cloud rather than a circle
+    const lobe = (x, y, r) => {
+      const lg = g.createRadialGradient(x, y, 2, x, y, r);
+      lg.addColorStop(0, 'rgba(10,22,40,0.34)');
+      lg.addColorStop(1, 'rgba(10,22,40,0)');
+      g.fillStyle = lg;
+      g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    };
+    const rng = mulberry32(5151);
+    for (let i = 0; i < 6; i++) lobe(18 + rng() * 92, 18 + rng() * 92, 20 + rng() * 22);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.shadowTex = tex;
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, opacity: 0, depthWrite: false, color: 0x0a1628,
+      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, fog: false,
+    });
+    this.cloudShadowMat = mat;
+    const n = Math.max(1, this.clouds.length);
+    this.cloudShadows = new THREE.InstancedMesh(geo, mat, n);
+    this.cloudShadows.frustumCulled = false;
+    this.cloudShadows.renderOrder = 3;
+    this.cloudShadows.name = 'CloudShadows';
+    this.cloudShadows.visible = Boolean(this.preset.cloudShadows);
+    const dummy = new THREE.Object3D();
+    const r2 = mulberry32(7272);
+    for (let i = 0; i < n; i++) {
+      const cloud = this.clouds[i % this.clouds.length];
+      dummy.position.set(0, 0.27, 0);
+      dummy.rotation.set(0, r2() * TAU, 0);
+      const w = 34 + r2() * 34;
+      dummy.scale.set(w, 1, w * (0.62 + r2() * 0.3));
+      dummy.updateMatrix();
+      this.cloudShadows.setMatrixAt(i, dummy.matrix);
+      this.cloudShadows.userData = this.cloudShadows.userData || {};
+      cloud.userData.shadowRot = dummy.rotation.y;
+      cloud.userData.shadowW = w;
+      cloud.userData.shadowD = w * (0.62 + r2() * 0.2);
+    }
+    this.cloudShadows.instanceMatrix.needsUpdate = true;
+    this.group.add(this.cloudShadows);
+    this._csDummy = new THREE.Object3D();
   }
 
   _buildGulls() {
@@ -327,7 +399,7 @@ export class Environment {
     this.group.add(g);
   }
 
-  update(dt, elapsed, overheadBlend = 0) {
+  update(dt, elapsed, overheadBlend = 0, sky = null) {
     // Airliner: wide lazy orbit high above the city & bay, gentle bank into the turn.
     if (this.airplane) {
       const air = this.airplane;
@@ -355,13 +427,39 @@ export class Environment {
       this.cloudMaterial.visible = cloudOp > 0.02;
     }
 
-    // Drifting clouds
-    for (const cloud of this.clouds) {
+    // Drifting clouds (wind-scaled) + matching ground shadows
+    const wind = sky?.wind ?? 0.6;
+    const windK = 0.65 + wind * 0.55;
+    const sunD = sky?.out?.sunDir;
+    const dayK = sky?.daylight ?? 1;
+    const cloudiness = sky?.cloud ?? 0.2;
+    const shadowStrength = clamp01(dayK * 1.15) * clamp01((0.62 - cloudiness) / 0.42) * clamp01((sunD ? sunD.y : 1) * 1.3) * (1 - overheadBlend * 0.75);
+    if (this.cloudShadowMat) this.cloudShadowMat.opacity = 0.34 * shadowStrength;
+    if (this.cloudShadows) this.cloudShadows.visible = Boolean(this.preset.cloudShadows) && shadowStrength > 0.02;
+    const sd = this._csDummy;
+    for (let i = 0; i < this.clouds.length; i++) {
+      const cloud = this.clouds[i];
       const u = cloud.userData;
-      cloud.position.x += u.speed * dt;
+      u.speedCur = (u.speedCur ?? u.speed) + ((u.speed * windK) - (u.speedCur ?? u.speed)) * Math.min(1, dt * 1.5);
+      cloud.position.x += u.speedCur * dt;
       if (cloud.position.x > 300) cloud.position.x = -300;
       cloud.position.y = u.baseY + Math.sin(t * 0.25 + u.bob) * 0.8;
+      cloud.visible = !u.tierHidden && (!sky || cloudiness < 0.98 || i < 3);
+      if (this.cloudShadows && this.preset.cloudShadows) {
+        // project the cloud onto the ground along the sun direction
+        const k = sunD ? Math.min(0.55, cloud.position.y / Math.max(14, sunD.y * 95)) : 0.3;
+        sd.position.set(
+          cloud.position.x - (sunD ? sunD.x : 0.3) * k * 40,
+          0.27,
+          cloud.position.z - (sunD ? sunD.z : 0.25) * k * 40,
+        );
+        sd.rotation.set(0, u.shadowRot || 0, 0);
+        sd.scale.set(u.shadowW || 40, 1, u.shadowD || 28);
+        sd.updateMatrix();
+        this.cloudShadows.setMatrixAt(i, sd.matrix);
+      }
     }
+    if (this.cloudShadows && this.cloudShadows.visible) this.cloudShadows.instanceMatrix.needsUpdate = true;
 
     // Seagulls lazily circling above the city.
     for (const { group, wingL, wingR } of this.gulls) {

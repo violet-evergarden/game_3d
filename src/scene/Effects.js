@@ -1,16 +1,38 @@
 import * as THREE from 'three';
 import { rand, TAU } from '../utils/math.js';
+import { QUALITY_PRESETS } from './SceneManager.js';
 
-const MAX_PARTICLES = 420;
+const MAX_PARTICLES = 640;
+const MAX_RIPPLES = 44;
+const _colA = new THREE.Color();
+
+function makeRippleRingTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(255,255,255,1)';
+  g.lineWidth = 5;
+  g.beginPath(); g.arc(32, 32, 23, 0, TAU); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.5)';
+  g.lineWidth = 2.5;
+  g.beginPath(); g.arc(32, 32, 14, 0, TAU); g.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 /**
- * Single-draw-call particle system used for fish collect pops, crashes,
- * shield bursts, power-up confetti, tyre smoke and boost sparks.
+ * Single-draw-call particle system used for drift smoke, collision sparks,
+ * explosions, fish / coin / power-up pickups, shield bursts, confetti, tyre
+ * smoke, rain spray, boost sparks and hero landing dust — plus a small
+ * instanced ripple pool for expanding water rings.
+ * Particle budget scales with the quality tier (low 190 → ultra 640).
  */
 export class Effects {
-  constructor(scene) {
+  constructor(scene, { quality = 'high' } = {}) {
     this.scene = scene;
     this.max = MAX_PARTICLES;
+    this.limit = Math.min(MAX_PARTICLES, (QUALITY_PRESETS[quality] || QUALITY_PRESETS.high).particles || 480);
     this.cursor = 0;
     this.aliveCount = 0;
 
@@ -41,7 +63,6 @@ export class Effects {
       uniforms: { uScale: { value: 600 } },
       transparent: true,
       depthWrite: false,
-      toneMapped: false,
       vertexShader: /* glsl */ `
         attribute float size;
         attribute float alpha;
@@ -68,6 +89,7 @@ export class Effects {
           float inner = smoothstep(0.2, 0.0, d);
           vec3 col = vColor + inner * 0.25;
           gl_FragColor = vec4(col, core * vAlpha);
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
@@ -94,6 +116,47 @@ export class Effects {
     this.skidMesh.instanceMatrix.needsUpdate = true;
     scene.add(this.skidMesh);
     this._skidDummy = new THREE.Object3D();
+
+    // ---- expanding water / ground ripple rings (1 InstancedMesh) ----
+    const rg = new THREE.PlaneGeometry(1, 1);
+    rg.rotateX(-Math.PI / 2);
+    this.rippleMat = new THREE.MeshBasicMaterial({
+      map: makeRippleRingTexture(), color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    });
+    this.rippleMesh = new THREE.InstancedMesh(rg, this.rippleMat, MAX_RIPPLES);
+    this.rippleMesh.frustumCulled = false;
+    this.rippleMesh.renderOrder = 4;
+    this.rippleMesh.name = 'WaterRipples';
+    this.ripples = Array.from({ length: MAX_RIPPLES }, () => ({ age: 1, life: 0.8, x: 0, y: 0, z: 0, size: 1, r: 1, g: 1, b: 1 }));
+    this._rippleCursor = 0;
+    this._rippleDummy = new THREE.Object3D();
+    const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      this.rippleMesh.setMatrixAt(i, zeroM);
+      this.rippleMesh.setColorAt(i, _colA.setRGB(0, 0, 0));
+    }
+    this.rippleMesh.instanceMatrix.needsUpdate = true;
+    scene.add(this.rippleMesh);
+  }
+
+  /** Change the particle budget at runtime (quality switch). */
+  setQuality(quality) {
+    const p = QUALITY_PRESETS[quality] || QUALITY_PRESETS.high;
+    this.limit = Math.max(64, Math.min(MAX_PARTICLES, p.particles || 480));
+    if (this.cursor >= this.limit) this.cursor = 0;
+  }
+
+  /** Expanding ring on water (swimming, splashes) or the ground. */
+  waterRipple(x, y, z, scale = 1, color = 0xd7f2ff) {
+    const r = this.ripples[this._rippleCursor];
+    this._rippleCursor = (this._rippleCursor + 1) % MAX_RIPPLES;
+    r.age = 0;
+    r.life = 0.7 + Math.random() * 0.5;
+    r.x = x; r.y = y; r.z = z;
+    r.size = scale;
+    const c = this._color(color);
+    r.r = c.r; r.g = c.g; r.b = c.b;
   }
 
   /** Lay a short dark tyre mark on the ground. */
@@ -130,7 +193,7 @@ export class Effects {
 
   _spawn(o) {
     const p = this.parts[this.cursor];
-    this.cursor = (this.cursor + 1) % this.max;
+    this.cursor = (this.cursor + 1) % this.limit;
     p.life = p.maxLife = o.life ?? 0.7;
     p.x = o.x; p.y = o.y; p.z = o.z;
     p.vx = o.vx ?? 0; p.vy = o.vy ?? 0; p.vz = o.vz ?? 0;
@@ -210,8 +273,9 @@ export class Effects {
   }
 
   crash(pos) {
-    // Fireball sparks
+    // Fireball sparks + fast metallic spark shower
     this.burst(pos, { count: 22, colors: [0xffd23f, 0xff7a1a, 0xff3d2e, 0xfff3c4], speed: [3, 9], up: 5.5, size: [0.22, 0.5], life: [0.45, 0.9], gravity: 12, radius: 0.3 });
+    this.sparks(pos, { count: 16, power: 1 });
     // Soft dark smoke puffs rising
     for (let i = 0; i < 10; i++) {
       const a = Math.random() * TAU;
@@ -327,6 +391,146 @@ export class Effects {
     });
   }
 
+
+  /* ------------------------------------------------------------------ */
+  /* 4.0 VFX library                                                      */
+  /* ------------------------------------------------------------------ */
+
+  /** Fast, gravity-heavy metallic spark shower (collisions, scrapes, explosions). */
+  sparks(pos, { count = 14, dirX = 0, dirZ = 0, power = 1 } = {}) {
+    const n = Math.max(2, Math.round(count * (0.55 + 0.45 * Math.min(1, this.limit / 480))));
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const sp = rand(3.5, 9.5) * power;
+      const col = this._color(i % 3 === 0 ? 0xfff6d8 : i % 3 === 1 ? 0xffc23d : 0xff7a1a);
+      this._spawn({
+        x: pos.x + rand(-0.2, 0.2),
+        y: pos.y + rand(-0.1, 0.35),
+        z: pos.z + rand(-0.2, 0.2),
+        vx: Math.cos(a) * sp + dirX * 2.5 * power,
+        vy: rand(1.2, 5.2) * power,
+        vz: Math.sin(a) * sp + dirZ * 2.5 * power,
+        gravity: 16,
+        drag: 0.35,
+        size: rand(0.08, 0.19),
+        sizeEnd: 0.015,
+        life: rand(0.28, 0.6),
+        fadeIn: 0.01,
+        color: col,
+      });
+    }
+  }
+
+  /** Big car explosion: fireball core, shock ring, dark smoke column & debris. */
+  explosion(pos) {
+    this.burst(pos, { count: 40, colors: [0xffe27a, 0xffb23c, 0xff5a1f, 0x2b2b2b, 0xfff3c4], speed: [4, 13], up: 8.5, size: [0.3, 0.78], life: [0.55, 1.2], gravity: 8, drag: 0.7, radius: 0.8 });
+    this.sparks(pos, { count: 30, power: 1.5 });
+    this.ring(pos, [0xffc23d, 0xff7a1a, 0xfff3c4], 5.5, 26);
+    this.waterRipple(pos.x, Math.max(0.07, pos.y - 0.7), pos.z, 4.2, 0xffb347);
+    // rising smoke column
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * TAU;
+      const col = this._color(i % 2 === 0 ? 0x2f2f33 : 0x6b7280);
+      this._spawn({
+        x: pos.x + Math.cos(a) * rand(0.2, 1.0),
+        y: pos.y + rand(0.4, 1.2),
+        z: pos.z + Math.sin(a) * rand(0.2, 1.0),
+        vx: Math.cos(a) * rand(0.4, 1.6),
+        vy: rand(2.2, 4.8),
+        vz: Math.sin(a) * rand(0.4, 1.6),
+        gravity: -0.6,
+        drag: 1.1,
+        size: rand(0.7, 1.2),
+        sizeEnd: 1.9,
+        life: rand(0.9, 1.6),
+        fadeIn: 0.12,
+        color: col,
+      });
+    }
+  }
+
+  /** Thick twin-tyre drift smoke with warm rubber tint. */
+  driftSmoke(pos, intensity = 1, dark = false) {
+    const col = this._color(dark ? 0x8b919b : (Math.random() < 0.5 ? 0xe2e6eb : 0xc9cfd8));
+    this._spawn({
+      x: pos.x + rand(-0.18, 0.18),
+      y: pos.y + rand(0.02, 0.22),
+      z: pos.z + rand(-0.18, 0.18),
+      vx: rand(-0.8, 0.8),
+      vy: rand(0.5, 1.4) * (0.7 + intensity * 0.4),
+      vz: rand(-0.8, 0.8),
+      gravity: -0.25,
+      drag: 1.5,
+      size: rand(0.38, 0.62) * (0.8 + intensity * 0.35),
+      sizeEnd: 1.5 * (0.8 + intensity * 0.3),
+      life: rand(0.45, 0.85),
+      fadeIn: 0.12,
+      color: col,
+    });
+  }
+
+  /** Water spray kicked up behind tyres on wet roads (and boat-like splashes). */
+  tireSpray(pos, yaw = 0, intensity = 1) {
+    const bx = pos.x - Math.sin(yaw) * 0.4;
+    const bz = pos.z - Math.cos(yaw) * 0.4;
+    const col = this._color(Math.random() < 0.5 ? 0xd9ecff : 0xaed6f5);
+    this._spawn({
+      x: bx + rand(-0.5, 0.5),
+      y: (pos.y ?? 0) + rand(0.08, 0.3),
+      z: bz + rand(-0.5, 0.5),
+      vx: -Math.sin(yaw) * rand(0.8, 2.4) * intensity + rand(-0.7, 0.7),
+      vy: rand(0.8, 2.0) * intensity,
+      vz: -Math.cos(yaw) * rand(0.8, 2.4) * intensity + rand(-0.7, 0.7),
+      gravity: 6.5,
+      drag: 1.3,
+      size: rand(0.18, 0.36) * (0.8 + intensity * 0.3),
+      sizeEnd: 0.5,
+      life: rand(0.3, 0.55),
+      fadeIn: 0.05,
+      color: col,
+    });
+  }
+
+  /** Golden coin / collectible glow: bright discs, sparkle ring & star burst. */
+  coinBurst(pos) {
+    this.burst(pos, { count: 20, colors: [0xffe066, 0xfff6c2, 0xffb52e, 0xffffff], speed: [2.6, 6.4], up: 4.4, size: [0.2, 0.42], life: [0.5, 0.9], gravity: 6.5, drag: 0.8 });
+    this.ring(pos, [0xffe066, 0xfff6c2, 0xffffff], 2.4, 16);
+    this.waterRipple(pos.x, Math.max(0.07, pos.y - 0.7), pos.z, 1.6, 0xffd447);
+  }
+
+  /** Power-up pickup splash in the item's colour palette. */
+  pickupBurst(pos, colors = [0x7be8ff, 0xffffff, 0xffe066]) {
+    this.burst(pos, { count: 22, colors, speed: [2.4, 6], up: 4.2, size: [0.18, 0.38], life: [0.5, 0.85], gravity: 6.5, drag: 1.0, radius: 0.35 });
+    this.ring(pos, colors, 2.3, 14);
+  }
+
+  /** Red/blue strobe flare for police sirens (call sparingly, throttled by caller). */
+  policeFlash(pos, red = true) {
+    const c1 = red ? 0xff3b30 : 0x3d8bff;
+    const c2 = red ? 0xffd0c8 : 0xcfe4ff;
+    this.burst(pos, { count: 7, colors: [c1, c2], speed: [1.2, 3.2], up: 1.6, size: [0.26, 0.5], life: [0.18, 0.3], gravity: 1.5, drag: 2.2, radius: 0.15 });
+    this.ring(pos, [c1, c2], 2.0, 10);
+  }
+
+  /** Mission-complete celebration: multi-colour fireworks + confetti + gold ring. */
+  celebrate(pos) {
+    this.confetti(pos, [0xff6b6b, 0xffd43b, 0x63e6be, 0x74c0fc, 0xb197fc, 0xffa94d]);
+    this.ring(pos, [0xffe066, 0xfff6c2, 0xffffff], 3.2, 22);
+    this.burst(pos, { count: 30, colors: [0xffe066, 0xff8ac8, 0x5eead4, 0x9ad0ff, 0xffffff], speed: [3.5, 9], up: 6.5, size: [0.22, 0.46], life: [0.7, 1.25], gravity: 6, drag: 0.9, radius: 0.8 });
+    this.sparks(pos, { count: 18, power: 1.2 });
+  }
+
+  /** Small red impact flash when the pelican gets hurt. */
+  hurtFlash(pos) {
+    this.burst(pos, { count: 12, colors: [0xff5a4e, 0xffb3a8, 0xffffff], speed: [2.2, 5], up: 3.4, size: [0.16, 0.32], life: [0.25, 0.45], gravity: 7, drag: 1.2, radius: 0.25 });
+  }
+
+  /** Bigger, prouder dust ring for hero landings. */
+  landDust(pos, count = 10, strong = 1) {
+    this.jumpDust(pos, count, strong);
+    this.waterRipple(pos.x, pos.y + 0.02, pos.z, 0.8 * strong, 0xf1e2c6);
+  }
+
   update(dt, camera, renderer) {
     // Point size scale so world-space sizes stay consistent across FOV and DPR.
     const hPix = renderer.domElement.height || 900;
@@ -380,5 +584,40 @@ export class Effects {
     g.attributes.color.needsUpdate = true;
     g.attributes.size.needsUpdate = true;
     g.attributes.alpha.needsUpdate = true;
+
+    // ---- ripple rings ----
+    const d = this._rippleDummy;
+    let anyRipple = false;
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      const r = this.ripples[i];
+      if (r.age >= r.life) {
+        if (r.age < 99) {
+          r.age = 99;
+          d.position.set(0, -60, 0);
+          d.scale.setScalar(0.0001);
+          d.updateMatrix();
+          this.rippleMesh.setMatrixAt(i, d.matrix);
+          this.rippleMesh.setColorAt(i, _colA.setRGB(0, 0, 0));
+          anyRipple = true;
+        }
+        continue;
+      }
+      anyRipple = true;
+      r.age += dt;
+      const t = Math.min(1, r.age / r.life);
+      const ease = 1 - (1 - t) * (1 - t);
+      const s = r.size * (0.4 + ease * 2.4);
+      d.position.set(r.x, r.y, r.z);
+      d.rotation.set(0, 0, 0);
+      d.scale.set(s, 1, s);
+      d.updateMatrix();
+      this.rippleMesh.setMatrixAt(i, d.matrix);
+      const fade = (1 - t) * (1 - t) * 0.95;
+      this.rippleMesh.setColorAt(i, _colA.setRGB(r.r * fade, r.g * fade, r.b * fade));
+    }
+    if (anyRipple) {
+      this.rippleMesh.instanceMatrix.needsUpdate = true;
+      if (this.rippleMesh.instanceColor) this.rippleMesh.instanceColor.needsUpdate = true;
+    }
   }
 }

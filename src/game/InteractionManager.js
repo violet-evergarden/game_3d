@@ -100,7 +100,12 @@ export class InteractionManager {
     this.group.add(benchMetal.build({ castShadow: false, receiveShadow: false, name: 'InteractionBenchesMetal' }));
 
     // vending machines: colored cabinet + dark front + glowing product strip + sign
+    // (4.0: shared materials are hoisted out of the loop so the batch merges into ~10 draw calls)
     const vendBody = new GeometryBatch();
+    const vendDark = new THREE.MeshStandardMaterial({ color: 0x182233, roughness: 0.45, metalness: 0.2 });
+    const vendGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff1c4).multiplyScalar(1.35), toneMapped: false });
+    const vendRows = [0x38bdf8, 0xff6b6b, 0xffd166, 0x53c26b].map((c) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false }));
+    const vendCabinetMats = new Map();
     for (let i = 0; i < VENDING_SPOTS.length; i++) {
       const st = VENDING_SPOTS[i];
       if (!this._valid(st.x, st.z, 0.4)) continue;
@@ -108,13 +113,16 @@ export class InteractionManager {
       st.groundY = gy;
       const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw);
       const local = (lx, ly, lz) => [st.x + lx * cy + lz * sy, gy + ly, st.z - lx * sy + lz * cy];
-      const col = new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.5, metalness: 0.15 });
-      const dark = new THREE.MeshStandardMaterial({ color: 0x182233, roughness: 0.45, metalness: 0.2 });
-      const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff1c4).multiplyScalar(1.35), toneMapped: false });
-      const rows = [0x38bdf8, 0xff6b6b, 0xffd166, 0x53c26b];
+      let col = vendCabinetMats.get(st.color);
+      if (!col) {
+        col = new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.45, metalness: 0.2 });
+        vendCabinetMats.set(st.color, col);
+      }
+      const dark = vendDark;
+      const glow = vendGlow;
       vendBody.addBox(0.95, 1.9, 0.7, col, { pos: local(0, 0.95, 0), rot: [0, st.yaw, 0] });
       vendBody.addBox(0.8, 1.2, 0.06, dark, { pos: local(0, 1.2, 0.37), rot: [0, st.yaw, 0] });
-      for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) vendBody.addBox(0.12, 0.2, 0.05, new THREE.MeshBasicMaterial({ color: rows[(r + c + i) % rows.length], toneMapped: false }), { pos: local(-0.27 + c * 0.18, 1.5 - r * 0.3, 0.41), rot: [0, st.yaw, 0] });
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) vendBody.addBox(0.12, 0.2, 0.05, vendRows[(r + c + i) % vendRows.length], { pos: local(-0.27 + c * 0.18, 1.5 - r * 0.3, 0.41), rot: [0, st.yaw, 0] });
       vendBody.addBox(0.62, 0.22, 0.05, dark, { pos: local(0, 0.32, 0.38), rot: [0, st.yaw, 0] });
       vendBody.addBox(0.86, 0.12, 0.05, glow, { pos: local(0, 1.8, 0.37), rot: [0, st.yaw, 0] });
       const tex = makeRoundedSignTexture({ text: `自动售货机 · ${st.name}`, sub: '¥8', bg: '#142235', fg: '#ffffff', border: '#ffd447', w: 384, h: 96 });
@@ -126,8 +134,13 @@ export class InteractionManager {
     }
     this.group.add(vendBody.build({ castShadow: true, receiveShadow: false, name: 'InteractionVending' }));
 
-    // phone booths: frame + glass + roof + glowing sign
+    // phone booths: frame + glass + roof + glowing sign (shared materials → merged into 5 draw calls)
     const phoneBody = new GeometryBatch();
+    const phoneFrame = new THREE.MeshStandardMaterial({ color: 0x1f5fb5, roughness: 0.45, metalness: 0.25 });
+    const phoneGlass = new THREE.MeshPhysicalMaterial({ color: 0x8fd3ff, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.42, clearcoat: 0.8, envMapIntensity: 1.2 });
+    const phoneGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x9be7ff).multiplyScalar(1.5), toneMapped: false });
+    const phoneHandset = new THREE.MeshStandardMaterial({ color: 0x2b3445, roughness: 0.5 });
+    const phoneKeypad = new THREE.MeshStandardMaterial({ color: 0xdfe7ef, roughness: 0.4 });
     for (let i = 0; i < PHONE_SPOTS.length; i++) {
       const st = PHONE_SPOTS[i];
       if (!this._valid(st.x, st.z, 0.4)) continue;
@@ -135,9 +148,9 @@ export class InteractionManager {
       st.groundY = gy;
       const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw);
       const local = (lx, ly, lz) => [st.x + lx * cy + lz * sy, gy + ly, st.z - lx * sy + lz * cy];
-      const frame = new THREE.MeshStandardMaterial({ color: 0x1f5fb5, roughness: 0.45, metalness: 0.25 });
-      const glass = new THREE.MeshStandardMaterial({ color: 0x8fd3ff, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.38 });
-      const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x9be7ff).multiplyScalar(1.5), toneMapped: false });
+      const frame = phoneFrame;
+      const glass = phoneGlass;
+      const glow = phoneGlow;
       // base + roof
       phoneBody.addBox(1.02, 0.12, 0.92, frame, { pos: local(0, 0.06, 0), rot: [0, st.yaw, 0] });
       phoneBody.addBox(1.06, 0.16, 0.96, frame, { pos: local(0, 2.32, 0), rot: [0, st.yaw, 0] });
@@ -148,8 +161,8 @@ export class InteractionManager {
       phoneBody.addBox(0.76, 1.95, 0.04, glass, { pos: local(0, 1.15, -0.38), rot: [0, st.yaw, 0] });
       for (const sx of [-1, 1]) phoneBody.addBox(0.04, 1.95, 0.68, glass, { pos: local(sx * 0.42, 1.15, 0), rot: [0, st.yaw, 0] });
       // handset + keypad
-      phoneBody.addBox(0.16, 0.3, 0.1, new THREE.MeshStandardMaterial({ color: 0x2b3445, roughness: 0.5 }), { pos: local(0.12, 1.28, -0.3), rot: [0, st.yaw, 0] });
-      phoneBody.addBox(0.22, 0.3, 0.06, new THREE.MeshStandardMaterial({ color: 0xdfe7ef, roughness: 0.4 }), { pos: local(-0.06, 1.2, -0.33), rot: [0, st.yaw, 0] });
+      phoneBody.addBox(0.16, 0.3, 0.1, phoneHandset, { pos: local(0.12, 1.28, -0.3), rot: [0, st.yaw, 0] });
+      phoneBody.addBox(0.22, 0.3, 0.06, phoneKeypad, { pos: local(-0.06, 1.2, -0.33), rot: [0, st.yaw, 0] });
       const tex = makeRoundedSignTexture({ text: '公用电话', sub: '叫车 · ¥5', bg: '#0f3b73', fg: '#ffffff', border: '#58d7ff', w: 384, h: 128 });
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05, toneMapped: false, color: new THREE.Color(1.2, 1.2, 1.2), side: THREE.DoubleSide }));
       sign.position.set(...local(0, 2.62, 0.2));

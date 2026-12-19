@@ -4,25 +4,22 @@ import { GeometryBatch } from '../utils/three.js';
 import { polarXZ, LANE_RADII, tangentYaw } from '../game/constants.js';
 import { clamp, damp } from '../utils/math.js';
 import { makeRoundedSignTexture } from '../scene/textures.js';
+import { MAT } from '../scene/MaterialLibrary.js';
 
 /* ------------------------------------------------------------------ */
 /* Shared materials & caches                                            */
 /* ------------------------------------------------------------------ */
 
-const paintCache = new Map();
+// ---- unified PBR car materials: clear-coated paint, tinted glass, glossy chrome, emissive lamps ----
 function paint(hex, opts = {}) {
-  const key = `${hex}-${opts.rough ?? 0.38}`;
-  if (!paintCache.has(key)) {
-    paintCache.set(key, new THREE.MeshStandardMaterial({ color: hex, roughness: opts.rough ?? 0.38, metalness: opts.metal ?? 0.22 }));
-  }
-  return paintCache.get(key);
+  return MAT.carPaint(hex, { rough: opts.rough ?? 0.38, metal: opts.metal ?? 0.24 });
 }
 
-const glassMat = new THREE.MeshStandardMaterial({ color: 0x294b70, roughness: 0.12, metalness: 0.55 });
-const darkMat = new THREE.MeshStandardMaterial({ color: 0x272d38, roughness: 0.62, metalness: 0.25 });
-const lightMat = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xffd469, emissiveIntensity: 1.35, roughness: 0.3 });
-const tailMat = new THREE.MeshStandardMaterial({ color: 0xff4b3e, emissive: 0xff2a1c, emissiveIntensity: 1.25, roughness: 0.35 });
-const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd6dee8, roughness: 0.25, metalness: 0.8 });
+const glassMat = MAT.carGlass(0x203d5c, 0.78);
+const darkMat = MAT.standard('carDark', { color: 0x272d38, roughness: 0.6, metalness: 0.28 });
+const lightMat = MAT.lamp(0xfff6d4, 0xffdd7a, 2.4, 0.25);
+const tailMat = MAT.lamp(0xff4b3e, 0xff2a1c, 2.0, 0.32);
+const chromeMat = MAT.physical('carChrome', { color: 0xd8e0ea, roughness: 0.16, metalness: 0.95, clearcoat: 0.45, clearcoatRoughness: 0.1, envMapIntensity: 1.35 });
 const signMats = new Map();
 function signMat(text, bg, fg, w = 256, h = 128) {
   const key = `${text}|${bg}|${fg}|${w}x${h}`;
@@ -33,7 +30,8 @@ function signMat(text, bg, fg, w = 256, h = 128) {
   return signMats.get(key);
 }
 
-const wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2 });
+// soft rubber tyre (vertex colours carry the rim / spokes / tyre tones)
+const wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.12, envMapIntensity: 0.75 });
 const wheelGeoCache = new Map();
 
 function coloredGeometry(geometry, colorHex, matrix) {
@@ -92,7 +90,7 @@ export function getWheelGeometry(radius, width) {
  * vertex-coloured mesh (paint, glass, lights, trim), so each vehicle costs a
  * single draw call and a single shared material / geometry per type+variant.
  */
-export const carBodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.16 });
+export const carBodyMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.2, clearcoat: 0.65, clearcoatRoughness: 0.12, envMapIntensity: 1.15 });
 
 function batchWriter() {
   const map = new Map();

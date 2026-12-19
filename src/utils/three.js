@@ -224,6 +224,80 @@ export function enableShadows(obj, cast = true, receive = true) {
   return obj;
 }
 
+/**
+ * Merge static meshes under `root` that share the same material + shadow flags
+ * into single draw calls. Dynamic objects (excluded set or shader materials /
+ * additive glows) are left untouched. Returns { removed, created }.
+ */
+export function mergeStaticMeshes(root, { exclude = new Set(), skip = null, name = 'Merged' } = {}) {
+  root.updateMatrixWorld(true);
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map();
+  const excluded = (o) => {
+    let p = o;
+    while (p && p !== root) {
+      if (exclude.has(p)) return true;
+      p = p.parent;
+    }
+    return false;
+  };
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+    if (o.visible === false) return;
+    if (Array.isArray(o.material) || !o.material || o.material.isShaderMaterial) return;
+    if (o.material.transparent && o.material.depthWrite === false) return;
+    if (excluded(o)) return;
+    if (skip && skip(o)) return;
+    const g = o.geometry;
+    if (!g || !g.attributes || !g.attributes.position || !g.attributes.normal) return;
+    if (g.attributes.color) return;
+    const key = `${o.material.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${o.renderOrder || 0}|${o.frustumCulled ? 1 : 0}`;
+    let b = buckets.get(key);
+    if (!b) {
+      b = { material: o.material, castShadow: o.castShadow, receiveShadow: o.receiveShadow, renderOrder: o.renderOrder, frustumCulled: o.frustumCulled, meshes: [] };
+      buckets.set(key, b);
+    }
+    b.meshes.push(o);
+  });
+  let removed = 0;
+  let created = 0;
+  let idx = 0;
+  const rel = new THREE.Matrix4();
+  for (const b of buckets.values()) {
+    if (b.meshes.length < 2) continue;
+    const list = [];
+    for (const m of b.meshes) {
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const attr of Object.keys(g.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') g.deleteAttribute(attr);
+      }
+      if (!g.attributes.uv) {
+        const n = g.attributes.position.count;
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+      }
+      rel.multiplyMatrices(rootInv, m.matrixWorld);
+      g.applyMatrix4(rel);
+      list.push(g);
+    }
+    const merged = mergeGeometries(list, false);
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, b.material);
+    mesh.castShadow = b.castShadow;
+    mesh.receiveShadow = b.receiveShadow;
+    mesh.renderOrder = b.renderOrder;
+    mesh.frustumCulled = b.frustumCulled;
+    mesh.name = `${name}_${idx++}`;
+    for (const m of b.meshes) {
+      if (m.parent) m.parent.remove(m);
+      removed++;
+    }
+    root.add(mesh);
+    created++;
+  }
+  return { removed, created };
+}
+
 /** Deterministic hash-based value noise for shader-free decoration. */
 export function hash(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;

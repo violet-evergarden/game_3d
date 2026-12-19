@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getCarPrototype } from './TrafficCar.js';
 import { groundHeightAt } from '../game/walkArea.js';
 import { clamp, damp } from '../utils/math.js';
+import { makeGlowTexture } from '../scene/textures.js';
 
 /**
  * Handling, durability & economy stats for every drivable vehicle type.
@@ -324,14 +325,37 @@ export class DriveCar {
     rig.traverse((c) => { if (c.isMesh) c.castShadow = false; });
     g.add(rig);
 
-    // headlight beam (night / bad weather)
-    const spot = new THREE.SpotLight(0xfff1c9, 0, 46, 0.56, 0.65, 1.1);
-    spot.position.set(0, 1.05, hl * 0.6);
-    spot.target.position.set(0, 0.2, hl + 15);
-    spot.castShadow = false;
-    g.add(spot);
-    g.add(spot.target);
-    this.headSpot = spot;
+    // 4.0: the headlight beam is a single shared SpotLight owned by Lighting
+    // (Game moves it with the car) — keeping one permanent spot light avoids the
+    // shader-recompile hitch that adding/removing a light per car used to cause.
+    this.headSpot = null;
+
+    // 4.0: additive lamp halos — glowing headlights & tail lights at night / in storms
+    const haloTex = makeGlowTexture(128, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    this.haloHeadMat = new THREE.MeshBasicMaterial({ map: haloTex, color: 0xfff0c2, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+    this.haloTailMat = new THREE.MeshBasicMaterial({ map: haloTex, color: 0xff3a28, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+    this.halos = [];
+    const addHalo = (mat, x, y, z, w, h, flip) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      m.position.set(x, y, z);
+      if (flip) m.rotation.y = Math.PI;
+      m.renderOrder = 6;
+      m.visible = false;
+      m.castShadow = false;
+      g.add(m);
+      this.halos.push(m);
+      return m;
+    };
+    if (isMoto) {
+      addHalo(this.haloHeadMat, 0, 1.08, hl + 0.08, 1.35, 1.15, false);
+      addHalo(this.haloTailMat, 0, 0.98, -hl - 0.08, 0.95, 0.85, true);
+    } else {
+      const hx = hw * 0.6;
+      for (const sgn of [-1, 1]) {
+        addHalo(this.haloHeadMat, sgn * hx, 0.8, hl + 0.1, 1.2, 0.9, false);
+        addHalo(this.haloTailMat, sgn * hx, tailY, -hl - 0.1, 0.88, 0.68, true);
+      }
+    }
 
     // steering wheel in front of the pelican driver (not for motorcycle)
     if (!isMoto) {
@@ -351,7 +375,20 @@ export class DriveCar {
   /** Applied by the game every frame (0 = day, 1 = deep night / heavy storm). */
   setNight(k) {
     this._night = k;
-    if (this.headSpot) this.headSpot.intensity = Math.max(0, Math.min(1, k)) * 62;
+    const n = Math.max(0, Math.min(1, k));
+    if (this.headSpot) this.headSpot.intensity = n * 78;
+    if (this.haloHeadMat) this.haloHeadMat.opacity = n * 0.85;
+    if (this.haloTailMat) this.haloTailMat.opacity = n * ((this.braking || this.reversing) ? 0.9 : 0.5);
+    if (this.halos && this.halos.length) {
+      const vis = n > 0.03;
+      if (this.halos[0].visible !== vis) for (const h of this.halos) h.visible = vis;
+    }
+  }
+
+  /** 4.0: physical collision feedback — sharper body shake + brief light flicker. */
+  impact(strength = 1) {
+    this.shakeT = Math.max(this.shakeT || 0, Math.min(0.75, 0.2 + 0.22 * strength));
+    this.hitFlashT = 0.2;
   }
 
   /** Reset dynamic light states when parked. */
@@ -383,5 +420,13 @@ export class DriveCar {
       else this.revMat.color.setRGB(0.2, 0.21, 0.22);
     }
     if (this.steerWheel) this.steerWheel.rotation.z = -steerInput * 1.7;
+    // 4.0: brighter tail-light halo under braking / reversing
+    if (this.haloTailMat) {
+      const n = Math.max(0, Math.min(1, this._night || 0));
+      const hot = braking || this.braking || reversing;
+      this.haloTailMat.opacity = n * (hot ? 0.95 : 0.5);
+      if (hot) this.haloTailMat.color.setRGB(1.0, 0.34, 0.22);
+      else this.haloTailMat.color.setRGB(0.78, 0.14, 0.09);
+    }
   }
 }

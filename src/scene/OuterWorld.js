@@ -1,10 +1,23 @@
 import * as THREE from 'three';
-import { GeometryBatch, roundedBox } from '../utils/three.js';
+import { GeometryBatch, roundedBox, mergeStaticMeshes } from '../utils/three.js';
 import { TAU, mulberry32 } from '../utils/math.js';
 import { makeRoundedSignTexture } from './textures.js';
 import {
   OUTER, OUTER_STRUCTURES, OUTER_CONTAINERS, OUTER_PALMS, OUTER_UMBRELLAS, HARBOR_POIS,
 } from '../game/outerZones.js';
+
+// 4.0: cached material factory — identical colour/finish request share one material,
+// which lets mergeStaticMeshes() bake most of the outer world into a few dozen draw calls.
+const _stdCache = new Map();
+function cachedStd(color, opts = {}, base = { roughness: 0.88, metalness: 0.02 }) {
+  const key = `${color}|${JSON.stringify(opts)}|${base.roughness}|${base.metalness}`;
+  let m = _stdCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ ...base, color, ...opts });
+    _stdCache.set(key, m);
+  }
+  return m;
+}
 
 const CONTAINER_COLORS = [0xe4572e, 0x2f7fb8, 0xf2b134, 0x2e9d6b, 0xb44fd1, 0xd7dde6, 0xc0392b, 0x3b6ea5];
 const UMBRELLA_COLORS = [0xff6b6b, 0xffd23f, 0x38bdf8, 0x53c26b, 0xff8fb3];
@@ -37,6 +50,11 @@ export class OuterWorld {
     this._buildViaduct();
     this._buildTunnel();
     this._buildLighthouseBeam();
+    // ---- performance: bake every static outer-world mesh into merged draw calls ----
+    const exclude = new Set();
+    for (const b of this.boats) exclude.add(b);
+    if (this.beam) exclude.add(this.beam.pivot);
+    this.mergeStats = mergeStaticMeshes(this.group, { exclude, name: 'OuterMerged' });
   }
 
   /* ------------------------------ ocean ------------------------------ */
@@ -115,6 +133,7 @@ export class OuterWorld {
           float d = length(vWorld - cameraPosition);
           col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, d));
           gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
@@ -321,7 +340,7 @@ export class OuterWorld {
   /* ------------------------------ structures ------------------------------ */
   _buildStructures() {
     const p = this.palette;
-    const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.88, metalness: 0.02, ...o });
+    const std = (color, o = {}) => cachedStd(color, o, { roughness: 0.88, metalness: 0.02 });
     const mkSign = (text, sub, bg, fg, w, h, x, y, z, ry = 0) => {
       const tex = makeRoundedSignTexture({ text, sub, bg, fg, border: '#ffffff', w: 512, h: 128 });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide }));
@@ -792,7 +811,7 @@ export class OuterWorld {
 
   /* ----------------------------- ships & boats ----------------------------- */
   _buildShipAndBoats() {
-    const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.05, ...o });
+    const std = (color, o = {}) => cachedStd(color, o, { roughness: 0.7, metalness: 0.05 });
     // cargo ship anchored off the quay
     const ship = new THREE.Group();
     const hull = new THREE.Mesh(roundedBox(11, 7, 62, 2.2, 2), std('#1f4f7a', { roughness: 0.55 }));
@@ -943,12 +962,15 @@ export class OuterWorld {
     // beach umbrellas
     const umbB = new GeometryBatch();
     const poleM = p.metalLight;
+    // 4.0: share umbrella / towel materials by colour so the batch merges (24 meshes → ~10)
+    const umbMats = UMBRELLA_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, side: THREE.DoubleSide }));
+    const towelMats = UMBRELLA_COLORS.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
     for (const [x, z, ci] of OUTER_UMBRELLAS) {
-      const mat = new THREE.MeshStandardMaterial({ color: UMBRELLA_COLORS[ci % UMBRELLA_COLORS.length], roughness: 0.75, side: THREE.DoubleSide });
+      const mat = umbMats[ci % UMBRELLA_COLORS.length];
       umbB.addCylinder(0.05, 0.06, 2.5, poleM, { pos: [x, 1.3, z], segments: 6 });
       umbB.add(new THREE.ConeGeometry(1.9, 0.75, 10, 1, true), mat, { pos: [x, 2.55, z] });
       // towel
-      umbB.addBox(1.0, 0.03, 1.9, new THREE.MeshStandardMaterial({ color: UMBRELLA_COLORS[(ci + 2) % UMBRELLA_COLORS.length], roughness: 0.9 }), { pos: [x + 1.4, 0.2, z + 0.5], rot: [0, 0.3, 0] });
+      umbB.addBox(1.0, 0.03, 1.9, towelMats[(ci + 2) % UMBRELLA_COLORS.length], { pos: [x + 1.4, 0.2, z + 0.5], rot: [0, 0.3, 0] });
     }
     this.group.add(umbB.build({ castShadow: true, receiveShadow: true, name: 'BeachUmbrellas' }));
     // beach volley net near z=150
@@ -987,7 +1009,7 @@ export class OuterWorld {
   _buildViaduct() {
     const b = OUTER.bridge;
     const p = this.palette;
-    const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.88, metalness: 0.02, ...o });
+    const std = (color, o = {}) => cachedStd(color, o, { roughness: 0.88, metalness: 0.02 });
     const deckMat = new THREE.MeshStandardMaterial({ map: cloneTex(p.textures.asphaltTex, 2, 26), roughness: 0.95 });
     const sideM = std('#c9ccd1');
     const bGroup = new THREE.Group();

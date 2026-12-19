@@ -122,7 +122,13 @@ export class PelicanAnimator {
 
     const jawOpen = chompOpen * (anim.chompBig ? 0.52 : 0.44) + anim.boost * 0.07 + (menuIdle ? 0.02 + 0.018 * Math.sin(t * 2.2) : 0.012);
     ped.jawPivot.rotation.x = jawOpen;
-    ped.jawPivot.scale.set(1 + chompBulge * 0.1, 1 + chompBulge * 0.22 + anim.boost * 0.03, 1 + chompBulge * 0.03);
+    // 4.0: breathing / speed driven throat-pouch wobble (jiggle)
+    const pouchSag = 0.022 * Math.sin(t * 2.1) + clamp(modelSpeed / 14, 0, 1) * 0.05 + anim.boost * 0.07 + landSquash * 0.06 + chompBulge * 0.12;
+    ped.jawPivot.scale.set(
+      1 + chompBulge * 0.1 + pouchSag * 0.22,
+      1 + chompBulge * 0.22 + anim.boost * 0.03 + pouchSag * 0.62,
+      1 + chompBulge * 0.03 + pouchSag * 0.1,
+    );
     ped.upperBeak.rotation.x = -chompOpen * 0.055;
 
     // The little fish held in the beak shrinks as it is gulped down.
@@ -142,20 +148,24 @@ export class PelicanAnimator {
 
     this._applyEyes(ped, anim, t, blink, chompDip, cp, hitP, params.emotion || 'neutral', menuIdle);
 
-    // ---------- Scarf flutter ----------
+    // ---------- Scarf flutter (4.0: layered wave + springy tip flick + steering sway) ----------
     const speedFactor = clamp(modelSpeed / 11, 0, 1.6);
     for (let ti = 0; ti < ped.scarfTails.length; ti++) {
       const tail = ped.scarfTails[ti];
       const freq = 4.2 + speedFactor * 4.6 + anim.boost * 5.5;
-      for (let i = 0; i < tail.segs.length; i++) {
+      const segN = tail.segs.length;
+      for (let i = 0; i < segN; i++) {
         const seg = tail.segs[i];
         const phase = t * freq - i * 0.85 + ti * 1.4;
         const wave = Math.sin(phase);
+        const wave2 = Math.sin(phase * 1.63 + 0.9 + i * 0.3);
+        const tipK = i === segN - 1 ? 1 : 0;
         const lift = 0.4 + speedFactor * 0.15 + anim.boost * 0.22 + (airborne ? 0.16 : 0) - (menuIdle ? 0.12 : 0);
-        seg.pivot.rotation.x = (i === 0 ? lift * 0.55 : i === 1 ? lift * 0.35 : 0.02) + wave * (0.14 + speedFactor * 0.08 + anim.boost * 0.06) - 0.03;
-        seg.pivot.rotation.y = -0.3 + Math.sin(phase * 0.83 + 1.1) * (0.16 + speedFactor * 0.09) + anim.steer * 0.1 + ti * 0.12;
-        seg.pivot.rotation.z = Math.cos(phase * 0.7) * 0.08;
-        seg.mesh.scale.x = 1 + wave * 0.06;
+        seg.pivot.rotation.x = (i === 0 ? lift * 0.55 : i === 1 ? lift * 0.35 : 0.02) + wave * (0.14 + speedFactor * 0.08 + anim.boost * 0.06) + tipK * wave2 * (0.1 + speedFactor * 0.14 + anim.boost * 0.2) - 0.03;
+        seg.pivot.rotation.y = -0.3 + Math.sin(phase * 0.83 + 1.1) * (0.16 + speedFactor * 0.09) + anim.steer * 0.1 + ti * 0.12 + tipK * Math.cos(phase * 1.3) * 0.12 * speedFactor;
+        seg.pivot.rotation.z = Math.cos(phase * 0.7) * 0.08 + (i === 0 ? -anim.steer * 0.07 : 0);
+        seg.mesh.scale.x = 1 + wave * 0.06 + tipK * 0.05 * wave2;
+        seg.mesh.scale.y = 1 - tipK * 0.22 * Math.abs(wave2) * (0.4 + speedFactor);
       }
     }
 
@@ -423,7 +433,13 @@ export class PelicanAnimator {
     const jawOpen = Math.max(emoJaw, chompOpen * (anim.chompBig ? 0.52 : 0.44) + anim.boost * 0.07 + 0.012 + 0.015 * Math.sin(t * 1.9) * (1 - strideAmt * 0.5));
     if (swimming) headPivot.position.y -= 0.22;
     ped.jawPivot.rotation.x = jawOpen;
-    ped.jawPivot.scale.set(1 + chompBulge * 0.1, 1 + chompBulge * 0.22 + anim.boost * 0.03, 1 + chompBulge * 0.03);
+    // 4.0: throat-pouch wobble — breathes at rest, sways with stride & boost, jiggles on landing
+    const pouchSag = 0.022 * Math.sin(t * 2.1) + clamp(speedAbs / 10, 0, 1) * 0.055 + anim.boost * 0.07 + landSquash * 0.08 + chompBulge * 0.12 + Math.sin(phi * 2) * 0.012 * strideAmt;
+    ped.jawPivot.scale.set(
+      1 + chompBulge * 0.1 + pouchSag * 0.22,
+      1 + chompBulge * 0.22 + anim.boost * 0.03 + pouchSag * 0.62,
+      1 + chompBulge * 0.03 + pouchSag * 0.1,
+    );
     ped.upperBeak.rotation.x = -chompOpen * 0.055;
 
     const fish = ped.chompFish;
@@ -441,20 +457,24 @@ export class PelicanAnimator {
     }
 
 
-    // ---------- Scarf flutter ----------
+    // ---------- Scarf flutter (4.0: layered wave + springy tip flick + steering sway) ----------
     const speedFactor = clamp(speedAbs / 8.2, 0, 1.5);
     for (let ti = 0; ti < ped.scarfTails.length; ti++) {
       const tail = ped.scarfTails[ti];
       const freq = 3.2 + speedFactor * 5.6 + anim.boost * 5.0;
-      for (let i = 0; i < tail.segs.length; i++) {
+      const segN = tail.segs.length;
+      for (let i = 0; i < segN; i++) {
         const seg = tail.segs[i];
         const phase = t * freq - i * 0.85 + ti * 1.4;
         const wave = Math.sin(phase);
-        const lift = 0.3 + speedFactor * 0.2 + anim.boost * 0.22 + (airborne ? 0.16 : 0);
-        seg.pivot.rotation.x = (i === 0 ? lift * 0.55 : i === 1 ? lift * 0.35 : 0.02) + wave * (0.13 + speedFactor * 0.09 + anim.boost * 0.06) - 0.03;
-        seg.pivot.rotation.y = -0.3 + Math.sin(phase * 0.83 + 1.1) * (0.16 + speedFactor * 0.09) + anim.steer * 0.1 + ti * 0.12;
-        seg.pivot.rotation.z = Math.cos(phase * 0.7) * 0.08;
-        seg.mesh.scale.x = 1 + wave * 0.06;
+        const wave2 = Math.sin(phase * 1.63 + 0.9 + i * 0.3);
+        const tipK = i === segN - 1 ? 1 : 0;
+        const lift = 0.3 + speedFactor * 0.2 + anim.boost * 0.22 + (airborne ? 0.16 : 0) - (sitting ? 0.16 : 0);
+        seg.pivot.rotation.x = (i === 0 ? lift * 0.55 : i === 1 ? lift * 0.35 : 0.02) + wave * (0.13 + speedFactor * 0.09 + anim.boost * 0.06) + tipK * wave2 * (0.1 + speedFactor * 0.14 + anim.boost * 0.2) - 0.03;
+        seg.pivot.rotation.y = -0.3 + Math.sin(phase * 0.83 + 1.1) * (0.16 + speedFactor * 0.09) + anim.steer * 0.1 + ti * 0.12 + tipK * Math.cos(phase * 1.3) * 0.12 * speedFactor;
+        seg.pivot.rotation.z = Math.cos(phase * 0.7) * 0.08 + (i === 0 ? -anim.steer * 0.07 : 0);
+        seg.mesh.scale.x = 1 + wave * 0.06 + tipK * 0.05 * wave2;
+        seg.mesh.scale.y = 1 - tipK * 0.22 * Math.abs(wave2) * (0.4 + speedFactor);
       }
     }
 
@@ -527,8 +547,15 @@ export class PelicanAnimator {
         footZ = 0.4 + sway;
       }
       const foot = ped.feet[key];
+      // 4.0: webbed-foot flex — toes splay & flatten on push-off, curl while lifted, squash on landing
+      const liftK = lift > 0.001 ? clamp(liftY / lift, 0, 1) : 0;
       foot.position.set(footX, footY, footZ);
-      foot.rotation.set(liftY * 0.8 + Math.sin(legPhase) * 0.1 * dirSign * strideAmt, side * -0.06, 0);
+      foot.rotation.set(
+        liftY * 0.8 + Math.sin(legPhase) * 0.1 * dirSign * strideAmt - (swimming ? 0.22 : 0) + Math.max(0, Math.sin(legPhase + Math.PI)) * 0.12 * strideAmt,
+        side * (-0.06 - (swimming ? Math.sin(t * 8 + side) * 0.16 : 0)),
+        side * 0.05 * Math.sin(legPhase + 0.5) * strideAmt,
+      );
+      foot.scale.set(1 + liftK * 0.06 + landSquash * 0.08, 1 - landSquash * 0.15, 1 + liftK * 0.1 - landSquash * 0.05);
 
       const hipAnchor = key === 'L' ? ped.hipL : ped.hipR;
       hipAnchor.getWorldPosition(V.a);
@@ -563,7 +590,9 @@ export class PelicanAnimator {
         V.b.set(side * (0.58 + 0.1 * Math.sin(pad)), 1.0 + 0.12 * Math.cos(pad), 0.3 + 0.42 * Math.sin(pad));
         V.pole.set(side * 0.9, 0.1, -0.5);
       } else {
-        V.b.set(side * (0.56 + 0.025 * Math.sin(t * 1.2 + side)), 1.0 + Math.abs(swing) * 0.22 + (airborne ? 0.16 : 0) + anim.boost * 0.14, 0.03 + swing * 1.65 + anim.boost * 0.1);
+        // 4.0: wings spread a little wider while airborne / boosting for a livelier silhouette
+        const flare = (airborne ? 0.13 : 0) + anim.boost * 0.12;
+        V.b.set(side * (0.56 + 0.025 * Math.sin(t * 1.2 + side) + flare), 1.0 + Math.abs(swing) * 0.22 + (airborne ? 0.16 : 0) + anim.boost * 0.14 + flare * 0.4, 0.03 + swing * 1.65 + anim.boost * 0.1);
         if (punchP >= 0 && key === 'R') {
           // right wing throws a quick jab forward
           V.b.x = lerp(V.b.x, 0.14, punchOut);
@@ -578,7 +607,11 @@ export class PelicanAnimator {
       ped.elbow[key].position.copy(V.elbow);
       const hand = ped.hands[key];
       hand.position.set(V.b.x, V.b.y + 0.02, V.b.z + 0.02);
-      hand.rotation.set(0.16 + swing * 0.9 + anim.boost * 0.3 + (punchP >= 0 && key === 'R' ? 0.5 * punchOut : 0), side * 0.12, side * 0.16);
+      hand.rotation.set(
+        0.16 + swing * 0.9 + anim.boost * 0.3 + (punchP >= 0 && key === 'R' ? 0.5 * punchOut : 0) + (airborne ? -0.25 : 0),
+        side * (0.12 + (airborne ? 0.2 : 0) + anim.boost * 0.16),
+        side * (0.16 + (airborne ? 0.28 : 0) + anim.boost * 0.18),
+      );
     }
   }
 }

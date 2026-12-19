@@ -1,8 +1,8 @@
 {
   "name": "pelican-city-ride",
   "private": true,
-  "version": "3.0.0",
-  "description": "城市鹈鹕 Pelican City Ride 3.0 — 动态城市生态模拟：有目的地的路线规划车流、真实红绿灯与公交线路、居民作息与商铺营业时间、10 类动态城市事件、长椅/售货机/电话亭/NPC 对话等互动，以及统一的事件调度器",
+  "version": "3.1.0",
+  "description": "城市鹈鹕 Pelican City Ride 3.1 — 动态城市生态 + 视觉引擎升级：ACES Filmic + 动态天空 IBL + 四套环境状态 + 完整特效库 + 四档画质；有目的地的车流、公交、居民作息、动态城市事件与街头互动",
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "scripts": {

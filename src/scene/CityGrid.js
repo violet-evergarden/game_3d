@@ -1081,6 +1081,7 @@ export class CityGrid {
     const tex = makeGlowTexture(128, 'rgba(255,244,205,1)', 'rgba(255,214,120,0.45)');
     const geo = new THREE.BufferGeometry().setFromPoints(this.glowPoints);
     const mat = new THREE.PointsMaterial({ map: tex, color: 0xffe3a0, size: 2.2, sizeAttenuation: true, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    this.lampGlowMat = mat;
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false;
     pts.name = 'LampGlow';

@@ -22,7 +22,7 @@ function safeSet(key, value) {
 export const DEFAULT_SETTINGS = {
   music: true,
   sfx: true,
-  quality: 'auto', // 'auto' | 'high' | 'medium' | 'low'
+  quality: 'auto', // 'auto' | 'low' | 'medium' | 'high' | 'ultra'
   leftHanded: false,
 };
 
@@ -44,7 +44,7 @@ export function loadSettings() {
     return {
       music: parsed.music !== false,
       sfx: parsed.sfx !== false,
-      quality: ['auto', 'high', 'medium', 'low'].includes(parsed.quality) ? parsed.quality : 'auto',
+      quality: ['auto', 'low', 'medium', 'high', 'ultra'].includes(parsed.quality) ? parsed.quality : 'auto',
       leftHanded: parsed.leftHanded === true,
     };
   } catch {

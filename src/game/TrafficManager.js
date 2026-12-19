@@ -176,10 +176,10 @@ export class TrafficManager {
       sign.name = `BusStop-${st.lineId}-${st.label}`;
       this.stopGroup.add(sign);
       // a small blue/white bus-stop post box
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.12), new THREE.MeshStandardMaterial({ color: 0x2f6fd0, roughness: 0.5 }));
-      post.position.set(sx, gy + 1.55, sz);
-      post.rotation.y = sign.rotation.y;
-      this.stopGroup.add(post);
+      // 4.0: post box merged into the shared pole batch (was one material + mesh per stop)
+      if (!this._busPostMat) this._busPostMat = new THREE.MeshStandardMaterial({ color: 0x2f6fd0, roughness: 0.5 });
+      const scy = Math.cos(sign.rotation.y), ssy = Math.sin(sign.rotation.y);
+      poleBatch.addBox(0.36, 0.5, 0.12, this._busPostMat, { pos: [sx - ssy * 0.05, gy + 1.55, sz - scy * 0.05], rot: [0, sign.rotation.y, 0] });
       st.sign = sign;
     }
     this.stopGroup.add(poleBatch.build({ castShadow: false, receiveShadow: false, name: 'BusStopPoles' }));
