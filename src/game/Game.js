@@ -69,6 +69,7 @@ import { RaceManager } from './RaceManager.js';
 import { JobsManager } from './JobsManager.js';
 import { StuntManager, TRICK } from './Stunts.js';
 import { ChaptersManager } from './Chapters.js';
+import { WaypointSystem, radarRangeForMode } from './WaypointSystem.js';
 import { SaveSystem } from './SaveSystem.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
 import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
@@ -141,25 +142,12 @@ export class Game {
     this.stealMarker.visible = false;
     this.stealMarker.name = 'StealMarker';
     this.sm.scene.add(this.stealMarker);
-    // 4.1 custom waypoint (click the radar to set / clear)
-    this.waypoint = null;
-    this._wpGroup = new THREE.Group();
-    this._wpGroup.name = 'WaypointMarker';
-    this._wpGroup.visible = false;
-    const wpBeamMat = new THREE.MeshBasicMaterial({ color: 0x5ce1ff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
-    this._wpBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 22, 12, 1, true), wpBeamMat);
-    this._wpBeam.position.y = 11;
-    this._wpBeam.frustumCulled = false;
-    const wpRingMat = new THREE.MeshBasicMaterial({ color: 0x9be7ff, transparent: true, opacity: 0.85, toneMapped: false, side: THREE.DoubleSide });
-    this._wpRing = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.3, 30), wpRingMat);
-    this._wpRing.rotation.x = -Math.PI / 2;
-    this._wpRing.position.y = 0.14;
-    this._wpGroup.add(this._wpBeam, this._wpRing);
-    this.sm.scene.add(this._wpGroup);
+    // 4.1/4.4 custom waypoint (click the radar to set / clear) — extracted to WaypointSystem
     this._listeners = [];
-    this._wpChip = $('wp-chip');
-    this._wpDist = $('wp-dist');
-    this._listen(this._wpChip, 'click', () => { this.clearWaypoint(); });
+    this._waypoints = new WaypointSystem(this);
+    this._wpGroup = this._waypoints.group;
+    this._wpChip = this._waypoints.chip;
+    this._wpDist = this._waypoints.distEl;
     this._nearBike = null;
     this._interiorPrompt = null;
     this._servicePrompt = null;
@@ -795,6 +783,9 @@ export class Game {
     this.menus.openProfile('growth');
   }
 
+  /** Current custom waypoint ({ x, z } or null) — owned by WaypointSystem. */
+  get waypoint() { return this._waypoints?.target || null; }
+
   /** Maximum hearts: base 3 + Vitality skill levels. */
   maxLives() {
     return Math.max(MAX_LIVES, this.progression?.mods().maxLives || MAX_LIVES);
@@ -936,80 +927,23 @@ export class Game {
 
   /** Radar range (metres) for the current mode — shared by drawing and click inverse-mapping. */
   _radarRange(mode = this.player.mode) {
-    return mode === 'car' ? 80 : mode === 'bike' ? 58 : 46;
+    return radarRangeForMode(mode);
   }
 
   _onRadarClick(e) {
-    const pl = this.player;
-    const cvs = this.radar.canvas;
-    const rect = cvs.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const S = this.radar.S;
-    const sx = ((e.clientX - rect.left) / rect.width) * S;
-    const sy = ((e.clientY - rect.top) / rect.height) * S;
-    const R = S / 2;
-    const dxs = sx - R, dys = sy - R;
-    if (Math.hypot(dxs, dys) > R - 5) return; // clicked the rim → ignore
-    const range = this._radarRange(pl.mode);
-    const scale = (R - 8) / range;
-    const yaw = pl.yaw || 0;
-    const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
-    const rX = -cosY * scale, rZ = sinY * scale;
-    const bX = -sinY * scale, bZ = -cosY * scale;
-    const det = rX * bZ - rZ * bX; // = scale²
-    const dx = (bZ * dxs - rZ * dys) / det;
-    const dz = (-bX * dxs + rX * dys) / det;
-    const wx = clamp(pl.x + dx, -340, 345);
-    const wz = clamp(pl.z + dz, -340, 345);
-    if (this.waypoint && Math.hypot(this.waypoint.x - wx, this.waypoint.z - wz) < 7) {
-      this.clearWaypoint();
-      return;
-    }
-    this.setWaypoint(wx, wz);
-    this.audio.sfxClick?.();
-    this.audio.sfxBell?.();
+    this._waypoints?.onRadarClick(e);
   }
 
   setWaypoint(x, z) {
-    if (x == null || z == null) {
-      this.waypoint = null;
-      if (this._wpGroup) this._wpGroup.visible = false;
-      if (this._wpChip) this._wpChip.hidden = true;
-      return;
-    }
-    this.waypoint = { x, z };
-    const gy = groundHeightAt(x, z, 0);
-    this._wpGroup.position.set(x, gy, z);
-    this._wpGroup.visible = true;
-    if (this._wpChip) this._wpChip.hidden = false;
+    this._waypoints?.set(x, z);
   }
 
   clearWaypoint() {
-    if (!this.waypoint) return;
-    this.setWaypoint(null);
-    this.audio?.sfxClick?.();
+    this._waypoints?.clear();
   }
 
   _updateWaypoint(dt) {
-    const wp = this.waypoint;
-    if (!wp) return;
-    const p = this.player;
-    const d = Math.hypot(p.x - wp.x, p.z - wp.z);
-    if (d < 5) {
-      this.setWaypoint(null);
-      this.audio.sfxBell?.();
-      this.audio.sfxStunt?.();
-      const gy = (p.groundY || 0) + 1.4;
-      this.effects.ring(this._v.hit.set(p.x, gy, p.z), [0x5ce1ff, 0xffffff, 0xffe066], 2.2, 14);
-      this.hud.toast({ title: '到达导航点！', sub: '已自动清除导航标记', icon: 'flag', variant: 'phase', duration: 1500 });
-      return;
-    }
-    this._wpBeam.rotation.y += dt * 0.8;
-    this._wpRing.material.opacity = 0.65 + 0.3 * Math.sin(this.elapsed * 4);
-    if (this._wpDist) {
-      const label = d < 100 ? `${Math.round(d)}m` : `${(d / 1000).toFixed(1)}km`;
-      if (this._wpLabel !== label) { this._wpLabel = label; this._wpDist.textContent = label; }
-    }
+    this._waypoints?.update(dt);
   }
 
   /** 4.2 pause menu shortcuts: open the profile / mission board on top of the pause screen. */
@@ -1375,6 +1309,7 @@ export class Game {
           race: this.races ? this.races.radarInfo() : null,
           job: this.jobs ? this.jobs.radarInfo() : null,
           waypoint: this.waypoint,
+          spikes: this.police?.radarSpikes?.() || [],
           collectibles: this.collectibles ? this.collectibles.radarInfo(pl, pl.mode === 'car' ? 90 : 64) : null,
           inside: pl.inside || null,
         });
@@ -1751,6 +1686,7 @@ export class Game {
     this._updateServicePrompt();
     const ev = p.mode === 'car' ? this.vehicle : null;
     const curSpd = ev ? Math.abs(ev.speed) : Math.abs(p.speed);
+    const xpInfo = xpProgress(this.progression.level, this.progression.xp);
     this.hud.update({
       score: this.score.score,
       best: Math.max(this.score.best, this.score.score),
@@ -1782,8 +1718,8 @@ export class Game {
       carName: ev ? (CAR_LABELS[ev.type] || '汽车') : null,
       bikeName: p.mode === 'bike' && p.currentBike ? bikeType(p.currentBike.type).name : null,
       level: this.progression.level,
-      xpFrac: xpProgress(this.progression.level, this.progression.xp).frac,
-      xpText: xpProgress(this.progression.level, this.progression.xp).text,
+      xpFrac: xpInfo.frac,
+      xpText: xpInfo.text,
       race: this.races ? this.races.hudInfo() : null,
       job: this.jobs ? this.jobs.hudInfo() : null,
       vehicleHp: ev ? ev.hp / ev.maxHp : null,
@@ -2497,6 +2433,7 @@ export class Game {
 
   _exitCar(opts = {}) {
     const p = this.player;
+    if (this.vehicle) this.vehicle.tireFlatT = 0; // exiting resets tyre damage (car is parked)
     const v = this.vehicle;
     const silent = Boolean(opts.silent);
     p.actionCooldown = 0.45;
@@ -2576,10 +2513,13 @@ export class Game {
     const hLv = up.handling || 0;
     // 4.0: Driving skill — top speed, acceleration, steering & fuel economy
     const gmC = this.progression.mods();
-    const maxF = (p.boosting ? st.max * 1.24 : st.max) * (1 + 0.07 * engLv) * gmC.driveTopMul;
+    // 4.4 spike strips: punctured tyres cut top speed & grip and make the car wobble until tireFlatT expires
+    const flatT = Math.max(0, v.tireFlatT || 0);
+    const flatK = flatT > 0 ? Math.min(1, flatT / 0.8) : 0;
+    const maxF = (p.boosting ? st.max * 1.24 : st.max) * (1 + 0.07 * engLv) * gmC.driveTopMul * (1 - 0.28 * flatK);
     const accelMul = (1 + 0.1 * engLv) * gmC.driveAccelMul;
     const turnMul = (1 + 0.06 * hLv) * gmC.driveTurnMul;
-    const grip = Math.max(0.55, st.grip * (1 + 0.07 * hLv));
+    const grip = Math.max(0.55, st.grip * (1 + 0.07 * hLv)) * (1 - 0.38 * flatK);
     const noFuel = v.fuel <= 0 && !this.dying;
     let target = 0;
     let accelIn = 0;
@@ -2622,6 +2562,14 @@ export class Game {
     const spdK = clamp(Math.abs(v.speed) / 4.2, 0, 1) * (Math.abs(v.speed) > maxF * 0.84 ? 0.8 : 1);
     const dirSign = v.speed < -0.25 ? -1 : 1;
     v.yaw -= p.steerVis * st.turn * turnMul * spdK * dirSign * simDt;
+    if (flatK > 0) {
+      v.yaw += Math.sin(this.elapsed * 7.5) * 0.32 * flatK * spdK * dirSign * simDt;
+      if (Math.abs(v.speed) > 2 && Math.random() < dt * 14) {
+        const bx = v.x - Math.sin(v.yaw) * (v.halfLength || 2) * 0.7;
+        const bz = v.z - Math.cos(v.yaw) * (v.halfLength || 2) * 0.7;
+        this.effects.smoke?.(this._v.hit.set(bx, (v.y || 0) + 0.35, bz), 0x9ca3af, 0.45);
+      }
+    }
 
     // travel direction lags behind heading → drift when grip is low
     const gripK = clamp(2.2 + grip * 5.2, 2, 10);
@@ -3579,6 +3527,7 @@ export class Game {
     try { this.menus?.close?.(); } catch { /* ignore */ }
     try { this.modals?.close?.(true); } catch { /* ignore */ }
     try { this.hud?.clearTransient?.(); } catch { /* ignore */ }
+    try { this._waypoints?.destroy?.(); } catch { /* ignore */ }
     try { this.sm?.dispose?.(); } catch { /* ignore */ }
     try { this.lighting?.dispose?.(); } catch { /* ignore */ }
     if (window.__pelicanGame === this) window.__pelicanGame = null;

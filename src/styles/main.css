@@ -1156,7 +1156,7 @@ button:focus-visible {
   align-items: center;
   gap: 8px;
   pointer-events: none;
-  z-index: 3;
+  z-index: 80; /* 4.4: above modal overlays (v2-overlay 60 / modal-overlay 70) */
 }
 .toast {
   display: flex;
@@ -4313,11 +4313,11 @@ kbd.wide {
   .level-chip { padding: 3px 7px 3px 4px; font-size: 10.5px; }
   .xp-bar { width: 26px; }
   .level-chip small { display: none; }
-  .race-tracker { left: 10px; top: auto; bottom: calc(300px + env(safe-area-inset-bottom, 0px)); width: 196px; padding: 8px 10px 7px; }
+  .race-tracker { left: auto; right: 10px; top: auto; bottom: calc(300px + env(safe-area-inset-bottom, 0px)); width: 196px; padding: 8px 10px 7px; }
   .race-tracker .mt-head b { font-size: 12.5px; }
 }
 @media (max-width: 370px) and (orientation: portrait) {
-  .race-tracker { left: 8px; bottom: calc(288px + env(safe-area-inset-bottom, 0px)); width: 176px; }
+  .race-tracker { left: auto; right: 8px; bottom: calc(288px + env(safe-area-inset-bottom, 0px)); width: 176px; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .race-tracker { left: 10px; top: calc(214px + env(safe-area-inset-top, 0px)); width: 214px; padding: 7px 9px 6px; }
@@ -4469,3 +4469,19 @@ kbd.wide {
   .pause-sound { padding-top: 6px; gap: 5px; }
   .sound-toggle { height: 28px; font-size: 11px; }
 }
+
+/* ====================== 4.4 multi-save slots & backup rotation ====================== */
+.pf-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pf-slot { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border-radius: 14px; background: rgba(255, 255, 255, 0.045); border: 1.5px solid rgba(255, 255, 255, 0.1); min-width: 0; }
+.pf-slot.current { border-color: rgba(255, 212, 71, 0.65); background: rgba(255, 212, 71, 0.1); }
+.pf-slot.empty { opacity: 0.86; border-style: dashed; }
+.pf-slot-head { display: flex; align-items: center; gap: 6px; font-family: var(--font-display); font-size: 13px; }
+.pf-slot-badge { margin-left: auto; padding: 1px 7px; border-radius: 999px; background: #ffd447; color: #3a2a00; font-size: 10px; font-weight: 900; }
+.pf-slot small { display: block; font-size: 11px; line-height: 1.45; color: rgba(214, 230, 250, 0.78); font-weight: 700; flex: 1; }
+.pf-slot-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.pf-slot-acts .v2-btn { flex: 1; justify-content: center; white-space: nowrap; }
+.pf-backup-list { display: flex; flex-direction: column; gap: 6px; }
+.pf-backup-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); border: 1.5px solid rgba(255, 255, 255, 0.08); }
+.pf-backup-row small { flex: 1; min-width: 0; font-size: 11px; line-height: 1.4; font-weight: 700; color: rgba(214, 230, 250, 0.78); }
+.pf-backup-row .v2-btn { flex-shrink: 0; }
+@media (max-width: 560px) { .pf-slots { grid-template-columns: 1fr; } }

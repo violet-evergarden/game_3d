@@ -477,3 +477,58 @@ flowchart TD
 | 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 47.5 | 21.0 | 28.4 | 317 | 1.39 M | **1.15**（4.2: 3.13，−63%） | **1.23**（max 3.0；4.2: 1.48） |
 
 - 结论：行人模拟由最大 JS 热区降为一般量级（200 NPC 从 3.41 ms 降至 1.31 ms），`_updatePlaying` 基线 0.77 ms；渲染提交（`sm.render` ~17–23 ms）仍为首要瓶颈。点光池化消除了室内 / 事件切换时的着色器重编译卡顿（4 盏常驻点光对三角面 / FPS 无可测影响）。全部场景 `ERRORS none`。
+
+---
+
+## 4.4 增补（多存档槽位 · 嘉年华烟花 · 警察战术 · WaypointSystem 拆分）
+
+> 主会话（DeepSeek-Flash）统筹，3 名 DeepSeek-Flash 子代理并行实现独立模块（save-slots-dev / carnival-fx-dev / police-tactics-dev），主会话完成 `Game.js` / `Radar.js` / `AudioManager` / 存档记录净化 / UI 层集成与全部验证。完整清单见 `docs/TODO-4.4.md`。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **84**（+3）、内部依赖边 **253**（+11）、循环依赖 **0**、自环 **0**、无法解析导入 **0**；新增 `src/game/WaypointSystem.js`、`src/game/SpikeStrips.js`、`src/scene/Fireworks.js`。
+- 最大文件：`Game.js` 3537 行（较 4.3 的 ~3590 行减少，导航点系统已抽离）、`CityGrid.js` 1414、`DynamicEventManager.js` 1326。
+- 新测试：`tests/unit/{saveSlots,policeTactics,waypoint}.test.js`、`tests/e2e/city44.spec.js`；扩容 `carnival.test.js`（+7）、`saveBackup.test.js`、`saveData.test.js`。
+- 构建产物：JS 1,472.79 kB / gzip 455.41 kB（+约 9.5 kB gzip：烟花 / 钉刺带 / 多槽位 / 导航点模块与 UI）、CSS 90.88 kB / gzip 18.61 kB、index.html 32.12 kB / gzip 8.92 kB。
+
+### 4.4 新特性
+
+| 特性 | 模块 | 要点 |
+| --- | --- | --- |
+| 多存档槽位 + 备份轮换 | `saveData.js` / `Economy.js` / `SaveSystem.js` / `GameMenus.js` | 3 槽位（槽位 1 兼容旧键）；每槽最多 3 份轮换备份（去重、新 → 旧、损坏逐级回退）；`slotInfo / backupList / restoreBackup(index) / switchSlot`；槽位卡片、二次确认重置、旧备份单独恢复 |
+| 嘉年华夜间烟花 | `Fireworks.js` / `Carnival.js` / `AudioManager.js` | 夜晚 3.5–6.5 s 发射，5 发射点、7 色、36–64 粒 / 爆（high），最高 500 粒子 typed-array 环形池 + 2 个 additive Points；画质缩放；摩天轮乘坐加速双发；`sfxFirework` 合成音效（距离衰减 + 0.12 s 节流） |
+| 警察钉刺带 | `SpikeStrips.js` / `PoliceSystem.js` / `DriveCar.js` / `Game.js` / `Radar.js` | 3★ 驾车 14–20 s 冷却在前方 34–46 m 道路中线部署（≤2 条，22 s 过期），黄黑警示 + 琥珀灯；扫掠命中 → `tireFlatT=7`（极速 ×0.72、抓地 ×0.62、蛇形摆动、冒烟）；雷达琥珀警示方块；重置清理 |
+| 应急车辆信号优先 | `SpikeStrips.js`（纯函数）/ `TrafficManager.js` | 玩家驾驶 police / ambulance / firetruck 接近网格路口 26 m 内按行驶轴上报优先（`prio ?? pAxis`，AI 优先不受影响） |
+| 架构拆分第一步 | `WaypointSystem.js` / `Game.js` | 导航点光柱 / 光环 / HUD 芯片 / 雷达点击反算 / 到达检测全部迁出；纯函数 `radarRangeForMode / radarClickOffset`；`Game.waypoint` getter 与兼容方法 |
+
+### 4.4 修复清单
+
+| # | 问题 | 位置 | 修复 |
+| --- | --- | --- | --- |
+| 1 | 骑乘嘉年华设施时开始比赛 / 职业：`start()` 未清除 `player.ride`，`_updatePlaying` 持续走 `_updateRide` 导致赛程 / 订单冻结 | `RaceManager.js`、`JobsManager.js` | 两个 `start()` 先 `g.carnival?.cancelRide?.()` |
+| 2 | 环境循环声（雨 / 风 / 城市 / 海浪）在菜单 / 暂停 / 结算后不停（`setAmbient` 不再被调用） | `AudioManager.js` | 新增 `stopAmbient()`；`setScene` 在非 PLAYING 时淡出并重置 `_rainVol / wavesLevel` |
+| 3 | 导入存档 `missions / raceRecords / achievements` 未校验：`bestRank` 可注入 HTML；非数字 `best` 使 `.toFixed(1)` 抛错导致任务 / 比赛面板打不开；成就进度字符串可注入 | `saveData.js`、`GameMenus.js` | `normalizeProfile` 白名单字段并数值化（非法 → `null` / 0）；比赛记录文本 `esc()` |
+| 4 | 模态内 `.off` 按钮仅样式禁用仍可点击；`.hud` z-index 20 低于遮罩 50/60/70，toast 被遮挡（复制 / 下载 / 购买提示不可见） | `GameMenus.js`、`HUD.js`、`styles/main.css` | `_show` 后统一 `disabled` + `aria-disabled`；`#toast-layer` 移至 `#app` 根并 z-index 80 |
+| 5 | 竖屏手机（390×844 / 320×568）`.race-tracker`（含 `.job-tracker`）与左侧 `.speedo` 重叠 46–60 px | `styles/main.css` | 竖屏追踪面板改为右侧定位（right 10 / 8 px），不再相交 |
+| 6 | HUD 状态每帧两次调用 `xpProgress` | `Game.js` | 合并为一次计算 |
+
+### 4.4 测试与验证
+
+- **Vitest 单元测试**：15 文件 **119 用例全部通过**（新增 saveSlots / policeTactics / waypoint 与烟花、备份轮换、记录净化用例）。
+- **Playwright 端到端**：7 文件 **39 用例全部通过**（新增 `city44.spec.js` 5 用例：烟花昼夜与粒子上限；钉刺带部署 / 命中山 / 爆胎 / 雷达标记 / 报警车与消防车信号轴 / 轿车与低速为空；骑乘中开赛 / 接单取消 + 暂停 / 回首页环境声归零；3 层备份轮换 [900,800,700] → 恢复旧备份 → 槽位切换 / 新建 / 摘要 / 二次确认重置；导入记录净化 / `.off` 禁用 / toast 层级 / 390×844 与 320×568 竖屏追踪面板与速度表零重叠）。
+- **构建**：`pnpm build` 通过；子路径构建（`GITHUB_ACTIONS=true GITHUB_REPOSITORY=pelican-test/pelican-roundabout`）通过，前缀 `/pelican-roundabout/` 正确。
+- **浏览器探针**：4.4 三个新特性（烟花 / 钉刺带 / 多槽位）截图与运行均无 console error / pageerror。
+
+### 4.4 压力复测（`tests/tools/stress.mjs`，最终 4.4 构建，headless Chromium 1440×900，high 档）
+
+| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 36.3 | 27.5 | 33.4 | 427 | 1.58 M | 1.27 | 0.97（max 2.6） |
+| 100 辆车（106 车） | 30.9 | 32.3 | 47.9 | 462 | 1.71 M | 1.58 | 1.83（max 10.5） |
+| 200 个 NPC | 32.5 | 30.8 | 46.5 | 417 | 1.69 M | 1.49 | 0.97（max 3.9） |
+| 500 动态对象（Instanced） | 33.3 | 30.0 | 45.5 | 433 | 1.62 M | — | — |
+| 5 星通缉 5 警车 | 30.1 | 33.2 | 56.7 | 416 | 1.61 M | — | — |
+| 480 粒子持续 | 30.0 | 33.4 | 64.2 | 389 | 1.60 M | — | — |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 478 粒子 + 6 灯） | 43.2 | 23.2 | 32.5 | 311 | 1.39 M | 1.29 | 1.41（max 3.9） |
+
+- 说明：本轮两次复测 FPS 在 33–36（基线）之间波动，`sm.render` CPU 提交 23–26 ms（4.3 复测为 21.7 ms），属机器负载 / 渲染提交噪声；模拟层未出现回归（行人 ~1.3–1.6 ms、`_updatePlaying` ~1.0–1.4 ms）。新特性开销：`SpikeStrips.update` 仅遍历 0–2 条带子，`Fireworks.update` 在白天 / 远离时快速跳过（120 s 无头模拟 0.0036 ms/帧、峰值 122 粒子），`TrafficManager` 仅在玩家驾车时多一次纯函数判定。全部场景 `ERRORS none`。

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GeometryBatch, mergeStaticMeshes } from '../utils/three.js';
+import { Fireworks } from './Fireworks.js';
 
 /**
  * Pelican City Ride 4.2 — 海滨嘉年华 (beach carnival).
@@ -38,6 +39,8 @@ export class Carnival {
     this.gondolaCount = CARNIVAL.ferris.count;
     this.rider = null; // { id, t, dur, gondola, exit }
     this._build();
+    // 4.4: pooled night fireworks show (driven from update below; no Game.js wiring needed).
+    this.fireworks = new Fireworks(this.game, { scene: this.scene });
   }
 
   /* ------------------------------------------------------------------ */
@@ -350,6 +353,7 @@ export class Carnival {
     for (let i = 0; i < this.lampMats.length; i++) {
       this.lampMats[i].emissiveIntensity = base * (0.88 + 0.12 * Math.sin(time * 2.3 + i * 2.1));
     }
+    this.fireworks?.update(dt, time, night);
   }
 
   _updateGondolas(time) {

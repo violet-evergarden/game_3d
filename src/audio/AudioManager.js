@@ -54,6 +54,7 @@ export class AudioManager {
     this._loops = null;
     this._noiseBuffer = null;
     this._lastHornTime = 0;
+    this._lastFireworkTime = -1;
     // 4.1 adaptive music & regional ambience state
     this.musicCtx = { region: 'city', night: 0, chase: 0, race: 0 };
     this.region = 'city';
@@ -155,7 +156,22 @@ export class AudioManager {
       default:
         this.musicDuck = 0.85;
     }
+    // 4.4: ambience loops (rain / wind / city / ocean) only advance while PLAYING — silence them in menu / pause / game over
+    if (state !== 'PLAYING') this.stopAmbient();
     if (this.ctx) this._updateGains();
+  }
+
+  /** Fade every continuous ambience loop to silence immediately and reset its smoothed level. */
+  stopAmbient() {
+    this._rainVol = 0;
+    this.wavesLevel = 0;
+    const L = this._loops;
+    if (!L || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const k of ['rainGain', 'windGain', 'cityGain', 'waveGain']) {
+      const g = L[k];
+      if (g) g.gain.setTargetAtTime(0.0001, t, 0.12);
+    }
   }
 
   _updateGains(immediate = false) {
@@ -1023,6 +1039,38 @@ export class AudioManager {
     this._tone({ freq: 72, freqEnd: 28, type: 'square', dur: 0.5, vol: 0.12, attack: 0.004, filter: 'lowpass', cutoff: 420 });
     this._noise({ dur: 0.75, vol: 0.34, type: 'lowpass', freq: 2400, freqEnd: 260 });
     this._noise({ dur: 0.3, vol: 0.12, type: 'highpass', freq: 3200, delay: 0.04 });
+  }
+
+  /**
+   * 4.4: carnival firework burst — low boom + airy pop + crackling tail.
+   * One-shot nodes auto-stop; safe no-op when locked / sfx off; throttled against spam.
+   */
+  sfxFirework(gain = 1) {
+    if (!this._canSfx()) return;
+    const now = this.ctx.currentTime;
+    if (now - this._lastFireworkTime < 0.12) return;
+    this._lastFireworkTime = now;
+    const v = Math.max(0.2, Math.min(1.2, Number.isFinite(gain) ? gain : 1));
+    const seed = Math.random();
+    // low boom (shell report)
+    this._tone({ freq: 118 + seed * 34, freqEnd: 34, type: 'sine', dur: 0.62, vol: 0.26 * v, attack: 0.004 });
+    this._tone({ freq: 64, freqEnd: 28, type: 'triangle', dur: 0.5, vol: 0.11 * v, attack: 0.004, filter: 'lowpass', cutoff: 280, q: 0.6 });
+    // airy burst noise
+    this._noise({ dur: 0.42, vol: 0.17 * v, type: 'bandpass', freq: 1700 + seed * 900, freqEnd: 420, q: 0.7, attack: 0.006 });
+    this._noise({ dur: 0.16, vol: 0.1 * v, type: 'highpass', freq: 2600, attack: 0.002 });
+    // crackling tail: short bright pops trailing off
+    for (let i = 0; i < 5; i++) {
+      this._noise({
+        dur: 0.05,
+        vol: (0.055 - i * 0.007) * v,
+        type: 'bandpass',
+        freq: 3600 + Math.random() * 2200,
+        q: 2.6,
+        delay: 0.24 + i * 0.09 + Math.random() * 0.05,
+      });
+    }
+    // faint sparkle shimmer
+    this._tone({ freq: 1760 + seed * 420, freqEnd: 1180, type: 'sine', dur: 0.3, vol: 0.022 * v, attack: 0.01, delay: 0.05, pan: seed * 0.6 - 0.3 });
   }
 
   sfxHazardHit() {

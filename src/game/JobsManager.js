@@ -129,6 +129,7 @@ export class JobsManager {
     if (g.dying || g.state !== 'PLAYING') return { ok: false, reason: '现在无法开始工作' };
     if (g.races?.isActive()) return { ok: false, reason: '比赛进行中，请先完成或放弃比赛' };
     this.abandon(true);
+    if (p.ride) g.carnival?.cancelRide?.(); // 4.4: leave any carnival ride before starting
     if (p.inside) g._exitInterior?.();
     if (p.sitting) g.interactions?.standUp(true);
 

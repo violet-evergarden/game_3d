@@ -36,6 +36,11 @@ export class HUD {
     this.lapRingFill = $('lap-ring-fill');
     this.powerStack = $('powerup-stack');
     this.toastLayer = $('toast-layer');
+    // 4.4: toasts live directly under #app so they render above modal overlays (profile / shop / pause)
+    {
+      const app = document.getElementById('app');
+      if (app && this.toastLayer && this.toastLayer.parentElement !== app) app.appendChild(this.toastLayer);
+    }
     this.floaterLayer = $('floater-layer');
     this.boostBtn = $('btn-boost');
     this.boostRing = $('boost-ring');

@@ -7,7 +7,7 @@ import { RACES } from '../game/RaceManager.js';
 import { JOBS } from '../game/JobsManager.js';
 import { CHEST_DEFS, SOUVENIR_DEFS, SPECIAL_VEHICLE_DEFS, FISH_BOOK } from '../game/Collectibles.js';
 import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER } from '../game/BikeTypes.js';
-import { SAVE_VERSION } from '../game/saveData.js';
+import { SAVE_VERSION, SLOT_COUNT } from '../game/saveData.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
 import { iconSvg } from './icons.js';
 
@@ -85,6 +85,8 @@ export class GameMenus {
     this.subEl.textContent = sub || '';
     this.coinsEl.textContent = `🪙 ${fmt(this.game.economy.coins)}`;
     this.bodyEl.innerHTML = html;
+    // 4.4: `.off` (unaffordable / unavailable) buttons are truly disabled, not just styled
+    this.bodyEl.querySelectorAll('button.off').forEach((b) => { b.disabled = true; b.setAttribute('aria-disabled', 'true'); });
     this.root.classList.add('open');
     this.root.dataset.kind = kind;
     const closeBtn = this.root.querySelector('.v2-close');
@@ -541,7 +543,7 @@ export class GameMenus {
         <div class="pf-race-main">
           <b>${def.name}</b><span class="pf-race-tag">${reqLabel[def.req]} · ${def.cps.length} 检查点 · ${total}m · 限时 ${def.timeLimit}s</span>
           <p>${def.desc}</p>
-          <small>🏁 ${recordTxt}</small>
+          <small>🏁 ${esc(recordTxt)}</small>
         </div>
         <div class="pf-race-side">
           <span class="pf-reward">+¥${def.reward} · +${def.xp} EXP</span>
@@ -583,27 +585,69 @@ export class GameMenus {
     return cards + `<p class="pf-note">💡 工作中 HUD 左侧会显示职业追踪面板（状态 / 距离 / 倒计时 / 预计收入），雷达与 3D 光柱会指向乘客与目的地。按 K →「职业」可随时收工；开始比赛会先结束当前工作。载客与配送订单都会奖励金币、经验并计入职业成就（出租车新星 / 金牌司机 / 配送新手 / 闪送之王 / 连击达人）。</p>`;
   }
 
+  /** Live summary of the active slot (used for the current slot card so unsaved changes show up). */
+  _liveSlotSummary() {
+    const eco = this.game.economy;
+    const p = eco.data;
+    return {
+      slot: eco.slot,
+      exists: true,
+      level: p.progression?.level || 1,
+      coins: Math.floor(p.coins || 0),
+      title: p.chapters?.title || '',
+      missions: Object.values(p.missions || {}).filter((m) => m?.done).length,
+      achievements: Object.values(p.achievements || {}).filter((a) => a?.unlocked).length,
+    };
+  }
+
   _profileSaveHtml() {
     const g = this.game;
     const eco = g.economy;
     const mig = eco.migratedFrom
       ? `（本次已从旧存档 ${eco.migratedFrom.key} v${eco.migratedFrom.version} 自动迁移）`
       : eco.restoredFromBackup ? '（本次已从自动备份恢复）' : '';
+    const live = this._liveSlotSummary();
+    const slotCards = Array.from({ length: SLOT_COUNT }, (_, i) => {
+      const n = i + 1;
+      const cur = n === eco.slot;
+      const info = cur ? live : (eco.slotInfo(n) || { slot: n, exists: false, level: 0, coins: 0, title: '', missions: 0, achievements: 0 });
+      const sum = info.exists
+        ? `Lv.${info.level} · ${fmt(info.coins)}${info.title ? ` · 头衔「${esc(info.title)}」` : ''} · ${info.missions} 个任务 · ${info.achievements} 项成就`
+        : '空槽位 · 新档从 Lv.1 / ¥500 开始';
+      return `<div class="pf-slot ${cur ? 'current' : ''} ${info.exists ? '' : 'empty'}" data-slot="${n}">
+        <div class="pf-slot-head"><b>槽位 ${n}</b>${cur ? '<span class="pf-slot-badge">当前</span>' : ''}</div>
+        <small>${sum}</small>
+        <div class="pf-slot-acts">
+          <button class="v2-btn sm ${cur ? 'off' : 'ghost'}" data-pf-act="slot-switch" data-id="${n}" ${cur ? 'disabled' : ''}>${cur ? '当前槽位' : info.exists ? '切换' : '新建并切换'}</button>
+          ${cur ? '<button class="v2-btn sm warn" data-pf-act="slot-reset">重置本槽位</button>' : ''}
+        </div>
+      </div>`;
+    }).join('');
     const bak = eco.backupInfo();
+    const older = eco.backupList().filter((b) => b.index > 0);
     const bakTxt = bak
       ? `Lv.${bak.level} · ¥${bak.coins} · 已完成 ${bak.missions} 个任务 · ${bak.achievements} 项成就（${bak.bytes} 字符）`
       : '暂无自动备份';
+    const olderHtml = older.length
+      ? `<div class="pf-backup-list">${older.map((b) => `<div class="pf-backup-row">
+          <small>旧备份 #${b.index + 1} · Lv.${b.level} · ¥${b.coins} · 已完成 ${b.missions} 个任务 · ${b.achievements} 项成就（${b.bytes} 字符）</small>
+          <button class="v2-btn sm ghost" data-pf-act="save-restore-backup-old" data-id="${b.index}">恢复此备份</button>
+        </div>`).join('')}</div>`
+      : '';
     const exportStr = g.saveSystem.exportString();
     return `
+      <div class="pf-sec"><h4>存档槽位</h4><span class="pf-count">当前：槽位 ${eco.slot} / ${SLOT_COUNT}</span></div>
+      <div class="pf-slots">${slotCards}</div>
       <div class="pf-hero"><div class="pf-hero-main"><b>本地存档 v${SAVE_VERSION} ${eco.storageOk ? '· 正常' : '· localStorage 不可用（仅本次会话有效）'}</b>
         <small>存档包含：等级 / 经验 / 技能、金币、车辆与自行车、任务与比赛记录、收集图鉴、成就、章节头衔、服装、设置、最高分${mig}</small></div></div>
-      <div class="pf-sec"><h4>自动备份</h4><span class="pf-count">${bak ? '可恢复' : '暂无'}</span></div>
+      <div class="pf-sec"><h4>自动备份</h4><span class="pf-count">${bak ? '可恢复' : older.length ? '仅旧备份' : '暂无'}</span></div>
       <div class="pf-hero"><div class="pf-hero-main"><b>${bakTxt}</b>
-        <small>每次启动游戏或导入 / 重置存档前会自动保存一份快照；主存档损坏时也会自动回退到该备份。</small></div></div>
+        <small>每个槽位最多保留 3 份自动备份（最新 → 旧）；每次启动游戏或导入 / 重置存档前会自动保存一份快照，主存档损坏时会按新 → 旧依次尝试回退。</small></div></div>
       <div class="pf-save-row">
         <button class="v2-btn sm ghost" data-pf-act="save-backup-now">立即备份当前存档</button>
         <button class="v2-btn sm warn ${bak ? '' : 'off'}" data-pf-act="save-restore-backup" ${bak ? '' : 'disabled'}>恢复备份</button>
       </div>
+      ${olderHtml}
       <div class="pf-sec"><h4>导出存档</h4><span class="pf-count">${exportStr.length} 字符</span></div>
       <textarea class="pf-textarea" id="pf-export-text" readonly>${esc(exportStr)}</textarea>
       <div class="pf-save-row">
@@ -617,7 +661,7 @@ export class GameMenus {
         <label class="v2-btn sm ghost" style="cursor:pointer">选择存档文件…<input type="file" id="pf-import-file" accept="application/json,.json" style="display:none" /></label>
       </div>
       <p class="pf-msg" id="pf-save-msg" role="status" hidden></p>
-      <p class="pf-note">⚠️ 导入会覆盖当前角色档案、设置与最高分（导入前建议先导出一份备份）。旧版 pelican_roundabout_profile_v2 存档会在首次启动时自动升级到 v${SAVE_VERSION}。</p>`;
+      <p class="pf-note">⚠️ 导入会覆盖当前槽位（槽位 ${eco.slot}）的角色档案、设置与最高分（导入前建议先导出一份备份）。旧版 pelican_roundabout_profile_v2 存档仅会在槽位 1 首次启动时自动升级到 v${SAVE_VERSION}。</p>`;
   }
 
   /** Inline status / error line inside the save tab (stays visible even when opened over the pause screen). */
@@ -631,6 +675,7 @@ export class GameMenus {
 
   _profileAction(act, id, btn) {
     const g = this.game;
+    if (act !== 'slot-reset') this._slotResetArmedAt = 0;
     if (act === 'skill') {
       const res = g.progression.unlock(id);
       if (!res.ok) {
@@ -672,17 +717,52 @@ export class GameMenus {
       const done = () => g.hud.toast({ title: '已复制到剪贴板', sub: '妥善保存这份存档文本吧', icon: 'check', variant: 'combo', duration: 1800 });
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => { if (ta) { ta.select(); document.execCommand?.('copy'); done(); } });
       else if (ta) { ta.select(); document.execCommand?.('copy'); done(); }
+    } else if (act === 'slot-switch') {
+      const target = Number(id);
+      if (target === g.economy.slot) { g.audio.sfxClick(); return; }
+      try {
+        // switchSlot saves the current slot, loads the target and restarts live systems (closes the panel)
+        const res = g.saveSystem.switchSlot(target);
+        g.hud.toast({ title: `已切换到槽位 ${res.slot}`, sub: `当前档案 Lv.${g.progression.level} · ¥${g.economy.coins}`, icon: 'check', variant: 'golden', duration: 2600 });
+        g.audio.sfxMissionComplete?.();
+      } catch (err) {
+        this._profileMsg(`切换槽位失败：${err?.message || '无效的存档槽位'}`, true);
+        g.audio.sfxClick();
+      }
+    } else if (act === 'slot-reset') {
+      const now = Date.now();
+      // guarded two-click button: the first click only arms it, the second within 4 s resets the slot
+      if (!btn || btn.dataset.armed !== '1' || now > (this._slotResetArmedAt || 0)) {
+        if (btn) { btn.dataset.armed = '1'; btn.textContent = '再次点击确认重置'; }
+        this._slotResetArmedAt = now + 4000;
+        this._profileMsg('再次点击「确认重置」将清空当前槽位（会先把原存档备份为最新自动备份，可在下方恢复）', false);
+        g.audio.sfxClick();
+        return;
+      }
+      btn.dataset.armed = '0';
+      this._slotResetArmedAt = 0;
+      try {
+        g.economy.resetAll(); // rotates the current profile into the latest backup first
+        g.saveSystem._refreshLive?.();
+        g.hud.toast({ title: `已重置槽位 ${g.economy.slot}`, sub: '原存档已备份，可在「存档」页恢复', icon: 'check', variant: 'golden', duration: 2600 });
+        g.audio.sfxMissionComplete?.();
+      } catch (err) {
+        this._profileMsg(`重置槽位失败：${err?.message || '未知错误'}`, true);
+        g.audio.sfxClick();
+      }
     } else if (act === 'save-backup-now') {
       const ok = g.economy.backupNow();
       g.audio.sfxClick();
       this.openProfile('save');
       this._profileMsg(ok ? '已备份当前存档：主存档损坏或误操作时可在本页恢复' : '备份失败：localStorage 不可用，请检查浏览器隐私设置', !ok);
       if (ok) g.hud.toast({ title: '已备份当前存档', sub: '主存档损坏或误操作时可在「存档」页恢复', icon: 'check', variant: 'combo', duration: 2000 });
-    } else if (act === 'save-restore-backup') {
+    } else if (act === 'save-restore-backup' || act === 'save-restore-backup-old') {
+      const index = id === undefined || id === '' ? 0 : Number(id);
+      const idx = Number.isInteger(index) && index >= 0 ? index : 0;
       // keep the panel open on failure so the error is readable even above the pause screen
       try {
-        g.saveSystem.restoreBackup();
-        g.hud.toast({ title: '已恢复自动备份！', sub: `当前档案 Lv.${g.progression.level} · ¥${g.economy.coins}`, icon: 'check', variant: 'golden', duration: 2800 });
+        g.saveSystem.restoreBackup(idx);
+        g.hud.toast({ title: idx === 0 ? '已恢复自动备份！' : `已恢复旧备份 #${idx + 1}！`, sub: `当前档案 Lv.${g.progression.level} · ¥${g.economy.coins}`, icon: 'check', variant: 'golden', duration: 2800 });
         g.audio.sfxMissionComplete?.();
       } catch (err) {
         this._profileMsg(`恢复备份失败：${err?.message || '没有可用的自动备份'}`, true);

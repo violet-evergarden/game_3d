@@ -1,7 +1,8 @@
 import { CAR_PRICES, CAR_LABELS, VEHICLE_STATS } from '../entities/DriveCar.js';
 import { BIKE_TYPES } from './BikeTypes.js';
 import {
-  SAVE_KEY, BACKUP_KEY, LEGACY_KEYS, SAVE_VERSION, defaultProfile, migrateProfile, normalizeProfile,
+  SAVE_KEY, BACKUP_KEY, LEGACY_KEYS, SAVE_VERSION, MAX_BACKUPS, ACTIVE_SLOT_KEY,
+  normalizeSlot, slotSaveKey, slotBackupKey, defaultProfile, migrateProfile, normalizeProfile,
 } from './saveData.js';
 
 const isProfileObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
@@ -37,6 +38,8 @@ export class Economy {
     this.storageOk = true;
     this.migratedFrom = null;
     this.restoredFromBackup = false;
+    this.slot = 1;
+    this.slot = this._readActiveSlot();
     this.load();
   }
 
@@ -60,7 +63,26 @@ export class Economy {
     }
   }
 
-  /** Parse a raw save string into a migrated profile, or null when it is not a valid profile. */
+  _remove(key) {
+    try {
+      window.localStorage.removeItem(key);
+      return true;
+    } catch {
+      this.storageOk = false;
+      return false;
+    }
+  }
+
+  /** Active slot persisted in the meta key (falls back to slot 1). */
+  _readActiveSlot() {
+    return normalizeSlot(this._read(ACTIVE_SLOT_KEY)) ?? 1;
+  }
+
+  _mainKey(slot = this.slot) { return slotSaveKey(slot); }
+
+  _backupKey(index, slot = this.slot) { return slotBackupKey(slot, index); }
+
+  /** Parse a raw save string into a profile object, or null when it is not a valid profile. */
   _parseProfile(raw) {
     if (!raw) return null;
     let parsed;
@@ -73,25 +95,64 @@ export class Economy {
     return parsed;
   }
 
+  _summaryOf(p) {
+    return {
+      coins: p.coins,
+      level: p.progression.level,
+      title: p.chapters?.title || '',
+      missions: Object.values(p.missions || {}).filter((m) => m?.done).length,
+      achievements: Object.values(p.achievements || {}).filter((a) => a?.unlocked).length,
+    };
+  }
+
+  /**
+   * Write a new latest backup for the active slot, rotating older ones to `_2` / `_3`.
+   * Exact duplicates (same content as the current latest) are skipped; at most MAX_BACKUPS kept.
+   */
+  _writeBackup(raw) {
+    if (!raw) return false;
+    const keys = Array.from({ length: MAX_BACKUPS }, (_, i) => this._backupKey(i));
+    if (this._read(keys[0]) === raw) return true; // already the latest backup: nothing to rotate
+    const older = [];
+    for (const key of keys) {
+      const v = this._read(key);
+      if (!v || v === raw) continue;
+      if (!this._parseProfile(v)) continue; // drop invalid backups during rotation
+      if (!older.includes(v)) older.push(v);
+    }
+    const list = [raw, ...older].slice(0, MAX_BACKUPS);
+    if (!this._write(keys[0], list[0])) return false;
+    for (let i = 1; i < keys.length; i++) {
+      if (i < list.length) this._write(keys[i], list[i]);
+      else if (this._read(keys[i]) != null) this._remove(keys[i]);
+    }
+    return true;
+  }
+
   load() {
     this.migratedFrom = null;
     this.restoredFromBackup = false;
+    const slot = this.slot;
+    const mainKey = this._mainKey(slot);
     try {
-      let raw = this._read(SAVE_KEY);
-      let fromKey = SAVE_KEY;
+      let raw = this._read(mainKey);
+      let fromKey = mainKey;
       let parsed = this._parseProfile(raw);
       if (!parsed) {
-        // Main save missing or corrupted → try the automatic backup before giving up.
-        const bak = this._parseProfile(this._read(BACKUP_KEY));
-        if (bak) {
-          this.data = migrateProfile(bak);
-          this.restoredFromBackup = true;
-          this._write(SAVE_KEY, JSON.stringify(this.data));
-          return;
+        // Main save missing or corrupted → try the automatic backups newest → oldest.
+        for (let i = 0; i < MAX_BACKUPS; i++) {
+          const bak = this._parseProfile(this._read(this._backupKey(i, slot)));
+          if (bak) {
+            this.data = migrateProfile(bak);
+            this.restoredFromBackup = true;
+            this._write(mainKey, JSON.stringify(this.data));
+            return;
+          }
         }
         raw = null;
       }
-      if (!raw) {
+      // Legacy v2 / v3 migration only applies to slot 1 (the historical key).
+      if (!raw && slot === 1) {
         for (const key of LEGACY_KEYS) {
           const legacy = this._read(key);
           const lp = this._parseProfile(legacy);
@@ -101,13 +162,13 @@ export class Economy {
       if (!raw || !parsed) { this.data = defaultProfile(); return; }
       const version = Number.isFinite(parsed.saveVersion) ? parsed.saveVersion : 2;
       this.data = migrateProfile(parsed);
-      if (fromKey !== SAVE_KEY || version < SAVE_VERSION) {
+      if (fromKey !== mainKey || version < SAVE_VERSION) {
         this.migratedFrom = { key: fromKey, version };
         this.save(); // persist the migrated v4 profile
-        if (!this._read(BACKUP_KEY)) this._write(BACKUP_KEY, JSON.stringify(this.data));
+        if (!this._read(this._backupKey(0, slot))) this._writeBackup(JSON.stringify(this.data));
       } else {
         // Fresh boot from a valid save: snapshot it as the automatic backup for this session.
-        this._write(BACKUP_KEY, JSON.stringify(this.data));
+        this._writeBackup(JSON.stringify(this.data));
       }
     } catch {
       // Corrupted JSON / unavailable storage → fall back to a clean profile without crashing.
@@ -116,42 +177,85 @@ export class Economy {
   }
 
   save() {
-    this._write(SAVE_KEY, JSON.stringify(this.data));
+    const raw = JSON.stringify(this.data);
+    this._write(this._mainKey(), raw);
     // First save of a brand-new profile: seed a backup so corruption is always recoverable.
-    if (!this._read(BACKUP_KEY)) this._write(BACKUP_KEY, JSON.stringify(this.data));
+    if (!this._read(this._backupKey(0))) this._writeBackup(raw);
   }
 
-  /** Snapshot the current primary save as the automatic backup (before import / reset / manual backup). */
+  /* ---------------- 4.4 save slots ---------------- */
+
+  /**
+   * Switch the active slot (1..COUNT). Persists the current profile first, then loads
+   * the target slot (empty → fresh default profile; legacy v2 migration is slot-1 only).
+   */
+  setSlot(n) {
+    const target = normalizeSlot(n);
+    if (!target) return false;
+    if (target === this.slot) { this.save(); return true; }
+    this.save(); // persist the current slot before leaving it
+    this.slot = target;
+    this._write(ACTIVE_SLOT_KEY, String(target));
+    this.load();
+    return true;
+  }
+
+  /** Summary of a save slot for the save tab (null for invalid slot ids, empty when missing/corrupt). */
+  slotInfo(n) {
+    const slot = normalizeSlot(n);
+    if (!slot) return null;
+    const empty = { slot, exists: false, level: 0, coins: 0, title: '', missions: 0, achievements: 0 };
+    const raw = this._read(slotSaveKey(slot));
+    const parsed = this._parseProfile(raw);
+    if (!raw || !parsed) return empty;
+    const s = this._summaryOf(migrateProfile(parsed));
+    return { slot, exists: true, level: s.level, coins: s.coins, title: s.title, missions: s.missions, achievements: s.achievements };
+  }
+
+  /* ---------------- backups (rotating, per slot) ---------------- */
+
+  /** Snapshot the current primary save as the newest backup (before import / reset / manual backup). */
   backupNow() {
     try {
-      const prev = window.localStorage.getItem(SAVE_KEY);
-      if (prev && this._parseProfile(prev)) return this._write(BACKUP_KEY, prev);
+      const prev = window.localStorage.getItem(this._mainKey());
+      if (prev && this._parseProfile(prev)) return this._writeBackup(prev);
       // No primary save yet (fresh profile) → snapshot the live profile instead.
-      return this._write(BACKUP_KEY, JSON.stringify(this.data));
+      return this._writeBackup(JSON.stringify(this.data));
     } catch {
       this.storageOk = false;
       return false;
     }
   }
 
-  /** Summary of the automatic backup for the save tab UI (or null when none exists). */
-  backupInfo() {
-    const raw = this._read(BACKUP_KEY);
+  _backupSummaryAt(index) {
+    const raw = this._read(this._backupKey(index));
     const parsed = this._parseProfile(raw);
     if (!raw || !parsed) return null;
     const p = migrateProfile(parsed);
-    return {
-      bytes: raw.length,
-      coins: p.coins,
-      level: p.progression.level,
-      missions: Object.values(p.missions || {}).filter((m) => m?.done).length,
-      achievements: Object.values(p.achievements || {}).filter((a) => a?.unlocked).length,
-    };
+    const s = this._summaryOf(p);
+    return { bytes: raw.length, coins: s.coins, level: s.level, missions: s.missions, achievements: s.achievements };
   }
 
-  /** Restore the automatic backup over the live profile. Returns the restored profile or null. */
-  restoreBackup() {
-    const raw = this._read(BACKUP_KEY);
+  /** Summary of the newest automatic backup for the save tab UI (or null when none exists). */
+  backupInfo() {
+    return this._backupSummaryAt(0);
+  }
+
+  /** All valid backups of the active slot, newest first (max MAX_BACKUPS), each with its key `index`. */
+  backupList() {
+    const out = [];
+    for (let i = 0; i < MAX_BACKUPS; i++) {
+      const info = this._backupSummaryAt(i);
+      if (info) out.push({ index: i, ...info });
+    }
+    return out;
+  }
+
+  /** Restore a backup (index 0 = newest, 1 = `_2`, 2 = `_3`) over the live profile. Returns the profile or null. */
+  restoreBackup(index = 0) {
+    const i = Number(index);
+    if (!Number.isInteger(i) || i < 0 || i >= MAX_BACKUPS) return null;
+    const raw = this._read(this._backupKey(i));
     const parsed = this._parseProfile(raw);
     if (!raw || !parsed) return null;
     this.data = migrateProfile(parsed);

@@ -133,4 +133,32 @@ describe('saveData', () => {
     expect(legacy.records.raceBest).toBeNull();
     expect(legacy.records.trickScore).toBe(0);
   });
+
+  it('4.4: sanitises imported missions / raceRecords / achievements (no HTML or non-numeric values survive)', () => {
+    const p = normalizeProfile({
+      coins: 10,
+      missions: {
+        'main-1': { done: true, times: '3', best: '<script>alert(1)</script>', extra: 'x' },
+        'main-2': { done: 1, times: 2, best: '12.5', last: 12.5 },
+        bad: 'nope',
+      },
+      raceRecords: {
+        ring_circuit: { best: 12.3, bestRank: '<img src=x onerror=alert(1)>', wins: '2', runs: 4 },
+        city_sprint: { best: 'oops', bestRank: -5, wins: 1, runs: 1 },
+        bad: null,
+      },
+      achievements: { a1: { unlocked: true, progress: '<b>9</b>', t: '1.5' }, a2: 'nope' },
+    });
+    expect(p.missions['main-1']).toEqual({ done: true, times: 3, best: null, last: null });
+    expect(p.missions['main-2']).toEqual({ done: true, times: 2, best: 12.5, last: 12.5 });
+    expect(p.missions.bad).toBeUndefined();
+    expect(p.raceRecords.ring_circuit).toEqual({ best: 12.3, last: null, bestRank: null, wins: 2, runs: 4 });
+    expect(p.raceRecords.city_sprint.best).toBeNull();
+    expect(p.raceRecords.city_sprint.bestRank).toBeNull();
+    expect(p.raceRecords.bad).toBeUndefined();
+    expect(p.achievements.a1).toEqual({ unlocked: true, progress: 0, t: 1.5 });
+    expect(p.achievements.a2).toBeUndefined();
+    // records produced by gameplay still round-trip
+    expect(p.raceRecords.ring_circuit.best.toFixed(1)).toBe('12.3');
+  });
 });

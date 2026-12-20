@@ -3,6 +3,7 @@ import { GridCar } from '../entities/GridCar.js';
 import { clamp } from '../utils/math.js';
 import { GeometryBatch } from '../utils/three.js';
 import { groundHeightAt } from './walkArea.js';
+import { SpikeStrips } from './SpikeStrips.js';
 
 const MAX_LIGHT_CARS = 12;
 
@@ -14,6 +15,7 @@ const MAX_LIGHT_CARS = 12;
  *  - greedy lane routing (with U-turns near the player) and ramming contact;
  *  - when the pelican hides indoors the cruisers search the last known spot;
  *  - roadblocks are set up ahead of the player at 3+ stars;
+ *  - spike strips (`this.spikes`, SpikeStrips.js) are dropped ahead of the player at 3+ stars;
  *  - changing vehicles while wanted briefly fools them (disguise).
  */
 export class PoliceSystem {
@@ -43,6 +45,8 @@ export class PoliceSystem {
     this.group.add(this.lightMesh);
     this._dummy = new THREE.Object3D();
     this._col = new THREE.Color();
+    // 4.4: spike strips (deployed ahead of the player at 3+ stars)
+    this.spikes = new SpikeStrips(game);
   }
 
   reset() {
@@ -55,6 +59,7 @@ export class PoliceSystem {
     for (const b of [...this.blockades]) this._removeBlockade(b);
     this.blockades.length = 0;
     this.blockadeTimer = 0;
+    this.spikes?.clear();
     this.patrolTarget = this.patrolTarget || 2;
     this._updateLights(0);
     this.game.audio.setSiren(false, 0);
@@ -300,6 +305,8 @@ export class PoliceSystem {
       }
     }
     this._updateBlockades(dt, hidden);
+    // 4.4: spike strips — age, player-car hit test, deployment (3+ stars)
+    this.spikes?.update(dt, elapsed);
 
     let nearest = Infinity;
     for (let i = this.cars.length - 1; i >= 0; i--) {
@@ -372,6 +379,11 @@ export class PoliceSystem {
     }
     const sirenOn = stars > 0 && nearest < 85;
     this.game.audio.setSiren(sirenOn, clamp(1 - nearest / 60, 0, 1));
+  }
+
+  /** 4.4: active (untriggered) spike strips for radar markers / HUD: [{ x, z }]. */
+  radarSpikes() {
+    return this.spikes ? this.spikes.radarInfo() : [];
   }
 
   _updateLights(elapsed) {

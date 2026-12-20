@@ -200,6 +200,23 @@ export class Radar {
         ctx.stroke();
       }
     }
+    // 4.4 spike strips (flashing amber hazard bars on the road ahead)
+    if (state.spikes && state.spikes.length) {
+      const pulse = 0.7 + 0.3 * Math.sin((state.elapsed || 0) * 9);
+      for (const s of state.spikes) {
+        const dx = s.x - px, dz = s.z - pz;
+        if (dx * dx + dz * dz > (range + 8) * (range + 8)) continue;
+        ctx.fillStyle = `rgba(255, 176, 32, ${pulse})`;
+        ctx.strokeStyle = '#3a2600';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.rect(s.x - 2.4, s.z - 2.4, 4.8, 4.8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#3a2600';
+        ctx.fillRect(s.x - 1.8, s.z - 0.7, 3.6, 1.4);
+      }
+    }
 
     // Parked bikes (pulsing yellow markers)
     if (state.bikes) {

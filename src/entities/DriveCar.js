@@ -310,6 +310,10 @@ export class DriveCar {
     this.roll = 0;
     this.pitch = 0;
     this.shakeT = 0;
+    // 4.4: seconds of punctured-tyre penalty remaining (set to TIRE_FLAT_TIME by
+    // SpikeStrips on a hit; ticks down + wobbles visually in updateLights; read by
+    // Game._updateCarControl for the handling penalty). New / re-entered cars start at 0.
+    this.tireFlatT = 0;
     this.braking = false;
     this.reversing = false;
     this.throttle = 0;
@@ -442,6 +446,20 @@ export class DriveCar {
   /** Per-frame light animation: brake, turn indicators, reverse light, steering wheel. */
   updateLights(dt, steerInput, braking, reversing) {
     const t = (this._blink += dt);
+    // 4.4: punctured tyre — count the timer down and add a safe visual wobble. This is
+    // DriveCar's only per-frame hook (Game._updateCarControl calls it right after writing
+    // the car's position/rotation), so the countdown lives here and the handling penalty
+    // only needs to read `this.tireFlatT` in Game.
+    if (this.tireFlatT > 0) {
+      this.tireFlatT = Math.max(0, this.tireFlatT - dt);
+      const k = Math.min(1, this.tireFlatT / 1.2); // ease the wobble out over the last 1.2 s
+      const moving = Math.min(1, Math.abs(this.speed || 0) / 6);
+      if (moving > 0.02) {
+        this.group.rotation.z += Math.sin(t * 26) * 0.03 * k * moving;
+        this.group.rotation.x += Math.cos(t * 33) * 0.014 * k * moving;
+        this.group.position.y += Math.sin(t * 40) * 0.014 * k * moving;
+      }
+    } else if (this.tireFlatT < 0) this.tireFlatT = 0;
     const blinkOn = (t % 0.62) < 0.34;
     if (this.brakeMat) {
       if (braking || this.braking) this.brakeMat.color.setRGB(3.4, 0.26, 0.15);

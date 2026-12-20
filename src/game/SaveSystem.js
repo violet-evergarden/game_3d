@@ -1,4 +1,4 @@
-import { buildExportPayload, parseImportPayload, SAVE_VERSION } from './saveData.js';
+import { buildExportPayload, parseImportPayload, normalizeSlot, SAVE_VERSION } from './saveData.js';
 import { saveSettings, saveBestScore, loadStats, saveStats } from '../utils/storage.js';
 
 /**
@@ -60,13 +60,27 @@ export class SaveSystem {
     return { ok: true, profile: g.economy.data };
   }
 
-  /** Restore the automatic backup (taken at boot / before import or reset). Throws when none exists. */
-  restoreBackup() {
+  /**
+   * Switch the active save slot (1..3). Persists the current slot, loads the target
+   * and refreshes live systems (a clean run restarts when PLAYING / PAUSED).
+   */
+  switchSlot(n) {
     const g = this.game;
-    const profile = g.economy.restoreBackup();
+    const slot = normalizeSlot(n);
+    if (!slot) throw new Error('无效的存档槽位（仅支持 1–3）');
+    if (!g.economy.setSlot(slot)) throw new Error('无效的存档槽位（仅支持 1–3）');
+    this._refreshLive();
+    return { ok: true, slot: g.economy.slot, profile: g.economy.data };
+  }
+
+  /** Restore a backup (index 0 = newest / automatic). Throws when none exists. */
+  restoreBackup(index = 0) {
+    const g = this.game;
+    const profile = g.economy.restoreBackup(index);
     if (!profile) throw new Error('没有可用的自动备份');
     this._refreshLive();
-    this.lastImport = { at: Date.now(), version: SAVE_VERSION, backup: true };
+    const i = Number(index);
+    this.lastImport = { at: Date.now(), version: SAVE_VERSION, backup: true, index: Number.isInteger(i) ? i : 0 };
     return { ok: true, profile };
   }
 

@@ -177,6 +177,7 @@ export class RaceManager {
     if (g.dying || g.state !== 'PLAYING') return { ok: false, reason: '现在无法开始比赛' };
     g.jobs?.abandon?.(true, 'race');
     this.abandon(true);
+    if (p.ride) g.carnival?.cancelRide?.(); // 4.4: leave any carnival ride before starting
 
     // 1. leave any ride that is not used by this race (park the old car / drop the old bike properly)
     if (p.inside) g._exitInterior?.();

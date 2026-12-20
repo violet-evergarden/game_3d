@@ -5,6 +5,7 @@ import { makeRoundedSignTexture } from '../scene/textures.js';
 import { clamp, wrapAngle } from '../utils/math.js';
 import { GridCar } from '../entities/GridCar.js';
 import { isCityWalkable, groundHeightAt } from './walkArea.js';
+import { emergencySignalPriority } from './SpikeStrips.js';
 
 /**
  * Pelican City 3.0 — TrafficManager
@@ -686,8 +687,17 @@ export class TrafficManager {
         }
         if (prio === null && c.emergency && c.speed > 1.2 && d > -2 && d < 46) prio = c.edge.axis;
       }
+      // 4.4: the player driving an emergency vehicle (police / ambulance / firetruck)
+      // toward a grid crossroads pre-empts the lights on their travel axis too — AI
+      // emergency units keep precedence (prio ?? pAxis) and null means normal control.
+      const pl = this.game.player;
+      const pv = this.game.vehicle;
+      let pAxis = null;
+      if (pv && pl && pl.mode === 'car' && !this.game.dying) {
+        pAxis = emergencySignalPriority(pv, pv.x, pv.z, Math.sin(pv.yaw), Math.cos(pv.yaw), pv.speed);
+      }
       this.cityGrid.setSignalDemand(dz, dx);
-      this.cityGrid.setSignalPriority(prio);
+      this.cityGrid.setSignalPriority(prio ?? pAxis);
     }
     const signalZ = this.signalState('z');
     const signalX = this.signalState('x');

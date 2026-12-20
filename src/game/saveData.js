@@ -15,6 +15,39 @@ export const SAVE_VERSION = 4;
 export const MAX_LEVEL = 30;
 export const EXPORT_SIGNATURE = 'pelican-city-ride-save';
 
+// 4.4: multi-save slots (slot 1 keeps the legacy SAVE_KEY for backward compatibility)
+// and rotating backups (newest → BACKUP_KEY, older → `_2` / `_3`).
+export const ACTIVE_SLOT_KEY = 'pelican_roundabout_active_slot_v1';
+export const SLOT_COUNT = 3;
+export const MAX_BACKUPS = 3;
+
+/** Coerce a slot id to an integer in 1..SLOT_COUNT, or null when invalid. */
+export function normalizeSlot(n) {
+  if (typeof n === 'string' && n.trim() === '') return null;
+  const v = Number(n);
+  return Number.isInteger(v) && v >= 1 && v <= SLOT_COUNT ? v : null;
+}
+
+/**
+ * Storage key for a save slot. Slot 1 reuses `pelican_roundabout_profile_v4`
+ * (backward compatible); slots 2 / 3 live under `..._slot2` / `..._slot3`.
+ */
+export function slotSaveKey(slot = 1) {
+  const n = normalizeSlot(slot) ?? 1;
+  return n === 1 ? SAVE_KEY : `${SAVE_KEY}_slot${n}`;
+}
+
+/**
+ * Storage key for a backup position within a slot:
+ * index 0 = newest (BACKUP_KEY for slot 1), 1 → `_2`, 2 → `_3`.
+ */
+export function slotBackupKey(slot = 1, index = 0) {
+  const n = normalizeSlot(slot) ?? 1;
+  const base = n === 1 ? BACKUP_KEY : `${SAVE_KEY}_slot${n}_backup`;
+  const i = Number.isInteger(Number(index)) && Number(index) > 0 ? Math.floor(Number(index)) : 0;
+  return i === 0 ? base : `${base}_${i + 1}`;
+}
+
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const STAT_NUMERIC = [
   'earned', 'spent', 'fish', 'goldenFish', 'specialFish', 'chests', 'souvenirs',
@@ -128,7 +161,19 @@ export function normalizeProfile(input) {
     },
   })) : [];
   out._nextOwnedId = Math.max(int(p._nextOwnedId, 1, 1), ...out.owned.map((o) => o.id + 1));
-  out.missions = isObj(p.missions) ? clone(p.missions) : {};
+  // 4.4: whitelist + coerce imported mission / race / achievement records (prevents HTML injection & non-numeric .toFixed crashes)
+  out.missions = {};
+  if (isObj(p.missions)) {
+    for (const [id, m] of Object.entries(p.missions)) {
+      if (!isObj(m)) continue;
+      out.missions[id] = {
+        done: Boolean(m.done),
+        times: int(m.times, 0, 0),
+        best: m.best != null && Number.isFinite(Number(m.best)) ? Number(m.best) : null,
+        last: m.last != null && Number.isFinite(Number(m.last)) ? Number(m.last) : null,
+      };
+    }
+  }
   out.records = { ...defaultRecords(), ...(isObj(p.records) ? p.records : {}) };
   for (const k of RECORD_NUMERIC) out.records[k] = num(out.records[k], 0);
   if (out.records.raceBest != null) out.records.raceBest = Number.isFinite(Number(out.records.raceBest)) ? Number(out.records.raceBest) : null;
@@ -169,8 +214,27 @@ export function normalizeProfile(input) {
     souvenirs: isObj(col.souvenirs) ? { ...col.souvenirs } : {},
     specialVehicles: isObj(col.specialVehicles) ? { ...col.specialVehicles } : {},
   };
-  out.achievements = isObj(p.achievements) ? clone(p.achievements) : {};
-  out.raceRecords = isObj(p.raceRecords) ? clone(p.raceRecords) : {};
+  out.achievements = {};
+  if (isObj(p.achievements)) {
+    for (const [id, a] of Object.entries(p.achievements)) {
+      if (!isObj(a)) continue;
+      out.achievements[id] = { unlocked: Boolean(a.unlocked), progress: num(a.progress, 0), t: num(a.t, 0) };
+    }
+  }
+  out.raceRecords = {};
+  if (isObj(p.raceRecords)) {
+    for (const [id, r] of Object.entries(p.raceRecords)) {
+      if (!isObj(r)) continue;
+      const rank = int(r.bestRank, 0, 0);
+      out.raceRecords[id] = {
+        best: r.best != null && Number.isFinite(Number(r.best)) ? Number(r.best) : null,
+        last: r.last != null && Number.isFinite(Number(r.last)) ? Number(r.last) : null,
+        bestRank: rank > 0 ? rank : null,
+        wins: int(r.wins, 0, 0),
+        runs: int(r.runs, 0, 0),
+      };
+    }
+  }
   const ch = isObj(p.chapters) ? p.chapters : {};
   out.chapters = {
     completed: isObj(ch.completed) ? clone(ch.completed) : {},
