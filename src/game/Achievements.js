@@ -81,6 +81,8 @@ export const ACHIEVEMENTS = [
   A('col_specialveh', 'collect', '隐藏座驾', '发现任意一辆特殊载具', 'specialVehicle', 1, { coins: 100, xp: 70 }),
   A('col_bikes5', 'collect', '单车收藏家', '单车行拥有 5 种不同自行车', 'ownedBikes', 5, { metric: 'max', coins: 130, xp: 90, icon: 'bike' }),
   A('col_bikes10', 'collect', '单车行老板', '集齐全部 10 种自行车', 'ownedBikes', 10, { metric: 'max', coins: 350, xp: 260, sp: 1, icon: 'bike' }),
+  A('col_bike_up1', 'collect', '改装学徒', '完成 1 次自行车改装', 'bikeUpgrade', 1, { coins: 60, xp: 40, icon: 'wrench' }),
+  A('col_bike_up9', 'collect', '改装大师', '累计完成 9 次自行车改装', 'bikeUpgrade', 9, { coins: 200, xp: 150, sp: 1, icon: 'wrench' }),
 
   /* ------------------------------ 任务 mission ----------------------------- */
   A('mis_first', 'mission', '初来乍到', '完成 1 个城市任务', 'mission', 1, { coins: 50, xp: 35, icon: 'flag' }),
@@ -110,10 +112,14 @@ export const ACHIEVEMENTS = [
   A('fun_ferris', 'fun', '云端眺望', '乘坐一次海滨嘉年华的摩天轮', 'ferrisRide', 1, { coins: 50, xp: 35, icon: 'trophy' }),
   A('fun_carousel', 'fun', '旋转木马', '乘坐一次旋转木马', 'carouselRide', 1, { coins: 40, xp: 30, icon: 'sparkles' }),
   A('fun_snack', 'fun', '嘉年华小吃货', '在嘉年华摊位买一份小吃', 'carnivalSnack', 1, { coins: 40, xp: 25, icon: 'heart' }),
+  A('fun_draw', 'fun', '幸运之手', '在嘉年华幸运抽奖摊抽奖 1 次', 'carnivalDraw', 1, { coins: 40, xp: 30, icon: 'sparkles' }),
+  A('fun_grand', 'fun', '头奖传说', '在幸运抽奖中抽中嘉年华头奖', 'carnivalGrand', 1, { coins: 120, xp: 80, icon: 'crown' }),
+  A('fun_ferris_fw', 'fun', '夜空中最亮的星', '夜晚乘坐摩天轮时欣赏一场烟花', 'ferrisFireworks', 1, { coins: 80, xp: 60, icon: 'sparkles' }),
 
   /* ------------------------------ 章节 story (4.2) --------------------------- */
   A('story_ch1', 'story', '城市新人', '完成第 1 章「新手上路」', 'chapter', 1, { coins: 80, xp: 40, icon: 'flag' }),
   A('story_all', 'story', '港城传说', '完成全部 6 个城市章节', 'chapter', 6, { coins: 350, xp: 260, sp: 1, icon: 'trophy' }),
+  A('story_challenge', 'story', '港城传奇', '完成挑战周目「传奇挑战」', 'challengeDone', 1, { coins: 300, xp: 250, sp: 1, icon: 'crown' }),
 
   /* ------------------------------ 隐藏 hidden ------------------------------ */
   A('hid_golden', 'hidden', '黄金骑士', '解锁并骑上传说中的黄金自行车', 'rideGolden', 1, { hidden: true, coins: 120, xp: 90, icon: 'trophy' }),

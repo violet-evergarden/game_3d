@@ -122,6 +122,7 @@ export function getOuterFootprints() {
   rects.push({ x0: 287.5, x1: 289.7, z0: 231.1, z1: 232.9 });
   rects.push({ x0: 283.9, x1: 286.5, z0: 235.5, z1: 237.7 });
   rects.push({ x0: 287.5, x1: 290.1, z0: 235.5, z1: 237.7 });
+  rects.push({ x0: 291.1, x1: 293.7, z0: 235.5, z1: 237.7 }); // 4.5 lucky draw stall
   return { rects, circles };
 }
 

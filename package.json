@@ -1,8 +1,8 @@
 {
   "name": "pelican-city-ride",
   "private": true,
-  "version": "4.4.0",
-  "description": "城市鹈鹕 Pelican City Ride 4.4 — 多存档槽位（3 槽位）与自动备份轮换、海滨嘉年华夜间烟花秀与音效、警察钉刺带（爆胎操控惩罚 + 雷达警示）与玩家应急车辆信号优先、WaypointSystem 架构拆分；并修复骑乘中开赛冻结、环境循环声泄漏、导入记录注入/崩溃、竖屏追踪面板重叠、toast 层级等；包含 4.3/4.2/4.1/4.0/3.x 全部内容",
+  "version": "4.5.0",
+  "description": "城市鹈鹕 Pelican City Ride 4.5 — 自行车改装（3 线 × 3 级 / 每车型独立）、海滨嘉年华幸运抽奖摊位、乘坐摩天轮 / 旋转木马时城市继续运转与夜间烟花观赏成就、通关后日谈「传奇挑战」与头衔「港城传奇」；并包含 4.4 多存档槽位与备份轮换、夜间烟花秀、警察钉刺带与应急信号优先、WaypointSystem 拆分及 4.0–4.3 全部内容",
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "scripts": {

@@ -6,7 +6,7 @@ import { ACHIEVEMENTS, ACH_CATEGORIES } from '../game/Achievements.js';
 import { RACES } from '../game/RaceManager.js';
 import { JOBS } from '../game/JobsManager.js';
 import { CHEST_DEFS, SOUVENIR_DEFS, SPECIAL_VEHICLE_DEFS, FISH_BOOK } from '../game/Collectibles.js';
-import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER } from '../game/BikeTypes.js';
+import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER, BIKE_UPGRADES, BIKE_UPGRADE_ORDER, bikeUpgradeLevels, resolveBikeStats } from '../game/BikeTypes.js';
 import { SAVE_VERSION, SLOT_COUNT } from '../game/saveData.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
 import { iconSvg } from './icons.js';
@@ -211,20 +211,31 @@ export class GameMenus {
       </div>`;
     }).join('');
 
-    // ---- 4.0 bike shop (10 bicycle types) ----
+    // ---- 4.0 bike shop (10 bicycle types) + 4.5 per-bike upgrade lines ----
     const activeBike = eco.data.bikes.active;
+    const bikeUpgradeMap = eco.data.bikes.upgrades || {};
     const bikeHtml = BIKE_ORDER.map((id) => {
       const b = BIKE_TYPES[id];
       const owned = eco.ownsBike(id);
       const active = owned && activeBike === id;
-      const st = b;
+      const up = bikeUpgradeLevels(bikeUpgradeMap, id);
+      const st = owned ? resolveBikeStats(id, {}, up) : b;
+      const upTotal = BIKE_UPGRADE_ORDER.reduce((n, k) => n + up[k], 0);
+      const upHtml = owned ? `<div class="g-ups pf-bike-ups">${BIKE_UPGRADE_ORDER.map((key) => {
+        const def = BIKE_UPGRADES[key];
+        const lv = up[key];
+        const cost = eco.bikeUpgradeCost(id, key);
+        const pips = Array.from({ length: def.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+        return `<div class="g-up" title="${esc(def.desc)}"><span>${def.name} <span class="g-pips">${pips}</span></span>${cost == null ? '<em>已满级</em>' : `<button class="v2-btn sm ${eco.canAfford(cost) ? '' : 'off'}" data-g="bike-up" data-id="${id}" data-key="${key}">${fmt(cost)}</button>`}</div>`;
+      }).join('')}</div>` : '';
       const act = b.special
         ? (owned ? '' : '<small class="pf-tag">隐藏座驾 · 到城市里探索发现</small>')
         : (owned ? '' : `<button class="v2-btn sm ${eco.canAfford(b.price) ? '' : 'off'}" data-b="buy" data-id="${id}">${fmt(b.price)}</button>`);
       return `<div class="pf-bike-card ${owned ? 'owned' : ''} ${active ? 'active' : ''}">
-        <b>${b.name} ${active ? '· 当前座驾' : ''}</b>
+        <b>${b.name} ${active ? '· 当前座驾' : ''}${owned ? `<span class="pf-up-count">改装 ${upTotal}/9</span>` : ''}</b>
         <small>${b.desc}</small>
         <div class="pf-statline"><span>极速 <b>${Math.round(st.max * 3.6)}</b></span><span>冲刺 <b>${Math.round(st.boost * 3.6)}</b></span><span>加速 <b>${st.accel.toFixed(2)}×</b></span><span>操控 <b>${st.turn.toFixed(2)}</b></span><span>跳跃 <b>${st.jump.toFixed(1)}</b></span></div>
+        ${upHtml}
         <div class="pf-bike-actions">
           ${owned ? `<button class="v2-btn sm" data-b="ride" data-id="${id}">骑上它</button>` : ''}
           ${owned && !active ? `<button class="v2-btn sm ghost" data-b="wear" data-id="${id}">设为座驾</button>` : ''}
@@ -280,6 +291,19 @@ export class GameMenus {
           const id = Number(btn.dataset.id);
           this.close();
           g._takeOwnedVehicle(id);
+        } else if (act === 'bike-up') {
+          const res = eco.upgradeBike(btn.dataset.id, btn.dataset.key);
+          if (!res.ok) {
+            g.hud.toast({ title: '改装失败', sub: res.reason, icon: 'coin', variant: 'banana', duration: 1500 });
+            g.audio.sfxClick?.();
+            return;
+          }
+          g.audio.sfxCash?.();
+          g.audio.sfxPowerUp?.(res.def.icon === 'shield' ? 'shield' : 'boost');
+          g.achievements?.notify?.('bikeUpgrade', 1);
+          g.lastHappyT = g.elapsed;
+          g.hud.toast({ title: `改装完成：${res.def.name} Lv.${res.level}`, sub: res.def.perLevel, icon: res.def.icon, variant: 'combo', duration: 1900 });
+          this.openGarage();
         }
       });
     });
@@ -423,27 +447,42 @@ export class GameMenus {
   _profileChaptersHtml() {
     const g = this.game;
     const st = g.chapters.status();
+    const ch = st.challenge;
+    const heroTitle = st.allCleared
+      ? '🏆 全部章节与传奇挑战完成！'
+      : st.allDone
+        ? `全部章节完成 · 挑战周目「${ch.def.title}」${ch.completed ? '已完成' : '进行中'}`
+        : `当前章节：第 ${st.currentIndex + 1} 章 · ${st.current.title}`;
     const hero = `<div class="pf-hero">
       <div class="pf-lv">${st.doneCount}/${st.total}</div>
       <div class="pf-hero-main">
-        <b>${st.allDone ? '全部章节完成！' : `当前章节：第 ${st.currentIndex + 1} 章 · ${st.current.title}`}</b>
-        <small>${st.title ? `当前头衔「${esc(st.title)}」 · ` : ''}章节按顺序自动完成：目标达成后立即发放金币、经验与头衔奖励</small>
+        <b>${heroTitle}</b>
+        <small>${st.title ? `当前头衔「${esc(st.title)}」 · ` : ''}章节按顺序自动完成：目标达成后立即发放金币、经验与头衔奖励${st.allCleared ? ' · 传奇挑战全部达成' : st.allDone && !ch.completed ? ' · 完成 6 章后解锁挑战周目' : ''}</small>
       </div>
     </div>`;
+    const goalRow = (gl) => `<div class="pf-ch-goal ${gl.done ? 'done' : ''}"><span class="pf-ch-check">${gl.done ? '✓' : '○'}</span><span>${esc(gl.label)}</span><em>${Math.floor(gl.value)} / ${gl.target}</em></div>`;
+    const rewardText = (rw) => `+¥${rw.coins}${rw.xp ? ` · +${rw.xp} EXP` : ''}${rw.sp ? ` · 技能点 +${rw.sp}` : ''}`;
     const cards = st.list.map((it, i) => {
       const { def, progress } = it;
       const cls = it.completed ? 'done' : it.current ? 'current' : 'locked';
       const stateTxt = it.completed ? '✓ 已完成' : it.current ? '● 进行中' : `第 ${i + 1} 章`;
-      const goals = progress.goals.map((gl) => `<div class="pf-ch-goal ${gl.done ? 'done' : ''}"><span class="pf-ch-check">${gl.done ? '✓' : '○'}</span><span>${gl.label}</span><em>${Math.floor(gl.value)} / ${gl.target}</em></div>`).join('');
-      const rw = def.reward;
-      const rewardTxt = `+¥${rw.coins}${rw.xp ? ` · +${rw.xp} EXP` : ''}${rw.sp ? ` · 技能点 +${rw.sp}` : ''}`;
+      const goals = progress.goals.map(goalRow).join('');
       return `<div class="pf-chapter ${cls}" style="--ch-col:${def.color}">
-        <div class="pf-ch-head"><span class="pf-ch-no">${i + 1}</span><div class="pf-ch-title"><b>${def.title}</b><small>${def.subtitle}</small></div><span class="pf-ch-state">${stateTxt}</span></div>
+        <div class="pf-ch-head"><span class="pf-ch-no">${i + 1}</span><div class="pf-ch-title"><b>${esc(def.title)}</b><small>${esc(def.subtitle)}</small></div><span class="pf-ch-state">${stateTxt}</span></div>
         <div class="pf-ch-goals">${goals}</div>
-        <div class="pf-ch-foot"><span class="pf-ch-title-rw">头衔「${def.titleReward}」</span><span class="pf-reward">${rewardTxt}</span></div>
+        <div class="pf-ch-foot"><span class="pf-ch-title-rw">头衔「${esc(def.titleReward)}」</span><span class="pf-reward">${rewardText(def.reward)}</span></div>
       </div>`;
     }).join('');
-    return hero + `<div class="pf-chapters">${cards}</div><p class="pf-note">💡 章节目标与角色档案同步保存；按顺序完成，全部 6 章完成后获得头衔「港城传说」。特技玩法：骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算分数与经验。</p>`;
+    // 4.5 post-game challenge card (tracked separately from the 6 main chapters)
+    const cdef = ch.def;
+    const ccls = ch.completed ? 'done' : ch.current ? 'current' : 'locked';
+    const cstate = ch.completed ? '✓ 已完成' : ch.current ? '● 挑战中' : '完成 6 章后解锁';
+    const challengeCard = `<div class="pf-chapter challenge ${ccls}" id="pf-challenge-card" style="--ch-col:${cdef.color}">
+        <div class="pf-ch-head"><span class="pf-ch-no">★</span><div class="pf-ch-title"><b>${esc(cdef.title)} <span class="pf-tag">挑战周目</span></b><small>${esc(cdef.subtitle)}</small></div><span class="pf-ch-state">${cstate}</span></div>
+        <div class="pf-ch-goals">${ch.progress.goals.map(goalRow).join('')}</div>
+        <div class="pf-ch-foot"><span class="pf-ch-title-rw">头衔「${esc(cdef.titleReward)}」</span><span class="pf-reward">${rewardText(cdef.reward)}</span></div>
+      </div>`;
+    return hero + `<div class="pf-chapters">${cards}${challengeCard}</div><p class="pf-note">💡 章节目标与角色档案同步保存；按顺序完成 6 章后获得头衔「港城传说」，全部通关后解锁挑战周目「${esc(cdef.title)}」——达成后获得头衔「${esc(cdef.titleReward)}」与丰厚奖励。特技玩法：骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算分数与经验。</p>`;
   }
 
   _profileCollectionHtml() {

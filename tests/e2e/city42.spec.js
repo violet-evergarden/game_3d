@@ -164,7 +164,7 @@ test.describe('Pelican City Ride 4.2 — street stunts, city chapters, beach car
       tabBadge: document.querySelector('.pf-tab[data-pf-tab="chapters"] small')?.textContent,
     }));
     expect(ui.title).toBe('城市章节');
-    expect(ui.cards).toBe(6);
+    expect(ui.cards).toBe(7); // 6 main chapters + 4.5 challenge card
     expect(ui.doneCards).toBe(2);
     expect(ui.currentCards).toBe(1);
     expect(ui.hero).toContain('第 3 章');

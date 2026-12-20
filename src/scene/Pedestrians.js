@@ -414,7 +414,7 @@ export class Pedestrians {
       // ---------- officers: chase the on-foot wanted pelican ----------
       if (p.officer) {
         if (p.unitCd > 0) p.unitCd -= dt;
-        const chasing = wanted > 0 && player && player.mode === 'foot' && !playerInside && !game?.dying;
+        const chasing = wanted > 0 && player && player.mode === 'foot' && !player.ride && !playerInside && !game?.dying;
         if (chasing) {
           const dx = player.x - p.wx, dz = player.z - p.wz;
           const dist = Math.hypot(dx, dz);

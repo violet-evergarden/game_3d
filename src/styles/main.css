@@ -4485,3 +4485,11 @@ kbd.wide {
 .pf-backup-row small { flex: 1; min-width: 0; font-size: 11px; line-height: 1.4; font-weight: 700; color: rgba(214, 230, 250, 0.78); }
 .pf-backup-row .v2-btn { flex-shrink: 0; }
 @media (max-width: 560px) { .pf-slots { grid-template-columns: 1fr; } }
+
+/* 4.5 — bicycle upgrade rows inside the garage bike cards (compact) */
+.pf-bike-ups { gap: 4px; margin-top: 2px; padding-top: 6px; border-top: 1px dashed rgba(255, 255, 255, 0.12); }
+.pf-bike-ups .g-up { font-size: 10.5px; gap: 4px; }
+.pf-bike-ups .g-up > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pf-bike-ups .g-up em { font-size: 10px; white-space: nowrap; }
+.pf-bike-ups .v2-btn.sm { padding: 3px 8px; font-size: 11px; border-radius: 8px; flex-shrink: 0; }
+.pf-up-count { margin-left: 6px; font-size: 10px; font-weight: 800; color: #7dffb2; vertical-align: middle; white-space: nowrap; }

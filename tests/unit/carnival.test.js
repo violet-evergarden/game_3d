@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { CARNIVAL } from '../../src/scene/Carnival.js';
+import {
+  CARNIVAL,
+  Carnival,
+  LUCKY_PRIZES,
+  LUCKY_WEIGHT_TOTAL,
+  rollLuckyPrize,
+} from '../../src/scene/Carnival.js';
 import { isCityWalkable } from '../../src/game/walkArea.js';
 import { outerStructureBlocked, OUTER } from '../../src/game/outerZones.js';
 import { mulberry32 } from '../../src/utils/math.js';
@@ -22,8 +28,8 @@ import {
 describe('beach carnival layout (4.2)', () => {
   it('defines ride and snack prompts with prices', () => {
     const ids = CARNIVAL.prompts.map((p) => p.id);
-    expect(ids).toEqual(['ferris', 'carousel', 'cotton', 'popcorn']);
-    expect(new Set(ids).size).toBe(4);
+    expect(ids).toEqual(['ferris', 'carousel', 'cotton', 'popcorn', 'lucky']);
+    expect(new Set(ids).size).toBe(5);
     for (const p of CARNIVAL.prompts) {
       expect(['ride', 'stall']).toContain(p.kind);
       expect(p.label).toBeTruthy();
@@ -31,7 +37,32 @@ describe('beach carnival layout (4.2)', () => {
       expect(p.r).toBeGreaterThan(1.5);
     }
     expect(CARNIVAL.prompts.filter((p) => p.kind === 'ride').length).toBe(2);
-    expect(CARNIVAL.stalls.length).toBe(2);
+    expect(CARNIVAL.prompts.filter((p) => p.kind === 'stall').length).toBe(3);
+    expect(CARNIVAL.stalls.length).toBe(3);
+  });
+
+  it('adds the 4.5 lucky-draw stall third in the row (purple + gold) with a walkable, unshadowed prompt', () => {
+    const stall = CARNIVAL.stalls.find((s) => s.id === 'lucky');
+    expect(stall).toBeTruthy();
+    expect(stall.x).toBe(292.4);
+    expect(stall.z).toBe(236.6);
+    expect(stall.color).toBe(0x9775fa); // purple
+    expect(stall.accent).toBe(0xffc53d); // gold
+    // third in the row to the right of cotton candy (285.2) and popcorn (288.8)
+    expect(CARNIVAL.stalls.map((s) => s.x)).toEqual([285.2, 288.8, 292.4]);
+    expect(new Set(CARNIVAL.stalls.map((s) => s.id)).size).toBe(3);
+
+    const prompt = CARNIVAL.prompts.find((p) => p.id === 'lucky');
+    expect(prompt).toEqual({ id: 'lucky', kind: 'stall', label: '幸运抽奖', icon: 'sparkles', x: 292.4, z: 234.2, r: 2.3, price: 5 });
+    expect(isCityWalkable(292.4, 234.2, 0.42, 0.12)).toBe(true);
+    // no prompt centre sits inside another prompt's interaction radius (no shadowing)
+    for (const a of CARNIVAL.prompts) {
+      for (const b of CARNIVAL.prompts) {
+        if (a === b) continue;
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        expect(d).toBeGreaterThan(Math.max(a.r, b.r));
+      }
+    }
   });
 
   it('places every prompt on walkable sand and keeps exits reachable', () => {
@@ -50,14 +81,214 @@ describe('beach carnival layout (4.2)', () => {
     expect(outerStructureBlocked(288.6, 232.0, 0.3)).toBe(true); // ticket booth
     expect(outerStructureBlocked(285.2, 236.6, 0.3)).toBe(true); // cotton candy stall
     expect(outerStructureBlocked(288.8, 236.6, 0.3)).toBe(true); // popcorn stall
+    expect(outerStructureBlocked(292.4, 236.6, 0.3)).toBe(true); // 4.5 lucky-draw stall
     // walkways around the carnival stay open
     expect(isCityWalkable(293.2, 227.2, 0.42, 0.12)).toBe(true); // under the wheel (between the legs)
     expect(isCityWalkable(291.0, 234.5, 0.42, 0.12)).toBe(true); // between carousel and stalls
+    expect(isCityWalkable(292.4, 234.2, 0.42, 0.12)).toBe(true); // in front of the lucky-draw stall
   });
 
   it('uses the documented wading limit (OUTER.swimX) and no longer leaves it undefined', () => {
     expect(OUTER.swimX).toBe(OUTER.maxX);
     expect(Number.isFinite(OUTER.swimX)).toBe(true);
+  });
+});
+
+describe('carnival lucky draw (4.5)', () => {
+  it('exposes a frozen, weighted prize table with positive weights summing to 100', () => {
+    expect(Object.isFrozen(LUCKY_PRIZES)).toBe(true);
+    expect(LUCKY_PRIZES.length).toBe(6);
+    expect(LUCKY_PRIZES.map((p) => p.id)).toEqual(['tiny', 'small', 'mid', 'big', 'jackpot', 'grand']);
+    let total = 0;
+    let evCoins = 0;
+    let evXp = 0;
+    for (const p of LUCKY_PRIZES) {
+      expect(p.name).toBeTruthy();
+      expect(Number.isInteger(p.weight)).toBe(true);
+      expect(p.weight).toBeGreaterThan(0);
+      expect(Number.isInteger(p.coins)).toBe(true);
+      expect(p.coins).toBeGreaterThan(0);
+      expect(Number.isInteger(p.xp)).toBe(true);
+      expect(p.xp).toBeGreaterThan(0);
+      expect(Number.isInteger(p.color)).toBe(true);
+      expect(p.color).toBeGreaterThanOrEqual(0);
+      expect(p.color).toBeLessThanOrEqual(0xffffff);
+      total += p.weight;
+      evCoins += (p.weight * p.coins) / 100;
+      evXp += (p.weight * p.xp) / 100;
+    }
+    expect(total).toBe(100);
+    expect(LUCKY_WEIGHT_TOTAL).toBe(total);
+    // rarer prizes pay better; the ¥5 draw stays fun but bounded (EV ≈ ¥6.31, ~4.64 XP)
+    for (let i = 1; i < LUCKY_PRIZES.length; i++) {
+      expect(LUCKY_PRIZES[i].coins).toBeGreaterThan(LUCKY_PRIZES[i - 1].coins);
+      expect(LUCKY_PRIZES[i].xp).toBeGreaterThan(LUCKY_PRIZES[i - 1].xp);
+      expect(LUCKY_PRIZES[i].weight).toBeLessThan(LUCKY_PRIZES[i - 1].weight);
+    }
+    expect(evCoins).toBeCloseTo(6.31, 6);
+    expect(evXp).toBeCloseTo(4.64, 6);
+    expect(evCoins).toBeGreaterThan(5);
+    expect(evCoins).toBeLessThan(8);
+  });
+
+  it('rollLuckyPrize maps rand deterministically across the weighted table', () => {
+    const byId = Object.fromEntries(LUCKY_PRIZES.map((p) => [p.id, p]));
+    expect(rollLuckyPrize(() => 0)).toBe(byId.tiny); // first prize at rand 0
+    expect(rollLuckyPrize(() => 0.999)).toBe(byId.grand); // last prize near rand 1
+    expect(rollLuckyPrize(() => 1)).toBe(byId.grand); // clamped to last
+    expect(rollLuckyPrize(() => -5)).toBe(byId.tiny); // clamped to first
+    expect(rollLuckyPrize(() => Number.NaN)).toBe(byId.tiny);
+    expect(rollLuckyPrize(() => 0.1)).toBe(byId.tiny);
+    expect(rollLuckyPrize(() => 0.4)).toBe(byId.small);
+    expect(rollLuckyPrize(() => 0.7)).toBe(byId.mid);
+    expect(rollLuckyPrize(() => 0.85)).toBe(byId.big);
+    expect(rollLuckyPrize(() => 0.95)).toBe(byId.jackpot);
+    expect(rollLuckyPrize(() => 0.995)).toBe(byId.grand);
+    // equal-width sweep: counts are proportional to weights (weights × 10 out of 1000)
+    const counts = Object.fromEntries(LUCKY_PRIZES.map((p) => [p.id, 0]));
+    for (let i = 0; i < 1000; i++) counts[rollLuckyPrize(() => (i + 0.5) / 1000).id]++;
+    for (const p of LUCKY_PRIZES) expect(counts[p.id]).toBe(p.weight * 10);
+    // deterministic with a seeded RNG; every roll yields a sane prize
+    const a = mulberry32(20260425);
+    const b = mulberry32(20260425);
+    for (let i = 0; i < 50; i++) {
+      const pa = rollLuckyPrize(a);
+      const pb = rollLuckyPrize(b);
+      expect(pa).toBe(pb);
+      expect(LUCKY_PRIZES).toContain(pa);
+      expect(pa.coins).toBeGreaterThan(0);
+      expect(pa.xp).toBeGreaterThan(0);
+    }
+  });
+
+  function mkDrawGame(coins = 10, stats = {}) {
+    const calls = {
+      spend: [], addCoins: [], addXp: [], save: 0, notify: [], toasts: [], floaters: [],
+      confetti: [], celebrate: [], ring: [], sfx: [],
+    };
+    const economy = {
+      coins,
+      data: { coins, stats },
+      spend(n) {
+        calls.spend.push(n);
+        if (this.coins < n) return false;
+        this.coins -= n;
+        this.data.coins = this.coins;
+        return true;
+      },
+      addCoins(n) {
+        calls.addCoins.push(n);
+        this.coins += n;
+        this.data.coins = this.coins;
+        return n;
+      },
+      save() { calls.save++; },
+    };
+    const sfx = (name) => (...args) => calls.sfx.push([name, ...args]);
+    const game = {
+      player: { x: 292.4, z: 234.2, groundY: 0.12 },
+      elapsed: 42.5,
+      economy,
+      addXp: (xp, source) => calls.addXp.push([xp, source]),
+      achievements: { notify: (ev, v) => calls.notify.push([ev, v]) },
+      hud: { toast: (t) => calls.toasts.push(t) },
+      audio: {
+        sfxClick: sfx('sfxClick'),
+        sfxCash: sfx('sfxCash'),
+        sfxCollect: sfx('sfxCollect'),
+        sfxPowerUp: sfx('sfxPowerUp'),
+        sfxMissionComplete: sfx('sfxMissionComplete'),
+      },
+      effects: {
+        confetti: (...a) => calls.confetti.push(a),
+        celebrate: (...a) => calls.celebrate.push(a),
+        ring: (...a) => calls.ring.push(a),
+      },
+      pelican: { ringBell: sfx('ringBell') },
+      _v: { hit: { set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } } },
+      _floaterWorld: (f) => calls.floaters.push(f),
+    };
+    const carnival = Object.create(Carnival.prototype);
+    carnival.game = game;
+    return { carnival, game, calls, economy, prompt: CARNIVAL.prompts.find((p) => p.id === 'lucky') };
+  }
+
+  it('_luckyDraw spends ¥5, pays coins + XP, bumps stats and notifies once (tiny outcome)', () => {
+    const { carnival, calls, prompt } = mkDrawGame(10, {});
+    expect(carnival._luckyDraw(prompt, () => 0)).toBe(true);
+    expect(calls.spend).toEqual([5]);
+    expect(calls.addCoins).toEqual([1]);
+    expect(carnival.game.economy.coins).toBe(6);
+    expect(calls.addXp).toEqual([[2, 'carnival']]);
+    expect(carnival.game.economy.data.stats.carnivalDraws).toBe(1);
+    expect(calls.save).toBeGreaterThanOrEqual(1);
+    expect(calls.notify).toEqual([['carnivalDraw', 1]]);
+    expect(calls.sfx.some(([n]) => n === 'sfxCash')).toBe(true);
+    expect(calls.sfx.some(([n]) => n === 'sfxCollect')).toBe(false);
+    expect(calls.confetti.length).toBe(1);
+    expect(calls.confetti[0][0]).toMatchObject({ x: 292.4, y: 1.62, z: 234.2 });
+    expect(calls.celebrate.length).toBe(0);
+    expect(carnival.game.lastHappyT).toBe(42.5);
+    expect(calls.toasts[0]).toMatchObject({ title: '幸运抽奖：再来一瓶汽水', sub: '-¥5 · +¥1 · +2 EXP', icon: 'sparkles' });
+    expect(calls.floaters[0]).toMatchObject({ text: '再来一瓶汽水', sub: '+¥1' });
+  });
+
+  it('_luckyDraw refuses with the usual toast when coins are insufficient', () => {
+    const { carnival, calls, prompt } = mkDrawGame(4, {});
+    expect(carnival._luckyDraw(prompt, () => 0.995)).toBe(false);
+    expect(calls.spend).toEqual([5]);
+    expect(carnival.game.economy.coins).toBe(4);
+    expect(calls.addCoins).toEqual([]);
+    expect(calls.addXp).toEqual([]);
+    expect(calls.save).toBe(0);
+    expect(calls.notify).toEqual([]);
+    expect(carnival.game.economy.data.stats.carnivalDraws).toBeUndefined();
+    expect(calls.toasts[0]).toMatchObject({ title: '金币不够', icon: 'coin' });
+    expect(calls.sfx.some(([n]) => n === 'sfxClick')).toBe(true);
+    expect(calls.floaters.length).toBe(0);
+  });
+
+  it('_luckyDraw escalates audio/fanfare for mid+ and the grand prize, and accumulates draws', () => {
+    const mid = mkDrawGame(100, { carnivalDraws: 2 });
+    expect(mid.carnival._luckyDraw(mid.prompt, () => 0.7)).toBe(true); // mid ¥6
+    expect(mid.calls.addCoins).toEqual([6]);
+    expect(mid.calls.addXp).toEqual([[5, 'carnival']]);
+    expect(mid.carnival.game.economy.data.stats.carnivalDraws).toBe(3);
+    expect(mid.calls.sfx.some(([n, t]) => n === 'sfxCollect' && t === 'small')).toBe(true);
+    expect(mid.calls.sfx.some(([n]) => n === 'sfxMissionComplete')).toBe(false);
+
+    const jackpot = mkDrawGame(100);
+    expect(jackpot.carnival._luckyDraw(jackpot.prompt, () => 0.95)).toBe(true); // jackpot ¥25
+    expect(jackpot.calls.addCoins).toEqual([25]);
+    expect(jackpot.calls.addXp).toEqual([[12, 'carnival']]);
+    expect(jackpot.calls.sfx.some(([n, t]) => n === 'sfxCollect' && t === 'golden')).toBe(true);
+    expect(jackpot.calls.sfx.some(([n, t]) => n === 'sfxPowerUp' && t === 'shield')).toBe(true);
+    expect(jackpot.calls.toasts[0]).toMatchObject({ title: '幸运抽奖：幸运大奖 ¥25', sub: '-¥5 · +¥25 · +12 EXP', icon: 'trophy' });
+    expect(jackpot.calls.notify).toEqual([['carnivalDraw', 1]]); // only the ¥66 grand prize notifies carnivalGrand
+
+    const grand = mkDrawGame(100);
+    expect(grand.carnival._luckyDraw(grand.prompt, () => 0.999)).toBe(true); // grand ¥66
+    expect(grand.calls.addCoins).toEqual([66]);
+    expect(grand.calls.addXp).toEqual([[30, 'carnival']]);
+    expect(grand.calls.sfx.some(([n]) => n === 'sfxMissionComplete')).toBe(true);
+    expect(grand.calls.celebrate.length).toBe(1);
+    expect(grand.calls.ring.length).toBeGreaterThanOrEqual(1);
+    expect(grand.calls.confetti.length).toBeGreaterThanOrEqual(1);
+    expect(grand.calls.toasts[0]).toMatchObject({ title: '幸运抽奖：嘉年华头奖 ¥66', sub: '-¥5 · +¥66 · +30 EXP', icon: 'trophy' });
+    expect(grand.calls.floaters[0]).toMatchObject({ text: '嘉年华头奖 ¥66', variant: 'golden' });
+    expect(grand.calls.notify).toEqual([['carnivalDraw', 1], ['carnivalGrand', 1]]);
+  });
+
+  it('use() routes the lucky stall to _luckyDraw while snacks keep the snack path', () => {
+    const ctx = Object.create(Carnival.prototype);
+    ctx._luckyDraw = (p) => `lucky:${p.id}`;
+    ctx._buySnack = (p) => `snack:${p.id}`;
+    ctx.startRide = (id) => `ride:${id}`;
+    expect(ctx.use({ id: 'lucky', kind: 'stall', price: 5 })).toBe('lucky:lucky');
+    expect(ctx.use({ id: 'cotton', kind: 'stall', price: 2 })).toBe('snack:cotton');
+    expect(ctx.use({ id: 'popcorn', kind: 'stall', price: 3 })).toBe('snack:popcorn');
+    expect(ctx.use({ id: 'ferris', kind: 'ride', price: 3 })).toBe('ride:ferris');
+    expect(ctx.use(null)).toBe(false);
   });
 });
 
@@ -280,5 +511,42 @@ describe('carnival night fireworks (4.4)', () => {
     am.ctx.currentTime = 13;
     am.sfxFirework(1);
     expect(starts.length).toBe(before);
+  });
+
+  it('notifies ferrisFireworks once per burst only while riding the Ferris wheel at night', () => {
+    const sim = (player, seconds = 40, rand = mulberry32(77)) => {
+      const calls = [];
+      const game = { state: 'PLAYING', player, achievements: { notify: (ev, v) => calls.push([ev, v]) } };
+      const fw = new Fireworks(game, { rand });
+      for (let i = 0; i < Math.round(seconds * 60); i++) fw.update(1 / 60, i / 60, 0.85);
+      return { fw, calls };
+    };
+    const riding = sim({ x: 293, z: 229, inside: false, ride: { id: 'ferris' } });
+    expect(riding.fw.burstsLaunched).toBeGreaterThan(0);
+    expect(riding.calls.length).toBe(riding.fw.burstsLaunched); // exactly one notify per burst
+    for (const [ev, v] of riding.calls) expect([ev, v]).toEqual(['ferrisFireworks', 1]);
+
+    const standing = sim({ x: 290, z: 228, inside: false, ride: null });
+    expect(standing.fw.burstsLaunched).toBeGreaterThan(0);
+    expect(standing.calls.length).toBe(0);
+
+    const carousel = sim({ x: 287, z: 222, inside: false, ride: { id: 'carousel' } });
+    expect(carousel.fw.burstsLaunched).toBeGreaterThan(0);
+    expect(carousel.calls.length).toBe(0);
+
+    // daytime shows never burst, so nothing is notified
+    const daytimeCalls = [];
+    const dayFw = new Fireworks(
+      { state: 'PLAYING', player: { x: 293, z: 229, ride: { id: 'ferris' } }, achievements: { notify: (ev, v) => daytimeCalls.push([ev, v]) } },
+      { rand: mulberry32(9) },
+    );
+    for (let i = 0; i < 240; i++) dayFw.update(1 / 60, i / 60, 0.2);
+    expect(dayFw.burstsLaunched).toBe(0);
+    expect(daytimeCalls.length).toBe(0);
+
+    // missing achievements → still safe
+    const fw = new Fireworks({ state: 'PLAYING', player: { x: 293, z: 229, ride: { id: 'ferris' } } }, { rand: mulberry32(5) });
+    for (let i = 0; i < 600; i++) expect(() => fw.update(1 / 60, i / 60, 0.85)).not.toThrow();
+    expect(fw.burstsLaunched).toBeGreaterThan(0);
   });
 });

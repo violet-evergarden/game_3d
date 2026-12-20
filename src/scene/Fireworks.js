@@ -485,6 +485,9 @@ export class Fireworks {
       }
       if (gain > 0) g.audio.sfxFirework(gain);
     }
+
+    // 4.5: night-Ferris fireworks achievement — notify once per burst while riding the wheel.
+    if (p?.ride?.id === 'ferris') g?.achievements?.notify?.('ferrisFireworks', 1);
   }
 
   _updateParticles(step) {

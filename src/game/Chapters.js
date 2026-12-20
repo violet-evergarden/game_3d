@@ -1,10 +1,16 @@
 /**
  * Pelican City Ride 4.2 — 城市章节「城市新星」主线任务链.
+ * Pelican City Ride 4.5 — 主线通关后的隐藏挑战章节「港城传奇 · 挑战周目」.
  *
  * Six sequential chapters tie the existing systems together (bikes, missions,
  * jobs, chests, races, stunts, collection, carnival, exploration). Every goal
  * reads from the persisted profile so progress survives reloads, and the logic
  * is pure (no THREE / DOM) so it can be unit-tested directly in Node.
+ *
+ * The post-game challenge (`CHALLENGE_CHAPTER`) is intentionally kept out of
+ * `CHAPTERS` / `CHAPTER_BY_ID` so existing counts (totals, badges, the
+ * `story_all` achievement target of 6) keep their meaning; its completion is
+ * stored in the same `profile.chapters.completed` map under `ch_legend_plus`.
  */
 const G = (key, label, target) => ({ key, label, target });
 
@@ -94,6 +100,26 @@ export const CHAPTERS = [
 
 export const CHAPTER_BY_ID = Object.fromEntries(CHAPTERS.map((c) => [c.id, c]));
 
+/**
+ * 4.5 post-game challenge chapter. Unlocked once all 6 main chapters are done;
+ * completion is recorded in `profile.chapters.completed.ch_legend_plus` (same
+ * shape as main chapters, `index: 6`) — no save schema change.
+ */
+export const CHALLENGE_CHAPTER = {
+  id: 'ch_legend_plus',
+  title: '传奇挑战',
+  subtitle: '主线通关后的终极考验：等级、赛场、特技与嘉年华全面制霸',
+  titleReward: '港城传奇',
+  goals: [
+    G('level', '角色等级达到 Lv.15', 15),
+    G('racesWon', '累计赢得 6 场正式比赛', 6),
+    G('stunts', '累计完成 25 次空中特技', 25),
+    G('carnivalRides', '乘坐嘉年华游乐设施 5 次', 5),
+  ],
+  reward: { coins: 800, xp: 500, sp: 2 },
+  color: '#fde047',
+};
+
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 /** Number of discovered crossroads / ring gates (numeric keys in stats.visits). */
@@ -139,6 +165,7 @@ export function goalValue(key, profile) {
       return Object.keys(wins).filter((k) => num(wins[k]) > 0).length;
     }
     case 'landmarks': return landmarkCount(p);
+    case 'carnivalRides': return num(s.carnivalRides);
     default: return 0;
   }
 }
@@ -156,6 +183,10 @@ export function chapterProgress(def, profile) {
  * Sequential chapter status for the profile:
  *   currentIndex  index of the first uncompleted chapter (CHAPTERS.length when all done)
  *   list          [{ def, completed, current, progress }]
+ *   challenge     4.5 post-game challenge: { def, completed, available, progress, current }
+ *                 (available once all 6 main chapters are done; current until completed)
+ *   challengeDone whether the challenge chapter is completed
+ *   allCleared    all 6 main chapters + the challenge are completed
  */
 export function chapterStatus(profile) {
   const completed = profile?.chapters?.completed || {};
@@ -169,14 +200,26 @@ export function chapterStatus(profile) {
   }
   if (currentIndex < CHAPTERS.length) list[currentIndex].current = true;
   const doneCount = list.filter((it) => it.completed).length;
+  const allDone = doneCount >= CHAPTERS.length;
+  const challengeCompleted = Boolean(completed[CHALLENGE_CHAPTER.id]);
+  const challenge = {
+    def: CHALLENGE_CHAPTER,
+    completed: challengeCompleted,
+    available: allDone,
+    progress: chapterProgress(CHALLENGE_CHAPTER, profile),
+    current: allDone && !challengeCompleted,
+  };
   return {
     list,
     currentIndex,
     current: currentIndex < CHAPTERS.length ? CHAPTERS[currentIndex] : null,
     doneCount,
     total: CHAPTERS.length,
-    allDone: doneCount >= CHAPTERS.length,
+    allDone,
     title: profile?.chapters?.title || '',
+    challenge,
+    challengeDone: challengeCompleted,
+    allCleared: allDone && challengeCompleted,
   };
 }
 
@@ -197,29 +240,68 @@ export class ChaptersManager {
 
   /**
    * Evaluate the current chapter and complete it when every goal is met.
-   * Returns { def, reward, index, doneCount } or null.
+   * Once all 6 main chapters are done there is no `current` chapter; the
+   * post-game challenge is evaluated instead (same goal check, separate slot).
+   * Returns { def, reward, index, doneCount } (challenge adds `challenge: true`
+   * and `doneCount: 7`) or null.
    */
   check() {
     const st = this.status();
     const cur = st.current;
-    if (!cur) return null;
-    const prog = st.list[st.currentIndex].progress;
-    if (!prog.complete) return null;
+    if (cur) {
+      const prog = st.list[st.currentIndex].progress;
+      if (!prog.complete) return null;
+      const g = this.game;
+      const eco = this.eco;
+      const idx = st.currentIndex;
+      const data = this.data;
+      data.completed[cur.id] = { index: idx, t: Math.round((g.elapsed || 0) * 10) / 10, at: Date.now() };
+      data.title = cur.titleReward;
+      const reward = cur.reward || { coins: 0, xp: 0, sp: 0 };
+      if (reward.coins > 0) eco.addCoins(reward.coins);
+      if (reward.sp > 0) eco.data.progression.skillPoints = (eco.data.progression.skillPoints || 0) + reward.sp;
+      eco.save();
+      const doneCount = idx + 1;
+      this.log.push({ id: cur.id, title: cur.title, at: Date.now() });
+      if (this.log.length > 20) this.log.shift();
+      g.hud?.toast({
+        title: `章节完成：${cur.title} · ${cur.titleReward}`,
+        sub: `奖励 +¥${reward.coins}${reward.xp ? ` · +${reward.xp} EXP` : ''}${reward.sp ? ` · 技能点 +${reward.sp}` : ''} · 头衔已佩戴`,
+        icon: 'trophy', variant: 'golden', duration: 3400,
+      });
+      g.audio?.sfxMissionComplete?.();
+      if (g.effects && g.player) {
+        g.effects.ring?.(g._v.hit.set(g.player.x, (g.player.groundY || 0) + 1.2, g.player.z), [0xffe066, 0xff9a3c, 0xffffff], 2.8, 18);
+        g.effects.confetti?.(g._v.hit.set(g.player.x, (g.player.groundY || 0) + 1.4, g.player.z), [0xffd447, 0xff9a3c, 0x7be8ff, 0xffffff, 0xff8fb8]);
+      }
+      g.lastHappyT = g.elapsed;
+      g.achievements?.notify('chapter', 1);
+      if (reward.xp > 0) g.addXp?.(reward.xp, 'chapter');
+      return { def: cur, reward, index: idx, doneCount };
+    }
+    if (st.challenge.current && st.challenge.progress.complete) return this._completeChallenge();
+    return null;
+  }
+
+  /** 4.5: complete the post-game challenge chapter (all main chapters already done). */
+  _completeChallenge() {
     const g = this.game;
     const eco = this.eco;
-    const idx = st.currentIndex;
+    const cur = CHALLENGE_CHAPTER;
     const data = this.data;
+    const idx = CHAPTERS.length; // 6
+    const reward = cur.reward || { coins: 0, xp: 0, sp: 0 };
     data.completed[cur.id] = { index: idx, t: Math.round((g.elapsed || 0) * 10) / 10, at: Date.now() };
     data.title = cur.titleReward;
-    const reward = cur.reward || { coins: 0, xp: 0, sp: 0 };
     if (reward.coins > 0) eco.addCoins(reward.coins);
     if (reward.sp > 0) eco.data.progression.skillPoints = (eco.data.progression.skillPoints || 0) + reward.sp;
+    if (reward.xp > 0) g.addXp?.(reward.xp, 'challenge');
     eco.save();
-    const doneCount = idx + 1;
-    this.log.push({ id: cur.id, title: cur.title, at: Date.now() });
+    const doneCount = idx + 1; // 7
+    this.log.push({ id: cur.id, title: cur.title, at: Date.now(), challenge: true });
     if (this.log.length > 20) this.log.shift();
     g.hud?.toast({
-      title: `章节完成：${cur.title} · ${cur.titleReward}`,
+      title: `挑战完成：${cur.title} · ${cur.titleReward}`,
       sub: `奖励 +¥${reward.coins}${reward.xp ? ` · +${reward.xp} EXP` : ''}${reward.sp ? ` · 技能点 +${reward.sp}` : ''} · 头衔已佩戴`,
       icon: 'trophy', variant: 'golden', duration: 3400,
     });
@@ -229,9 +311,9 @@ export class ChaptersManager {
       g.effects.confetti?.(g._v.hit.set(g.player.x, (g.player.groundY || 0) + 1.4, g.player.z), [0xffd447, 0xff9a3c, 0x7be8ff, 0xffffff, 0xff8fb8]);
     }
     g.lastHappyT = g.elapsed;
-    g.achievements?.notify('chapter', 1);
-    if (reward.xp > 0) g.addXp?.(reward.xp, 'chapter');
-    return { def: cur, reward, index: idx, doneCount };
+    g.achievements?.notify?.('chapter', 1);
+    g.achievements?.notify?.('challengeDone', 1);
+    return { def: cur, reward, index: idx, doneCount, challenge: true };
   }
 
   update(dt) {
@@ -244,7 +326,7 @@ export class ChaptersManager {
     if (res) this._cd = 1.3; // space out chained chapter toasts
   }
 
-  /** Force-check every ready chapter now (tests / after importing a save). */
+  /** Force-check every ready chapter now (tests / after importing a save). Chains the 6 main chapters + the post-game challenge. */
   flush() {
     const done = [];
     for (let i = 0; i < CHAPTERS.length + 1; i++) {

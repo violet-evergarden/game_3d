@@ -824,7 +824,7 @@ export class Game {
   /** Effective bicycle physics stats for the bike currently ridden (+ skills). */
   _bikeStats() {
     const type = this.player.currentBike?.type || 'standard';
-    return resolveBikeStats(type, this.progression.mods());
+    return resolveBikeStats(type, this.progression.mods(), this.economy.data.bikes.upgrades?.[type]);
   }
 
   /** Second Wind special skill: survive one lethal hit every 60 seconds. */
@@ -989,6 +989,16 @@ export class Game {
     this.cameraCtrl.update(dt, this._viewState(0, 0));
     this.hud.setActionOverride?.(ride.id === 'ferris' ? '离开摩天轮' : '离开旋转木马', 'heart');
     this.hud.setPunchVisible?.(false);
+    // 4.5: keep the city alive while riding — traffic, ambient spawns, dynamic events and police patrols continue
+    this.traffic?.update(dt, this.elapsed, p, { peds: this.pedestrians?.list });
+    this.spawn?.update(dt, this.elapsed, p, {
+      magnet: false, overhead: this.cameraCtrl.overhead,
+      night: Math.max(this.sky.night, this.sky.storm * 0.55), halos: this.sm.preset.halos,
+      wet: this.weatherFx.wetLevel, effects: this.effects,
+    });
+    this.policeDispatch?.update(dt, this.elapsed);
+    this.police?.update(dt, this.elapsed, p, this.wantedStars);
+    this.events?.update(dt, this.elapsed);
     this.audio.setRiding(false, 0, 0);
     this.audio.setEngine(false, 'car', 0, 0);
     this.audio.setSiren(false, 0);
@@ -3119,7 +3129,7 @@ export class Game {
   /** A police cruiser makes contact with the player (on foot, bike or in a car). */
   _onPoliceHitPlayer(cop) {
     const p = this.player;
-    if (this.dying) return;
+    if (this.dying || p.ride) return; // 4.5: cannot be busted while riding a carnival ride
     // Contact always counts as the police catching up with you
     this._wantedEngaged = true;
     this._policePressureT = this.elapsed;

@@ -11,7 +11,7 @@ describe('saveData', () => {
     expect(p.saveVersion).toBe(4);
     expect(p.coins).toBe(500);
     expect(p.progression).toEqual({ level: 1, xp: 0, skillPoints: 0, skills: {} });
-    expect(p.bikes).toEqual({ owned: ['standard'], active: 'standard', ridden: { standard: true } });
+    expect(p.bikes).toEqual({ owned: ['standard'], active: 'standard', ridden: { standard: true }, upgrades: {} });
     expect(p.collection).toEqual({ chests: {}, souvenirs: {}, specialVehicles: {} });
     expect(p.achievements).toEqual({});
     expect(p.raceRecords).toEqual({});
@@ -160,5 +160,42 @@ describe('saveData', () => {
     expect(p.achievements.a2).toBeUndefined();
     // records produced by gameplay still round-trip
     expect(p.raceRecords.ring_circuit.best.toFixed(1)).toBe('12.3');
+  });
+
+  it('4.5: normalizes bikes.upgrades and the carnivalDraws stat', () => {
+    // old saves without upgrades → {}
+    expect(normalizeProfile({ coins: 10 }).bikes.upgrades).toEqual({});
+    expect(migrateProfile({ coins: 10, bikes: { owned: ['standard'], active: 'standard', ridden: {} } }).bikes.upgrades).toEqual({});
+    expect(defaultStats().carnivalDraws).toBe(0);
+    const p = normalizeProfile({
+      coins: 10,
+      stats: { carnivalDraws: '4' },
+      bikes: {
+        owned: ['standard', 'road', 'bmx'],
+        active: 'road',
+        upgrades: {
+          standard: { frame: 9, tires: -2, fork: 'oops', wings: 2 },
+          road: { frame: 2.8, tires: '1', fork: 0 },
+          bmx: { frame: 0, tires: 0, fork: 0 },
+          ghost: { frame: 3 },
+          mountain: null,
+          police: ['frame', 3],
+        },
+      },
+    });
+    expect(p.bikes.upgrades).toEqual({
+      standard: { frame: 3 },
+      road: { frame: 2, tires: 1 },
+    });
+    expect(p.stats.carnivalDraws).toBe(4);
+    expect(normalizeProfile({ stats: { carnivalDraws: 'nope' } }).stats.carnivalDraws).toBe(0);
+    // array / string upgrades are ignored
+    expect(normalizeProfile({ bikes: { owned: ['standard'], upgrades: ['frame', 3] } }).bikes.upgrades).toEqual({});
+    expect(normalizeProfile({ bikes: { owned: ['standard'], upgrades: 'nope' } }).bikes.upgrades).toEqual({});
+    // round-trip is stable
+    const once = normalizeProfile(p);
+    const twice = normalizeProfile(JSON.parse(JSON.stringify(once)));
+    expect(twice.bikes.upgrades).toEqual(once.bikes.upgrades);
+    expect(migrateProfile(once).bikes.upgrades).toEqual(once.bikes.upgrades);
   });
 });

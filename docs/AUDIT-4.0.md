@@ -532,3 +532,46 @@ flowchart TD
 | 组合极端（200 NPC + 105 车 + 4 警车 + 478 粒子 + 6 灯） | 43.2 | 23.2 | 32.5 | 311 | 1.39 M | 1.29 | 1.41（max 3.9） |
 
 - 说明：本轮两次复测 FPS 在 33–36（基线）之间波动，`sm.render` CPU 提交 23–26 ms（4.3 复测为 21.7 ms），属机器负载 / 渲染提交噪声；模拟层未出现回归（行人 ~1.3–1.6 ms、`_updatePlaying` ~1.0–1.4 ms）。新特性开销：`SpikeStrips.update` 仅遍历 0–2 条带子，`Fireworks.update` 在白天 / 远离时快速跳过（120 s 无头模拟 0.0036 ms/帧、峰值 122 粒子），`TrafficManager` 仅在玩家驾车时多一次纯函数判定。全部场景 `ERRORS none`。
+
+---
+
+## 4.5 增补（自行车改装 · 幸运抽奖 · 乘骑城市联动 · 传奇挑战）
+
+> 主会话（DeepSeek-Flash）统筹，3 名 DeepSeek-Flash 子代理并行实现独立模块（bike-upgrades-dev / carnival-draw-dev / chapters-challenge-dev），主会话完成 `Game.js` / `GameMenus.js` / `outerZones.js` / 成就与 e2e 集成及全部验证。完整清单见 `docs/TODO-4.5.md`。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **84**（无新增文件，均为现有模块扩展）、内部依赖边 **254**（+1）、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- 主要改动：`BikeTypes.js`（+改装定义与倍率）、`Economy.js`（+`bikeUpgradeLevel / bikeUpgradeCost / upgradeBike`）、`saveData.js`（`bikes.upgrades`、`carnivalDraws`）、`Chapters.js`（`CHALLENGE_CHAPTER` 与挑战评估）、`Carnival.js`（幸运抽奖摊位 + 奖池 + `_luckyDraw`）、`Fireworks.js`（`ferrisFireworks` 事件）、`Game.js`（`_updateRide` 城市联动、`_bikeStats` 改装参数、警察乘坐守卫）、`GameMenus.js`（单车行改装 UI、章节挑战卡片）、`outerZones.js`（抽奖摊位占地）、`Achievements.js`（+6 项，共 76）。
+- 新测试：`tests/unit/bikeUpgrades.test.js`（17）、`tests/unit/challenge.test.js`、`tests/e2e/city45.spec.js`（3）；扩容 `carnival.test.js`、`saveData.test.js`、`chapters.test.js`、`stunts.test.js`、`city42.spec.js`（章节卡片 6 → 7）。
+
+### 4.5 新特性与修复
+
+| 项 | 模块 | 要点 |
+| --- | --- | --- |
+| 自行车改装（3 线 × 3 级 / 每车型） | `BikeTypes.js` / `Economy.js` / `saveData.js` / `GameMenus.js` / `Game.js` | 轻量车架（极速 / 冲刺 +5%/级）、抓地轮胎（转向 +6%/级）、特技避震前叉（跳跃 +6%、空中 +5%/级）；费用 120/240/420 等；单车行卡片 3 行进度 + 购买按钮 + `改装 N/9` + 属性实时重算；`profile.bikes.upgrades` 稀疏持久化与旧档归一化；`bikeUpgrade` 成就事件 |
+| 幸运抽奖摊位 | `Carnival.js` / `outerZones.js` / `Achievements.js` | 第三摊位 (292.4, 236.6) 紫金风格 + 转盘礼盒；¥5/次、6 档加权奖池（权重合计 100，头奖 ¥66 1%），`rollLuckyPrize` 纯函数；`stats.carnivalDraws`、`carnivalDraw / carnivalGrand` 成就事件；碰撞占地加入 `getOuterFootprints` |
+| 乘坐时城市继续运转 | `Game.js` / `Pedestrians.js` | `_updateRide` 持续更新 `traffic / spawn / events / policeDispatch / police`；警察徒步追捕与 `_onPoliceHitPlayer` 在 `player.ride` 时跳过（不会被逮捕） |
+| 夜间摩天轮烟花成就 | `Fireworks.js` / `Achievements.js` | 乘坐摩天轮时烟花爆发通知 `ferrisFireworks` → `fun_ferris_fw`「夜空中最亮的星」 |
+| 后日谈「传奇挑战」 | `Chapters.js` / `GameMenus.js` / `Achievements.js` | 6 章通关后解锁 `CHALLENGE_CHAPTER`（Lv.15、胜 6 场、25 次特技、5 次嘉年华乘坐），头衔「港城传奇」，+¥800 / +500 EXP / +2 技能点；`chapterStatus.challenge / challengeDone / allCleared`；章节页挑战卡片 `#pf-challenge-card`；`challengeDone` 事件 → `story_challenge` 成就；不改动存档结构（写入 `chapters.completed.ch_legend_plus`） |
+
+### 4.5 验证
+
+- **Vitest 单元测试**：17 文件 **152 用例全部通过**。
+- **Playwright 端到端**：8 文件 **42 用例全部通过**（新增 `city45.spec.js` 3 用例：单车行 UI 改装扣费 / 属性 / 成就 / 持久化 / 满级 / 余额禁用；抽奖头奖与零金币拒绝、乘坐中车流推进且不被逮捕、夜间烟花成就；挑战周目解锁 / 进行中 UI / 完成奖励头衔成就 / 已完成 UI）。
+- **构建**：`pnpm build` 通过（JS 1,483.71 kB / gzip 458.61 kB、CSS 91.36 kB / gzip 18.69 kB）；子路径构建（`GITHUB_ACTIONS=true GITHUB_REPOSITORY=pelican-test/pelican-roundabout`）通过，前缀 `/pelican-roundabout/` 正确。
+- **浏览器探针**：改装面板、幸运抽奖摊位、挑战章节面板截图与运行无 console error / pageerror；新增截图 `visual-bike-upgrades.jpg`、`visual-lucky-draw.jpg`、`visual-challenge.jpg`。
+
+### 4.5 压力复测（`tests/tools/stress.mjs`，最终 4.5 构建，headless Chromium 1440×900，high 档）
+
+| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 31.7 | 31.6 | 49.3 | 427 | 1.57 M | 1.29 | 1.07（max 4.4） |
+| 100 辆车（105 车） | 30.2 | 33.1 | 48.3 | 462 | 1.70 M | 1.48 | 1.77（max 6.4） |
+| 200 个 NPC | 32.4 | 30.8 | 48.0 | 411 | 1.67 M | 1.61 | 1.11（max 4.1） |
+| 500 动态对象（Instanced） | 31.9 | 31.4 | 48.2 | 436 | 1.63 M | — | — |
+| 5 星通缉 4 警车 | 27.7 | 36.1 | 69.5 | 405 | 1.60 M | — | — |
+| 480 粒子持续 | 29.4 | 34.0 | 50.6 | 397 | 1.59 M | — | — |
+| 组合极端（200 NPC + 106 车 + 4 警车 + 479 粒子 + 6 灯） | 44.3 | 22.6 | 31.0 | 313 | 1.38 M | 1.32 | 1.37（max 2.1） |
+
+- 说明：本轮复测 `sm.render` CPU 提交 26–27 ms（4.3 为 21.7 ms、4.4 为 23–26 ms），FPS 绝对值受机器热 / 负载影响波动；模拟层（行人 ~1.3–1.6 ms、`_updatePlaying` ~1.1–1.8 ms）与 draw call / 三角面维持既有水平，新特性（改装查表、抽奖即开即用、乘坐时城市更新）未引入可测回归。全部场景 `ERRORS none`。

@@ -1,5 +1,5 @@
 import { CAR_PRICES, CAR_LABELS, VEHICLE_STATS } from '../entities/DriveCar.js';
-import { BIKE_TYPES } from './BikeTypes.js';
+import { BIKE_TYPES, BIKE_UPGRADES, BIKE_UPGRADE_ORDER } from './BikeTypes.js';
 import {
   SAVE_KEY, BACKUP_KEY, LEGACY_KEYS, SAVE_VERSION, MAX_BACKUPS, ACTIVE_SLOT_KEY,
   normalizeSlot, slotSaveKey, slotBackupKey, defaultProfile, migrateProfile, normalizeProfile,
@@ -390,6 +390,47 @@ export class Economy {
     this.data.bikes.active = id;
     this.save();
     return true;
+  }
+
+  /* ---------------- 4.5 bike upgrades ---------------- */
+
+  /** Current level (0..3) of an upgrade line on a bike type; 0 for unknown ids. */
+  bikeUpgradeLevel(typeId, key) {
+    const def = BIKE_UPGRADES[key];
+    if (!def) return 0;
+    const rec = this.data.bikes?.upgrades?.[typeId];
+    const lv = Math.floor(Number(rec?.[key]));
+    return Number.isFinite(lv) ? Math.max(0, Math.min(def.max, lv)) : 0;
+  }
+
+  /** Cost of the next level for a bike upgrade line, or null when maxed / invalid. */
+  bikeUpgradeCost(typeId, key) {
+    const def = BIKE_UPGRADES[key];
+    if (!def || !BIKE_TYPES[typeId]) return null;
+    const lv = this.bikeUpgradeLevel(typeId, key);
+    if (lv >= def.max) return null;
+    return def.costs[lv] ?? null;
+  }
+
+  /** Buy the next level of a bike upgrade line. Returns { ok, level, cost, def } or { ok: false, reason }. */
+  upgradeBike(typeId, key) {
+    if (!BIKE_TYPES[typeId]) return { ok: false, reason: '没有这款自行车' };
+    const def = BIKE_UPGRADES[key];
+    if (!def) return { ok: false, reason: '没有这项改装' };
+    if (!this.ownsBike(typeId)) return { ok: false, reason: '尚未拥有这款自行车' };
+    const lv = this.bikeUpgradeLevel(typeId, key);
+    if (lv >= def.max) return { ok: false, reason: '已满级' };
+    const cost = def.costs[lv];
+    if (!this.spend(cost)) return { ok: false, reason: '金币不足' };
+    const next = {};
+    for (const line of BIKE_UPGRADE_ORDER) {
+      const n = line === key ? lv + 1 : this.bikeUpgradeLevel(typeId, line);
+      if (n > 0) next[line] = n;
+    }
+    if (!this.data.bikes.upgrades || typeof this.data.bikes.upgrades !== 'object') this.data.bikes.upgrades = {};
+    this.data.bikes.upgrades[typeId] = next;
+    this.save();
+    return { ok: true, level: lv + 1, cost, def };
   }
 
   /* ---------------- Outfits ---------------- */

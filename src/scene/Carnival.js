@@ -5,10 +5,11 @@ import { Fireworks } from './Fireworks.js';
 /**
  * Pelican City Ride 4.2 — 海滨嘉年华 (beach carnival).
  *
- * A Ferris wheel, a carousel, two snack stalls and festive bunting on the
- * southern beach. The carnival is purely procedural (GeometryBatch), rotates
- * continuously, glows at night, and exposes ride / snack prompts to the game.
- * Ride state (player.ride) is driven through startRide / riderPose / endRide.
+ * A Ferris wheel, a carousel, snack stalls (4.5: plus a lucky-draw stall) and
+ * festive bunting on the southern beach. The carnival is purely procedural
+ * (GeometryBatch), rotates continuously, glows at night, and exposes ride /
+ * stall prompts to the game. Ride state (player.ride) is driven through
+ * startRide / riderPose / endRide.
  */
 const TAU = Math.PI * 2;
 
@@ -18,6 +19,8 @@ export const CARNIVAL = {
   stalls: [
     { id: 'cotton', x: 285.2, z: 236.6, color: 0xff8fb8, accent: 0xfff3df },
     { id: 'popcorn', x: 288.8, z: 236.6, color: 0xffc93c, accent: 0xff6b4a },
+    // 4.5: purple + gold lucky-draw stall (footprint in outerZones.js: x 291.1–293.7, z 235.5–237.7)
+    { id: 'lucky', x: 292.4, z: 236.6, color: 0x9775fa, accent: 0xffc53d },
   ],
   landmark: { x: 290.5, z: 227.0, r: 15.5 },
   prompts: [
@@ -25,8 +28,49 @@ export const CARNIVAL = {
     { id: 'carousel', kind: 'ride', label: '乘坐旋转木马', icon: 'sparkles', x: 287.0, z: 219.2, r: 2.4, price: 2 },
     { id: 'cotton', kind: 'stall', label: '买棉花糖', icon: 'heart', x: 285.2, z: 234.2, r: 2.3, price: 2 },
     { id: 'popcorn', kind: 'stall', label: '买爆米花', icon: 'star', x: 288.8, z: 234.2, r: 2.3, price: 3 },
+    { id: 'lucky', kind: 'stall', label: '幸运抽奖', icon: 'sparkles', x: 292.4, z: 234.2, r: 2.3, price: 5 },
   ],
 };
+
+/**
+ * 4.5 lucky-draw prize table (weighted, summed weight = 100; ¥5 per draw).
+ * Each prize def:
+ *   id     unique key (also the tier, ordered from common → rare)
+ *   name   display name used in the HUD toast and world floater
+ *   weight relative chance (positive integer; rollLuckyPrize normalises by the total)
+ *   coins  coins paid back via economy.addCoins(prize.coins)
+ *   xp     XP granted via game.addXp(prize.xp, 'carnival')
+ *   color  confetti / ring accent (sRGB hex)
+ */
+export const LUCKY_PRIZES = Object.freeze([
+  Object.freeze({ id: 'tiny', name: '再来一瓶汽水', weight: 30, coins: 1, xp: 2, color: 0x8be9ff }),
+  Object.freeze({ id: 'small', name: '小奖 ¥3', weight: 28, coins: 3, xp: 3, color: 0x7dffb2 }),
+  Object.freeze({ id: 'mid', name: '中奖 ¥6', weight: 22, coins: 6, xp: 5, color: 0xffd447 }),
+  Object.freeze({ id: 'big', name: '大奖 ¥12', weight: 12, coins: 12, xp: 8, color: 0xff9f5a }),
+  Object.freeze({ id: 'jackpot', name: '幸运大奖 ¥25', weight: 7, coins: 25, xp: 12, color: 0xff6ad5 }),
+  Object.freeze({ id: 'grand', name: '嘉年华头奖 ¥66', weight: 1, coins: 66, xp: 30, color: 0xb28cff }),
+]);
+
+/** Sum of LUCKY_PRIZES weights (100); exported for tests/balance checks. */
+export const LUCKY_WEIGHT_TOTAL = LUCKY_PRIZES.reduce((sum, p) => sum + p.weight, 0);
+
+/**
+ * Pure weighted draw from LUCKY_PRIZES. Draws exactly one random sample
+ * (clamped to [0, 1)) and walks the table in order:
+ *   rand() = 0 → first prize, rand() → 1 → last prize.
+ * Deterministic for a seeded rand.
+ */
+export function rollLuckyPrize(rand = Math.random) {
+  const raw = typeof rand === 'function' ? rand() : Math.random();
+  const r = Number.isFinite(raw) ? Math.min(0.999999999, Math.max(0, raw)) : 0;
+  const target = r * LUCKY_WEIGHT_TOTAL;
+  let acc = 0;
+  for (const prize of LUCKY_PRIZES) {
+    acc += prize.weight;
+    if (target < acc) return prize;
+  }
+  return LUCKY_PRIZES[LUCKY_PRIZES.length - 1];
+}
 
 export class Carnival {
   constructor(game) {
@@ -278,12 +322,35 @@ export class Carnival {
       sb.addBox(1.5, 0.46, 0.1, col, { pos: [x, 3.16, z - 0.9] });
       sb.addBox(1.56, 0.06, 0.12, yellow, { pos: [x, 3.42, z - 0.9] });
       for (let i = -2; i <= 2; i++) sb.addSphere(0.12, lamps[(i + 4) % 3], { pos: [x + i * 0.5, 2.52, z - 1.02], segments: 8 });
-      // counter dessert props
+      // counter props (cotton candy / popcorn / 4.5 lucky-draw prize wheel + gifts)
       if (st.id === 'cotton') {
         for (let i = -1; i <= 1; i++) {
           sb.addCylinder(0.03, 0.03, 0.5, cream, { pos: [x + i * 0.55, 1.52, z - 0.52], segments: 6 });
           sb.addSphere(0.2, pink, { pos: [x + i * 0.55, 1.84, z - 0.52], segments: 10, scale: [1, 1.15, 1] });
         }
+      } else if (st.id === 'lucky') {
+        // prize wheel on a gold post: purple rim, cream face, alternating slices, gold hub & pointer
+        sb.addCylinder(0.05, 0.07, 0.42, gold, { pos: [x, 1.48, z - 0.52], segments: 8 });
+        sb.addCylinder(0.42, 0.42, 0.1, purple, { pos: [x, 2.0, z - 0.52], rot: [Math.PI / 2, 0, 0], segments: 16 });
+        sb.addCylinder(0.33, 0.33, 0.06, cream, { pos: [x, 2.0, z - 0.58], rot: [Math.PI / 2, 0, 0], segments: 16 });
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * TAU;
+          sb.addBox(0.09, 0.26, 0.02, i % 2 ? pink : yellow, {
+            pos: [x + Math.cos(a) * 0.17, 2.0 + Math.sin(a) * 0.17, z - 0.63],
+            rot: [0, 0, a - Math.PI / 2],
+          });
+        }
+        sb.addSphere(0.1, gold, { pos: [x, 2.0, z - 0.66], segments: 8 });
+        sb.add(new THREE.ConeGeometry(0.1, 0.22, 4), gold, { pos: [x, 2.53, z - 0.63], rot: [0, Math.PI / 4, Math.PI] });
+        // wrapped gift boxes with gold ribbons
+        for (const [ox, col] of [[-0.82, red], [0.82, teal]]) {
+          sb.addBox(0.34, 0.3, 0.3, col, { pos: [x + ox, 1.44, z - 0.52] });
+          sb.addBox(0.36, 0.04, 0.32, gold, { pos: [x + ox, 1.59, z - 0.52] });
+          sb.addBox(0.07, 0.31, 0.04, gold, { pos: [x + ox, 1.44, z - 0.68] });
+          sb.addSphere(0.07, gold, { pos: [x + ox, 1.66, z - 0.52], segments: 6 });
+        }
+        // string of gold bulbs along the counter edge
+        for (let i = -2; i <= 2; i++) sb.addSphere(0.075, gold, { pos: [x + i * 0.5, 1.32, z - 0.9], segments: 6 });
       } else {
         sb.addBox(0.8, 0.55, 0.5, red, { pos: [x, 1.56, z - 0.52] });
         sb.addBox(0.68, 0.34, 0.56, cream, { pos: [x, 1.8, z - 0.52] });
@@ -398,11 +465,78 @@ export class Carnival {
     return best;
   }
 
-  /** F pressed on a carnival prompt: ride or buy a snack. */
+  /** F pressed on a carnival prompt: ride, lucky draw or buy a snack. */
   use(prompt) {
     if (!prompt) return false;
     if (prompt.kind === 'ride') return this.startRide(prompt.id);
+    if (prompt.kind === 'stall' && prompt.id === 'lucky') return this._luckyDraw(prompt);
     return this._buySnack(prompt);
+  }
+
+  /**
+   * 4.5: lucky-draw stall (¥5 a spin). Spends the fee, rolls LUCKY_PRIZES,
+   * pays coins + XP, bumps stats.carnivalDraws, notifies the 'carnivalDraw'
+   * achievement and scales audio / FX with the prize tier. `rand` is injectable
+   * for deterministic tests. Returns false (with the usual toast) when broke.
+   */
+  _luckyDraw(prompt, rand = Math.random) {
+    const g = this.game;
+    const price = Number.isFinite(prompt?.price) ? prompt.price : 5;
+    if (!g.economy.spend(price)) {
+      g.hud.toast({ title: '金币不够', sub: `幸运抽奖需要 ¥${price}`, icon: 'coin', variant: 'banana', duration: 1600 });
+      g.audio.sfxClick();
+      return false;
+    }
+    const prize = rollLuckyPrize(rand);
+    const tier = LUCKY_PRIZES.indexOf(prize); // 0 tiny … 5 grand
+
+    g.economy.addCoins(prize.coins);
+    if (prize.xp > 0) g.addXp?.(prize.xp, 'carnival');
+    const st = g.economy.data.stats || (g.economy.data.stats = {});
+    st.carnivalDraws = (st.carnivalDraws || 0) + 1;
+    g.economy.save();
+    g.achievements?.notify?.('carnivalDraw', 1);
+    if (prize.id === 'grand') g.achievements?.notify?.('carnivalGrand', 1);
+
+    // World anchor for confetti / floater (falls back to the stall prompt).
+    const p = g.player;
+    const fx = Number.isFinite(p?.x) ? p.x : (Number.isFinite(prompt?.x) ? prompt.x : 292.4);
+    const fz = Number.isFinite(p?.z) ? p.z : (Number.isFinite(prompt?.z) ? prompt.z : 236.6);
+    const fy = (p?.groundY || 0.12) + 1.5;
+    const hit = g._v?.hit ? g._v.hit.set(fx, fy, fz) : new THREE.Vector3(fx, fy, fz);
+
+    const accent = prize.color ?? 0xffd447;
+    g.audio.sfxCash?.();
+    if (tier >= 5) {
+      // Grand prize: full fanfare + celebration ring + confetti.
+      g.audio.sfxMissionComplete?.();
+      g.pelican?.ringBell?.();
+      g.effects?.celebrate?.(hit);
+      g.effects?.ring?.(hit, [accent, 0xffe066, 0xffffff], 3.8, 24);
+      g.effects?.confetti?.(hit, [accent, 0xffd447, 0xfff3df, 0x9775fa]);
+    } else {
+      if (tier >= 2) g.audio.sfxCollect?.(tier >= 4 ? 'golden' : 'small');
+      if (tier >= 4) g.audio.sfxPowerUp?.('shield');
+      g.effects?.confetti?.(hit, [accent, 0xfff3df, 0xffd447]);
+    }
+    g.lastHappyT = g.elapsed;
+
+    const xpText = prize.xp ? ` · +${prize.xp} EXP` : '';
+    g.hud.toast({
+      title: `幸运抽奖：${prize.name}`,
+      sub: `-¥${price} · +¥${prize.coins}${xpText}`,
+      icon: tier >= 4 ? 'trophy' : 'sparkles',
+      variant: tier >= 3 ? 'phase' : 'combo',
+      duration: tier >= 4 ? 2600 : 2000,
+    });
+    g._floaterWorld?.({
+      text: prize.name,
+      sub: `+¥${prize.coins}`,
+      variant: tier >= 4 ? 'golden' : tier >= 2 ? 'bonus' : 'score',
+      world: hit,
+      lift: tier >= 4 ? 1.6 : 1.1,
+    });
+    return true;
   }
 
   _buySnack(prompt) {

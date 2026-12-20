@@ -8,6 +8,8 @@
  *   pelican_roundabout_profile_v4   ← current profile (has `saveVersion: 4`)
  *   pelican_roundabout_profile_v2   ← legacy 2.x / 3.x profile, migrated on first load
  */
+import { BIKE_TYPES, BIKE_UPGRADE_ORDER, normalizeBikeUpgrades } from './BikeTypes.js';
+
 export const SAVE_KEY = 'pelican_roundabout_profile_v4';
 export const BACKUP_KEY = 'pelican_roundabout_profile_v4_backup';
 export const LEGACY_KEYS = ['pelican_roundabout_profile_v2'];
@@ -53,7 +55,7 @@ const STAT_NUMERIC = [
   'earned', 'spent', 'fish', 'goldenFish', 'specialFish', 'chests', 'souvenirs',
   'racesRun', 'racesWon', 'missionCount', 'taxiFares', 'taxiEarned', 'deliveries',
   'deliveryEarned', 'bestCombo', 'stunts', 'trickSpins', 'trickFlips', 'trickBestCombo',
-  'carnivalRides', 'carnivalSnacks',
+  'carnivalRides', 'carnivalSnacks', 'carnivalDraws',
 ];
 const RECORD_NUMERIC = [
   'driftBest', 'totalEarned', 'ko', 'deliveries', 'arrests', 'bailPaid', 'bestSpeed',
@@ -79,6 +81,8 @@ export function defaultStats() {
     // 4.2 street stunts & beach carnival
     stunts: 0, trickSpins: 0, trickFlips: 0, trickBestCombo: 0,
     carnivalRides: 0, carnivalSnacks: 0,
+    // 4.5 lucky draw counter (carnival)
+    carnivalDraws: 0,
   };
 }
 
@@ -104,7 +108,7 @@ export function defaultProfile() {
     stats: defaultStats(),
     _nextOwnedId: 1,
     progression: { level: 1, xp: 0, skillPoints: 0, skills: {} },
-    bikes: { owned: ['standard'], active: 'standard', ridden: { standard: true } },
+    bikes: { owned: ['standard'], active: 'standard', ridden: { standard: true }, upgrades: {} },
     collection: { chests: {}, souvenirs: {}, specialVehicles: {} },
     achievements: {}, // id -> { unlocked: true, progress, t }
     raceRecords: {}, // id -> { best, bestRank, wins, runs }
@@ -201,10 +205,22 @@ export function normalizeProfile(input) {
   const bk = isObj(p.bikes) ? p.bikes : {};
   const ownedBikes = Array.isArray(bk.owned) ? bk.owned.filter((x) => typeof x === 'string') : ['standard'];
   if (!ownedBikes.includes('standard')) ownedBikes.unshift('standard');
+  // 4.5: per-bike upgrade levels (map: bike type id → { frame, tires, fork }, 0..3, sparse)
+  const bikeUpgrades = {};
+  if (isObj(bk.upgrades)) {
+    for (const [typeId, raw] of Object.entries(bk.upgrades)) {
+      if (!BIKE_TYPES[typeId] || !isObj(raw)) continue;
+      const lv = normalizeBikeUpgrades(raw);
+      const kept = {};
+      for (const line of BIKE_UPGRADE_ORDER) if (lv[line] > 0) kept[line] = lv[line];
+      if (Object.keys(kept).length) bikeUpgrades[typeId] = kept;
+    }
+  }
   out.bikes = {
     owned: [...new Set(ownedBikes)],
     active: typeof bk.active === 'string' && ownedBikes.includes(bk.active) ? bk.active : 'standard',
     ridden: isObj(bk.ridden) ? { ...bk.ridden } : { standard: true },
+    upgrades: bikeUpgrades,
   };
   if (!out.bikes.ridden.standard) out.bikes.ridden.standard = true;
   // collection

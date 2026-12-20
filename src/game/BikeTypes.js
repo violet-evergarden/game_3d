@@ -124,15 +124,75 @@ export function bikeType(id) {
 }
 
 /**
- * Apply progression multipliers + per-bike stats into the effective values used
- * by the player physics.
+ * 4.5 — bicycle upgrade system: 3 lines × 3 levels, bought per bike type.
+ * Each level multiplies the matching resolved stats; `costs[i]` is the price
+ * of going from level i to i + 1.
  */
-export function resolveBikeStats(typeId, mods = {}) {
+export const BIKE_UPGRADE_MAX = 3;
+
+export const BIKE_UPGRADES = {
+  frame: {
+    id: 'frame', key: 'frame', name: '轻量车架',
+    desc: '轻量化车架：每级极速、冲刺与巡航速度 +5%',
+    perLevel: '极速 / 冲刺 / 巡航 +5%',
+    max: 3, costs: [120, 240, 420], icon: 'bolt', color: '#ffd447',
+  },
+  tires: {
+    id: 'tires', key: 'tires', name: '抓地轮胎',
+    desc: '高抓地胎面：每级转向操控 +6%',
+    perLevel: '转向操控 +6%',
+    max: 3, costs: [100, 200, 360], icon: 'shield', color: '#39d98a',
+  },
+  fork: {
+    id: 'fork', key: 'fork', name: '特技避震前叉',
+    desc: '特技避震前叉：每级跳跃 +6%、空中速度 +5%',
+    perLevel: '跳跃 +6% · 空中速度 +5%',
+    max: 3, costs: [110, 220, 380], icon: 'sparkles', color: '#7ad7ff',
+  },
+};
+
+export const BIKE_UPGRADE_ORDER = ['frame', 'tires', 'fork'];
+
+const clampLevel = (v) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? Math.max(0, Math.min(BIKE_UPGRADE_MAX, n)) : 0;
+};
+
+/** Coerce an arbitrary upgrade record into `{ frame, tires, fork }` clamped to 0..3. */
+export function normalizeBikeUpgrades(u) {
+  const src = u && typeof u === 'object' && !Array.isArray(u) ? u : {};
+  return {
+    frame: clampLevel(src.frame),
+    tires: clampLevel(src.tires),
+    fork: clampLevel(src.fork),
+  };
+}
+
+/** Upgrade levels for one bike type out of the profile map `bikes.upgrades[typeId]`. */
+export function bikeUpgradeLevels(upgrades, typeId) {
+  const map = upgrades && typeof upgrades === 'object' && !Array.isArray(upgrades) ? upgrades : {};
+  return normalizeBikeUpgrades(map[typeId]);
+}
+
+/**
+ * Apply per-bike stats + progression skill multipliers + owned bike upgrades
+ * into the effective values used by the player physics.
+ *
+ * `upgrades` is the optional per-bike record `{ frame, tires, fork }` (levels
+ * 0..3, clamped); omitting it keeps the pre-4.5 behaviour exactly.
+ */
+export function resolveBikeStats(typeId, mods = {}, upgrades = {}) {
   const t = bikeType(typeId);
-  const spdMul = mods.bikeSpeedMul ?? 1;
-  const turnMul = mods.bikeTurnMul ?? 1;
-  const jumpMul = (mods.bikeJumpMul ?? 1) * (mods.jumpMul ?? 1);
-  const airMul = (mods.airMul ?? 1) * (mods.bikeJumpMul ?? 1);
+  const m = mods || {};
+  const up = normalizeBikeUpgrades(upgrades);
+  const upFrame = 1 + 0.05 * up.frame;
+  const upTires = 1 + 0.06 * up.tires;
+  const upForkJump = 1 + 0.06 * up.fork;
+  const upForkAir = 1 + 0.05 * up.fork;
+  const spdMul = (m.bikeSpeedMul ?? 1) * upFrame;
+  const turnMul = (m.bikeTurnMul ?? 1) * upTires;
+  const jumpMul = (m.bikeJumpMul ?? 1) * (m.jumpMul ?? 1) * upForkJump;
+  const airMul = (m.airMul ?? 1) * (m.bikeJumpMul ?? 1) * upForkAir;
   return {
     id: t.id,
     name: t.name,
