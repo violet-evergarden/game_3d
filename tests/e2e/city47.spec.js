@@ -91,8 +91,8 @@ test.describe('Pelican City Ride 4.7 — melee weapons, beach stunt challenge & 
     expect(res.start.attack).toBe('出拳');
     expect(res.start.key).toBe('J');
     expect(res.locker.open).toBe(true);
-    expect(res.locker.cards).toBe(4);
-    expect(res.locker.buys).toEqual(['bat', 'crowbar', 'stunRod']);
+    expect(res.locker.cards).toBe(5); // 4.8: slingshot joins the locker
+    expect(res.locker.buys).toEqual(['bat', 'slingshot', 'crowbar', 'stunRod']);
     expect(res.locker.batOff).toBe(false);
     expect(res.locker.stunOff).toBe(true); // 540 starting coins can't afford the ¥680 stun rod
     expect(res.bat.weapon.owned).toEqual(['fists', 'bat']);
@@ -280,8 +280,8 @@ test.describe('Pelican City Ride 4.7 — melee weapons, beach stunt challenge & 
     expect(finished.active).toBe(false);
     expect(finished.hud).toBe(false);
     expect(finished.attack).toBe('出拳');
-    // 2nd + 3rd perfect: +24 coins; three-ring bonus +10; achievements +50 +120
-    expect(finished.coins).toBe(beforeRest.coins + 24 + 10 + 50 + 120);
+    // 2nd + 3rd perfect: +24 coins; three-ring bonus +10; achievements +50 (fun_rings) +120 (fun_rings3) +160 (4.8 fun_ring_perfect)
+    expect(finished.coins).toBe(beforeRest.coins + 24 + 10 + 50 + 120 + 160);
     expect(finished.stats).toEqual({ games: 1, rings: 3, perfects: 3 });
     expect(finished.ach).toEqual([true, true]);
     expect(finished.lvl > beforeRest.lvl || finished.xp > beforeRest.xp).toBe(true);

@@ -3,6 +3,7 @@ import {
   WEAPONS,
   WEAPON_ORDER,
   weaponDef,
+  isRangedWeapon,
   normalizeWeapons,
   ownedWeaponIds,
   cycleWeapon,
@@ -11,8 +12,8 @@ import {
 import { ICONS } from '../../src/ui/icons.js';
 
 describe('weapon definitions', () => {
-  it('exposes four valid weapons in canonical order', () => {
-    expect(WEAPON_ORDER).toEqual(['fists', 'bat', 'crowbar', 'stunRod']);
+  it('exposes five valid weapons in canonical order', () => {
+    expect(WEAPON_ORDER).toEqual(['fists', 'bat', 'slingshot', 'crowbar', 'stunRod']);
     expect(Object.keys(WEAPONS).sort()).toEqual(WEAPON_ORDER.slice().sort());
 
     const ids = new Set();
@@ -25,7 +26,7 @@ describe('weapon definitions', () => {
       expect(typeof def.name).toBe('string');
       expect(def.name.length).toBeGreaterThan(0);
       expect(typeof def.sub).toBe('string');
-      expect(def.sub.startsWith('近战')).toBe(true);
+      expect(def.sub.startsWith(id === 'slingshot' ? '远程' : '近战')).toBe(true);
       expect(typeof def.desc).toBe('string');
       expect(def.desc.length).toBeGreaterThan(0);
       expect(typeof def.icon).toBe('string');
@@ -37,13 +38,20 @@ describe('weapon definitions', () => {
       expect(def.halfAngle).toBeGreaterThan(0);
       expect(def.knock).toBeGreaterThan(0);
       expect(def.stun).toBeGreaterThanOrEqual(0);
+      if (id === 'slingshot') {
+        expect(def.ranged).toBe(true);
+        expect(def.projectileSpeed).toBeGreaterThan(0);
+      } else {
+        expect(def.ranged).toBeUndefined();
+      }
     }
   });
 
-  it('matches the 4.7 balance table', () => {
+  it('matches the 4.8 balance table', () => {
     const rows = [
       ['fists', 0, 1, 0.34, 2.3, 0.95, 3.6, 0],
       ['bat', 240, 2, 0.50, 2.9, 1.00, 6.0, 0],
+      ['slingshot', 360, 2, 0.55, 20, 0.35, 2.5, 0.35],
       ['crowbar', 420, 3, 0.62, 2.8, 0.92, 7.5, 0],
       ['stunRod', 680, 2, 0.40, 2.6, 0.95, 2.2, 1.4],
     ];
@@ -57,12 +65,20 @@ describe('weapon definitions', () => {
       expect(def.knock).toBe(knock);
       expect(def.stun).toBe(stun);
     }
+    expect(WEAPONS.slingshot.ranged).toBe(true);
+    expect(WEAPONS.slingshot.projectileSpeed).toBe(26);
+    expect(WEAPONS.slingshot.name).toBe('弹弓');
+    expect(WEAPONS.slingshot.icon).toBe('slingshot');
+    expect(WEAPONS.slingshot.desc).toContain('远程');
     // progression sanity: pricier weapons hit harder / reach further or stun
     expect(WEAPONS.bat.damage).toBeGreaterThan(WEAPONS.fists.damage);
     expect(WEAPONS.crowbar.damage).toBeGreaterThan(WEAPONS.bat.damage);
+    expect(WEAPONS.slingshot.range).toBeGreaterThan(WEAPONS.bat.range);
     expect(WEAPONS.stunRod.stun).toBeGreaterThan(0);
-    expect(WEAPONS.bat.price).toBeLessThan(WEAPONS.crowbar.price);
+    expect(WEAPONS.bat.price).toBeLessThan(WEAPONS.slingshot.price);
+    expect(WEAPONS.slingshot.price).toBeLessThan(WEAPONS.crowbar.price);
     expect(WEAPONS.crowbar.price).toBeLessThan(WEAPONS.stunRod.price);
+    expect(WEAPON_ORDER.map((id) => WEAPONS[id].price)).toEqual([0, 240, 360, 420, 680]);
   });
 
   it('references icons that exist in the icon set', () => {
@@ -74,7 +90,26 @@ describe('weapon definitions', () => {
     }
     expect(ICONS.bat).toBeTruthy();
     expect(ICONS.crowbar).toBeTruthy();
+    expect(ICONS.slingshot).toBeTruthy();
     expect(ICONS.bat).not.toBe(ICONS.crowbar);
+    expect(ICONS.slingshot).not.toBe(ICONS.bat);
+    expect(ICONS.slingshot).not.toBe(ICONS.crowbar);
+  });
+});
+
+describe('isRangedWeapon', () => {
+  it('is true only for ranged weapon defs / ids', () => {
+    expect(isRangedWeapon(WEAPONS.slingshot)).toBe(true);
+    expect(isRangedWeapon('slingshot')).toBe(true);
+    for (const id of ['fists', 'bat', 'crowbar', 'stunRod']) {
+      expect(isRangedWeapon(WEAPONS[id])).toBe(false);
+      expect(isRangedWeapon(id)).toBe(false);
+    }
+    expect(isRangedWeapon({ ranged: true })).toBe(true);
+    expect(isRangedWeapon({ ranged: 1 })).toBe(false);
+    for (const junk of [null, undefined, '', 'nope', 0, 42, true, [], {}, () => {}]) {
+      expect(isRangedWeapon(junk)).toBe(false);
+    }
   });
 });
 
@@ -121,6 +156,10 @@ describe('normalizeWeapons', () => {
   });
 
   it('sorts owned ids into WEAPON_ORDER and keeps a valid active weapon', () => {
+    expect(normalizeWeapons({ owned: ['stunRod', 'crowbar', 'slingshot', 'fists', 'bat'], active: 'slingshot' })).toEqual({
+      owned: ['fists', 'bat', 'slingshot', 'crowbar', 'stunRod'],
+      active: 'slingshot',
+    });
     expect(normalizeWeapons({ owned: ['stunRod', 'crowbar', 'fists', 'bat'], active: 'crowbar' })).toEqual({
       owned: ['fists', 'bat', 'crowbar', 'stunRod'],
       active: 'crowbar',
@@ -128,6 +167,27 @@ describe('normalizeWeapons', () => {
     expect(normalizeWeapons({ owned: ['stunRod', 'bat'], active: 'stunRod' })).toEqual({
       owned: ['fists', 'bat', 'stunRod'],
       active: 'stunRod',
+    });
+  });
+
+  it('keeps old 4.7 saves without slingshot working and accepts slingshot in new saves', () => {
+    const oldSave = { owned: ['fists', 'bat', 'crowbar', 'stunRod'], active: 'stunRod' };
+    const snapshot = JSON.parse(JSON.stringify(oldSave));
+    expect(normalizeWeapons(oldSave)).toEqual({
+      owned: ['fists', 'bat', 'crowbar', 'stunRod'],
+      active: 'stunRod',
+    });
+    expect(oldSave).toEqual(snapshot); // never mutates the old save
+    // Slingshot is never invented for an old save.
+    expect(normalizeWeapons(oldSave).owned).not.toContain('slingshot');
+    // New save owning slingshot keeps it in price order, even if active is slingshot.
+    expect(normalizeWeapons(['slingshot', 'bat'])).toEqual({
+      owned: ['fists', 'bat', 'slingshot'],
+      active: 'fists',
+    });
+    expect(normalizeWeapons({ owned: ['slingshot'], active: 'slingshot' })).toEqual({
+      owned: ['fists', 'slingshot'],
+      active: 'slingshot',
     });
   });
 
@@ -166,10 +226,14 @@ describe('normalizeWeapons', () => {
 
 describe('ownedWeaponIds', () => {
   it('returns canonically ordered ids starting with fists', () => {
+    expect(ownedWeaponIds({ owned: ['stunRod', 'crowbar', 'slingshot', 'bat', 'fists'], active: 'bat' })).toEqual([
+      'fists', 'bat', 'slingshot', 'crowbar', 'stunRod',
+    ]);
     expect(ownedWeaponIds({ owned: ['stunRod', 'bat', 'fists', 'crowbar'], active: 'bat' })).toEqual([
       'fists', 'bat', 'crowbar', 'stunRod',
     ]);
     expect(ownedWeaponIds({ owned: ['crowbar', 'bat'] })).toEqual(['fists', 'bat', 'crowbar']);
+    expect(ownedWeaponIds({ owned: ['slingshot', 'bat'] })).toEqual(['fists', 'bat', 'slingshot']);
     expect(ownedWeaponIds({ owned: ['bat', 'bat'] })).toEqual(['fists', 'bat']);
   });
 
@@ -196,6 +260,29 @@ describe('cycleWeapon', () => {
     expect(w.active).toBe('fists');
     // owned untouched
     expect(w.owned).toEqual(['crowbar', 'fists', 'bat']);
+  });
+
+  it('cycles through all five weapons including the slingshot', () => {
+    const w = { owned: ['fists', 'bat', 'slingshot', 'crowbar', 'stunRod'], active: 'fists' };
+    expect(cycleWeapon(w, 1)).toBe('bat');
+    expect(cycleWeapon(w, 1)).toBe('slingshot');
+    expect(cycleWeapon(w, 1)).toBe('crowbar');
+    expect(cycleWeapon(w, 1)).toBe('stunRod');
+    expect(cycleWeapon(w, 1)).toBe('fists');
+    expect(cycleWeapon(w, -1)).toBe('stunRod');
+    expect(cycleWeapon(w, -1)).toBe('crowbar');
+    expect(cycleWeapon(w, -1)).toBe('slingshot');
+    expect(cycleWeapon(w, -1)).toBe('bat');
+    expect(cycleWeapon(w, -1)).toBe('fists');
+    expect(w.active).toBe('fists');
+  });
+
+  it('cycles an old save without slingshot and skips unowned slingshot', () => {
+    const oldSave = { owned: ['fists', 'bat', 'crowbar', 'stunRod'], active: 'bat' };
+    expect(cycleWeapon(oldSave, 1)).toBe('crowbar');
+    const withSlingshot = { owned: ['bat', 'slingshot'], active: 'bat' };
+    expect(cycleWeapon(withSlingshot, 1)).toBe('slingshot');
+    expect(cycleWeapon(withSlingshot, 1)).toBe('fists');
   });
 
   it('cycles backward with a negative dir and wraps the other way', () => {
@@ -273,6 +360,15 @@ describe('weaponStatsText', () => {
     expect(weaponStatsText(WEAPONS.bat)).not.toContain('麻痹');
   });
 
+  it('uses 射程 instead of 距离 for the ranged slingshot', () => {
+    expect(weaponStatsText(WEAPONS.slingshot)).toBe('伤害 2 · 冷却 0.55s · 射程 20m · 麻痹 0.35s');
+    expect(weaponStatsText('slingshot')).toBe('伤害 2 · 冷却 0.55s · 射程 20m · 麻痹 0.35s');
+    expect(weaponStatsText(WEAPONS.slingshot)).not.toContain('距离');
+    // Melee weapons keep 距离.
+    expect(weaponStatsText(WEAPONS.stunRod)).toContain('距离');
+    expect(weaponStatsText(WEAPONS.fists)).not.toContain('射程');
+  });
+
   it('resolves id strings and falls back to fists for junk', () => {
     expect(weaponStatsText('stunRod')).toBe('伤害 2 · 冷却 0.4s · 距离 2.6m · 麻痹 1.4s');
     expect(weaponStatsText('crowbar')).toBe('伤害 3 · 冷却 0.62s · 距离 2.8m');
@@ -285,6 +381,12 @@ describe('weaponStatsText', () => {
   it('uses custom fields when a plain def object is passed', () => {
     expect(weaponStatsText({ damage: 5, cooldown: 1.2, range: 4, stun: 0.8 })).toBe(
       '伤害 5 · 冷却 1.2s · 距离 4m · 麻痹 0.8s',
+    );
+    expect(weaponStatsText({ damage: 4, cooldown: 0.9, range: 15, stun: 0, ranged: true })).toBe(
+      '伤害 4 · 冷却 0.9s · 射程 15m',
+    );
+    expect(weaponStatsText({ damage: 4, cooldown: 0.9, range: 15, ranged: 1 })).toBe(
+      '伤害 4 · 冷却 0.9s · 距离 15m',
     );
   });
 });

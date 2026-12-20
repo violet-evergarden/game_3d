@@ -8,6 +8,7 @@ import { JOBS } from '../game/JobsManager.js';
 import { CHEST_DEFS, SOUVENIR_DEFS, SPECIAL_VEHICLE_DEFS, FISH_BOOK } from '../game/Collectibles.js';
 import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER, BIKE_UPGRADES, BIKE_UPGRADE_ORDER, bikeUpgradeLevels, resolveBikeStats } from '../game/BikeTypes.js';
 import { SAVE_VERSION, SLOT_COUNT } from '../game/saveData.js';
+import { SLOT_NAME_MAX } from '../game/SaveSystem.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
 import { WEAPON_ORDER, weaponDef, weaponStatsText } from '../game/Weapons.js';
 import { iconSvg, hydrateIcons } from './icons.js';
@@ -187,6 +188,7 @@ export class GameMenus {
     const swatch = {
       fists: { bg: 'linear-gradient(135deg, #fb923c, #ef4444)', fg: '#fff7ed' },
       bat: { bg: 'linear-gradient(135deg, #f59e0b, #92400e)', fg: '#fff3d6' },
+      slingshot: { bg: 'linear-gradient(135deg, #34d399, #065f46)', fg: '#ecfdf5' },
       crowbar: { bg: 'linear-gradient(135deg, #94a3b8, #334155)', fg: '#f1f5f9' },
       stunRod: { bg: 'linear-gradient(135deg, #38bdf8, #6366f1)', fg: '#f0f9ff' },
     };
@@ -213,7 +215,7 @@ export class GameMenus {
         <div class="o-act">${act}</div>
       </div>`;
     }).join('');
-    this._show('weapons', '五金工具柜 · 近战武器', '修车厂工具墙 —— 购买并装备近战武器，出门按 Q 或点击右下武器芯片切换', `<div class="o-list">${cards}</div>`);
+    this._show('weapons', '五金工具柜 · 武器', '修车厂工具墙 —— 购买并装备近战 / 远程武器，出门按 Q 或点击右下武器芯片切换', `<div class="o-list">${cards}</div>`);
     hydrateIcons(this.bodyEl);
     this.bodyEl.querySelectorAll('button[data-w]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -312,7 +314,7 @@ export class GameMenus {
     }).join('');
 
     this._show('garage', '地下车库 · 车行', '提车、改装升级、购买新车与单车——全部自动保存', `
-      <div class="pf-save-row" style="margin-bottom:10px"><button class="v2-btn ghost" data-g="weapons" type="button">工具柜 · 近战武器</button></div>
+      <div class="pf-save-row" style="margin-bottom:10px"><button class="v2-btn ghost" data-g="weapons" type="button">工具柜 · 武器商店</button></div>
       <h3 class="v2-h">我的车库</h3><div class="g-grid">${ownedHtml}</div>
       <h3 class="v2-h">车行 · 购车</h3><div class="s-grid">${shopHtml}</div>
       <h3 class="v2-h">单车行 · 10 种自行车</h3><div class="pf-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${bikeHtml}</div>`);
@@ -453,7 +455,7 @@ export class GameMenus {
     else if (tab === 'achievements') { title = '城市成就'; html = this._profileAchievementsHtml(); }
     else if (tab === 'races') { title = '城市竞速联赛'; sub = '6 项正式比赛 · AI 对手 · 实时排名 · 计时与奖励'; html = this._profileRacesHtml(); }
     else if (tab === 'jobs') { title = '城市职业介绍所'; sub = '出租车司机 · 快递配送 —— 真实接单、载客 / 取送、计时与奖励'; html = this._profileJobsHtml(); }
-    else if (tab === 'save') { title = '存档管理'; sub = `版本化存档 v${SAVE_VERSION} · 支持导出 / 导入与旧版迁移`; html = this._profileSaveHtml(); }
+    else if (tab === 'save') { title = '存档管理'; sub = `版本化存档 v${SAVE_VERSION} · 支持槽位重命名 · 导出 / 导入与旧版迁移`; html = this._profileSaveHtml(); }
     this._show('profile', title, sub, `${tabBar}<div class="pf-body">${html}</div>`);
     this.bodyEl.querySelectorAll('[data-pf-tab]').forEach((btn) => {
       btn.addEventListener('click', () => { g.audio.sfxClick(); this.openProfile(btn.dataset.pfTab); });
@@ -475,6 +477,16 @@ export class GameMenus {
         reader.readAsText(f);
       });
     }
+    // 4.8: inline slot rename inputs — save on Enter and keep gameplay hotkeys from firing while typing
+    this.bodyEl.querySelectorAll('input.pf-slot-name').forEach((input) => {
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault();
+          this._profileAction('rename-slot', input.dataset.slot, null);
+        }
+      });
+    });
   }
 
   _profileGrowthHtml() {
@@ -721,12 +733,17 @@ export class GameMenus {
       const n = i + 1;
       const cur = n === eco.slot;
       const info = cur ? live : (eco.slotInfo(n) || { slot: n, exists: false, level: 0, coins: 0, title: '', missions: 0, achievements: 0 });
+      const name = g.saveSystem?.slotName?.(n) || `槽位 ${n}`;
       const sum = info.exists
         ? `Lv.${info.level} · ${fmt(info.coins)}${info.title ? ` · 头衔「${esc(info.title)}」` : ''} · ${info.missions} 个任务 · ${info.achievements} 项成就`
         : '空槽位 · 新档从 Lv.1 / ¥500 开始';
       return `<div class="pf-slot ${cur ? 'current' : ''} ${info.exists ? '' : 'empty'}" data-slot="${n}">
-        <div class="pf-slot-head"><b>槽位 ${n}</b>${cur ? '<span class="pf-slot-badge">当前</span>' : ''}</div>
+        <div class="pf-slot-head"><b title="槽位 ${n}">${esc(name)}</b>${cur ? '<span class="pf-slot-badge">当前</span>' : ''}</div>
         <small>${sum}</small>
+        <div class="pf-slot-rename" style="display:flex;gap:5px;align-items:center">
+          <input class="pf-slot-name" data-slot="${n}" type="text" maxlength="${SLOT_NAME_MAX}" value="${esc(name)}" placeholder="槽位 ${n}" aria-label="槽位 ${n} 名称" autocomplete="off" spellcheck="false" style="flex:1;min-width:0;width:100%;padding:4px 7px;border-radius:8px;border:1.5px solid rgba(255,255,255,.16);background:rgba(4,10,18,.6);color:#dce9f7;font-family:inherit;font-size:11px;font-weight:700;box-sizing:border-box" />
+          <button type="button" class="v2-btn sm ghost" data-pf-act="rename-slot" data-id="${n}" style="flex-shrink:0;padding:4px 8px;font-size:11px">改名</button>
+        </div>
         <div class="pf-slot-acts">
           <button class="v2-btn sm ${cur ? 'off' : 'ghost'}" data-pf-act="slot-switch" data-id="${n}" ${cur ? 'disabled' : ''}>${cur ? '当前槽位' : info.exists ? '切换' : '新建并切换'}</button>
           ${cur ? '<button class="v2-btn sm warn" data-pf-act="slot-reset">重置本槽位</button>' : ''}
@@ -827,6 +844,13 @@ export class GameMenus {
       const done = () => g.hud.toast({ title: '已复制到剪贴板', sub: '妥善保存这份存档文本吧', icon: 'check', variant: 'combo', duration: 1800 });
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => { if (ta) { ta.select(); document.execCommand?.('copy'); done(); } });
       else if (ta) { ta.select(); document.execCommand?.('copy'); done(); }
+    } else if (act === 'rename-slot') {
+      const slot = Number(id);
+      const input = this.bodyEl?.querySelector(`input.pf-slot-name[data-slot="${slot}"]`);
+      const name = g.saveSystem.setSlotName(slot, input ? input.value : '');
+      g.audio?.sfxButton?.();
+      this.openProfile('save');
+      g.hud.toast({ title: '槽位已改名', sub: `槽位 ${slot}：${name}`, icon: 'check', variant: 'combo', duration: 2000 });
     } else if (act === 'slot-switch') {
       const target = Number(id);
       if (target === g.economy.slot) { g.audio.sfxClick(); return; }

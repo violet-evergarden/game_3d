@@ -60,6 +60,8 @@ const STAT_NUMERIC = [
   // 4.7 weapons, beach stunt challenge & carnival ring toss
   'weaponKos', 'stuntChallenges', 'stuntChallengeBest',
   'ringTossGames', 'ringTossRings', 'ringTossPerfects',
+  // 4.8 shield damage absorption (stuntChallengeBests is normalised separately as a whitelisted object)
+  'shieldAbsorbed',
 ];
 const RECORD_NUMERIC = [
   'driftBest', 'totalEarned', 'ko', 'deliveries', 'arrests', 'bailPaid', 'bestSpeed',
@@ -90,7 +92,36 @@ export function defaultStats() {
     // 4.7 weapons, beach stunt challenge & carnival ring toss
     weaponKos: 0, stuntChallenges: 0, stuntChallengeBest: 0,
     ringTossGames: 0, ringTossRings: 0, ringTossPerfects: 0,
+    // 4.8 three-site stunt challenge bests (beach / quay / court) & shield absorption
+    stuntChallengeBests: { beach: 0, quay: 0, court: 0 },
+    shieldAbsorbed: 0,
   };
+}
+
+/** Whitelist keys for per-site stunt challenge best scores (4.8). */
+export const STUNT_CHALLENGE_SITES = ['beach', 'quay', 'court'];
+
+/**
+ * Normalise `stats.stuntChallengeBests` into `{ beach, quay, court }`.
+ * Only the whitelisted keys survive; non-numeric / missing / negative / malformed
+ * values fall back to 0 (booleans, null, arrays and objects are rejected).
+ */
+export function normalizeStuntChallengeBests(raw) {
+  const src = isObj(raw) ? raw : {};
+  const toScore = (v) => {
+    if (typeof v === 'number') return Number.isFinite(v) ? Math.max(0, v) : 0;
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(0, n) : 0;
+    }
+    return 0;
+  };
+  const out = {};
+  for (const site of STUNT_CHALLENGE_SITES) {
+    const v = Object.prototype.hasOwnProperty.call(src, site) ? src[site] : 0;
+    out[site] = toScore(v);
+  }
+  return out;
 }
 
 export function defaultRecords() {
@@ -192,6 +223,8 @@ export function normalizeProfile(input) {
   if (out.records.raceBest != null) out.records.raceBest = Number.isFinite(Number(out.records.raceBest)) ? Number(out.records.raceBest) : null;
   out.stats = { ...defaultStats(), ...(isObj(p.stats) ? p.stats : {}) };
   for (const k of STAT_NUMERIC) out.stats[k] = num(out.stats[k], 0);
+  // 4.8: per-site stunt challenge bests are a whitelisted object, never coerced as a scalar
+  out.stats.stuntChallengeBests = normalizeStuntChallengeBests(out.stats.stuntChallengeBests);
   if (!isObj(out.stats.raceWins)) out.stats.raceWins = {};
   if (!isObj(out.stats.visits)) out.stats.visits = {};
   // 4.3: crossroads were stored under the legacy `stats.visited` key; fold them into `stats.visits`

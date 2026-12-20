@@ -73,6 +73,11 @@ export const ACHIEVEMENTS = [
   A('cmb_bat', 'combat', '棍法初成', '用棒球棍击倒 1 个街头混混', 'koBat', 1, { coins: 60, xp: 40, icon: 'bat' }),
   A('cmb_crowbar', 'combat', '撬棍大师', '用撬棍击倒 5 个街头混混', 'koCrowbar', 5, { coins: 150, xp: 110, icon: 'crowbar' }),
   A('cmb_rod', 'combat', '电光火石', '用电击棍击倒 1 个街头混混', 'koRod', 1, { coins: 80, xp: 50, icon: 'bolt' }),
+  // 4.8 slingshot, full armory & shield absorption
+  A('cmb_sling1', 'combat', '弹弓初体验', '用弹弓击倒 1 个街头混混', 'koSlingshot', 1, { coins: 60, xp: 40, icon: 'slingshot' }),
+  A('cmb_sling10', 'combat', '弹弓达人', '用弹弓击倒 10 个街头混混', 'koSlingshot', 10, { coins: 180, xp: 130, icon: 'slingshot' }),
+  A('cmb_all_weapons', 'combat', '武器收藏家', '拥有全部 4 件可购买武器（棒球棍 / 弹弓 / 撬棍 / 电击棍）', 'weaponBuy', 4, { coins: 220, xp: 160, icon: 'trophy' }),
+  A('cmb_shield100', 'combat', '铜墙铁壁', '用护盾累计吸收 100 点伤害', 'shieldAbsorb', 100, { coins: 150, xp: 100, icon: 'shield' }),
 
   /* ------------------------------ 收集 collect ----------------------------- */
   A('col_fish10', 'collect', '小鱼收集者', '累计收集 10 条鱼', 'fish', 10, { coins: 40, xp: 25, icon: 'fish' }),
@@ -115,6 +120,9 @@ export const ACHIEVEMENTS = [
   // 4.7 beach stunt combo challenge
   A('st_challenge', 'stunt', '特技挑战者', '完成 1 次海滩特技挑战', 'stuntChallenge', 1, { coins: 80, xp: 60, icon: 'sparkles' }),
   A('st_challenge_gold', 'stunt', '金牌特技王', '在海滩特技挑战中拿到金牌（32 分）', 'stuntChallengeGold', 1, { coins: 200, xp: 150, sp: 1, icon: 'trophy' }),
+  // 4.8 three-site stunt challenges
+  A('st_challenge_3', 'stunt', '特技挑战常客', '累计完成 3 次特技挑战（任意站点）', 'stuntChallenge', 3, { coins: 140, xp: 100, icon: 'medal' }),
+  A('st_challenge_all', 'stunt', '三地挑战王', '完成沙滩 / 码头 / 球场三处特技挑战', 'stuntChallengeAll', 1, { coins: 300, xp: 220, sp: 1, icon: 'crown' }),
 
   /* ------------------------------ 休闲 fun (4.2) ----------------------------- */
   A('fun_ferris', 'fun', '云端眺望', '乘坐一次海滨嘉年华的摩天轮', 'ferrisRide', 1, { coins: 50, xp: 35, icon: 'trophy' }),
@@ -126,6 +134,9 @@ export const ACHIEVEMENTS = [
   // 4.7 carnival ring toss
   A('fun_rings', 'fun', '套圈新人', '在海滨嘉年华玩 1 次幸运套圈', 'ringTossPlay', 1, { coins: 50, xp: 35, icon: 'sparkles' }),
   A('fun_rings3', 'fun', '三环全中', '在幸运套圈单局套中全部 3 个圈', 'ringTossAll', 1, { coins: 120, xp: 80, icon: 'trophy' }),
+  // 4.8 lucky draw regular & perfect ring toss trio
+  A('fun_draw10', 'fun', '抽奖常客', '累计在幸运抽奖摊抽奖 10 次', 'carnivalDraw', 10, { coins: 120, xp: 90, icon: 'sparkles' }),
+  A('fun_ring_perfect', 'fun', '完美三连', '在幸运套圈单局投出 3 个完美套圈', 'ringTossPerfect3', 1, { coins: 160, xp: 110, icon: 'trophy' }),
 
   /* ------------------------------ 章节 story (4.2) --------------------------- */
   A('story_ch1', 'story', '城市新人', '完成第 1 章「新手上路」', 'chapter', 1, { coins: 80, xp: 40, icon: 'flag' }),

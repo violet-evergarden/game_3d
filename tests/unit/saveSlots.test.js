@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Economy } from '../../src/game/Economy.js';
 import { SaveSystem } from '../../src/game/SaveSystem.js';
 import {
+  SLOT_NAMES_KEY, SLOT_NAME_MAX, defaultSlotName, sanitizeSlotName, slotFileSegment,
+} from '../../src/game/SaveSystem.js';
+import {
   SAVE_KEY, BACKUP_KEY, ACTIVE_SLOT_KEY, LEGACY_KEYS, SLOT_COUNT, MAX_BACKUPS,
   normalizeSlot, slotSaveKey, slotBackupKey,
 } from '../../src/game/saveData.js';
@@ -300,5 +303,162 @@ describe('SaveSystem.switchSlot & restoreBackup(index) (4.4)', () => {
     const { game } = makeGame(eco);
     const ss = new SaveSystem(game);
     expect(() => ss.restoreBackup()).toThrow(/没有可用的自动备份/);
+  });
+});
+
+describe('SaveSystem slot names (4.8)', () => {
+  it('defaults to 槽位 N, stores sanitized names per slot and persists to localStorage', () => {
+    const ss = new SaveSystem({});
+    expect(SLOT_NAMES_KEY).toBe('pelican_roundabout_slot_names_v1');
+    expect(SLOT_NAME_MAX).toBe(12);
+    expect(defaultSlotName(1)).toBe('槽位 1');
+    expect(defaultSlotName(99)).toBe('槽位 1');
+    expect(ss.slotName(1)).toBe('槽位 1');
+    expect(ss.slotName(2)).toBe('槽位 2');
+    expect(ss.slotName(3)).toBe('槽位 3');
+    expect(ss.slotNames()).toEqual({ 1: '槽位 1', 2: '槽位 2', 3: '槽位 3' });
+
+    // set / read / independent slots
+    expect(ss.setSlotName(2, '海滨大道')).toBe('海滨大道');
+    expect(ss.slotName(2)).toBe('海滨大道');
+    expect(ss.slotName('2')).toBe('海滨大道');
+    expect(ss.slotName(1)).toBe('槽位 1');
+    expect(ss.slotName(3)).toBe('槽位 3');
+    expect(ss.slotNames()).toEqual({ 1: '槽位 1', 2: '海滨大道', 3: '槽位 3' });
+    expect(JSON.parse(storage.getItem(SLOT_NAMES_KEY))).toEqual({ 2: '海滨大道' });
+
+    // persisted across SaveSystem instances (boots)
+    const ss2 = new SaveSystem({});
+    expect(ss2.slotName(2)).toBe('海滨大道');
+    expect(ss2.slotNames()).toEqual({ 1: '槽位 1', 2: '海滨大道', 3: '槽位 3' });
+
+    // overwriting a slot keeps the others intact
+    ss2.setSlotName(2, '新名字');
+    ss2.setSlotName(3, '三号');
+    expect(JSON.parse(storage.getItem(SLOT_NAMES_KEY))).toEqual({ 2: '新名字', 3: '三号' });
+    expect(ss2.slotName(1)).toBe('槽位 1');
+  });
+
+  it('sanitizes names: trims, collapses whitespace, strips HTML/control chars, caps at 12 chars (CJK-aware)', () => {
+    const ss = new SaveSystem({});
+    expect(ss.setSlotName(1, '  我的  存档  ')).toBe('我的 存档');
+    expect(ss.slotName(1)).toBe('我的 存档');
+
+    // angle brackets & HTML-sensitive characters are stripped (then capped at 12 chars)
+    expect(sanitizeSlotName('<b>x</b>')).toBe('bx/b');
+    const stripped = sanitizeSlotName('<script>alert(1)</script>');
+    expect(stripped).toBe('scriptalert(');
+    expect(stripped).not.toMatch(/[<>&"'`]/);
+    expect(sanitizeSlotName('<img src=x onerror=alert(1)>')).not.toMatch(/[<>]/);
+    expect(ss.setSlotName(1, `  <b>"君子"&'Test'\`</b>  `)).toBe('b君子Test/b');
+    expect(ss.slotName(1)).not.toMatch(/[<>&"'`]/);
+
+    // control characters (NUL / tab / newline / DEL) removed
+    expect(ss.setSlotName(1, 'A\u0000B\tC\nD\u007fE')).toBe('ABCDE');
+
+    // truncation counts Unicode code points, not UTF-16 units
+    expect(ss.setSlotName(2, '一二三四五六七八九十甲乙丙')).toBe('一二三四五六七八九十甲乙');
+    expect(Array.from(ss.slotName(2)).length).toBe(12);
+    expect(ss.setSlotName(2, '123456789012345')).toBe('123456789012');
+    expect(sanitizeSlotName('😀😀😀😀😀😀😀😀😀😀😀😀😀')).toBe('😀'.repeat(12));
+    expect(ss.setSlotName(2, `  ${'a'.repeat(20)}  `)).toBe('a'.repeat(12));
+  });
+
+  it('empty / junk names restore the default without touching other slots', () => {
+    const ss = new SaveSystem({});
+    ss.setSlotName(1, '主存档');
+    ss.setSlotName(2, '副存档');
+    expect(ss.setSlotName(1, '   ')).toBe('槽位 1');
+    expect(ss.slotName(1)).toBe('槽位 1');
+    expect(ss.slotName(2)).toBe('副存档'); // other slots untouched
+    expect(ss.setSlotName(2, '<>')).toBe('槽位 2');
+    expect(storage.getItem(SLOT_NAMES_KEY)).toBeNull();
+    // clearing the last custom name removes the key entirely
+    storage.setItem(SLOT_NAMES_KEY, JSON.stringify({ 2: '临时' }));
+    expect(ss.setSlotName(2, null)).toBe('槽位 2');
+    expect(ss.setSlotName(3, undefined)).toBe('槽位 3');
+    expect(storage.getItem(SLOT_NAMES_KEY)).toBeNull();
+  });
+
+  it('invalid slot ids fall back to slot 1 safely', () => {
+    const ss = new SaveSystem({});
+    ss.setSlotName(1, '一号');
+    for (const bad of [0, 4, -1, 1.5, 'x', '', null, undefined, NaN]) {
+      expect(ss.slotName(bad)).toBe('一号');
+    }
+    expect(ss.setSlotName(0, '改')).toBe('改');
+    expect(ss.slotName(1)).toBe('改');
+    expect(ss.slotName(3)).toBe('槽位 3'); // still independent
+    expect(JSON.parse(storage.getItem(SLOT_NAMES_KEY))).toEqual({ 1: '改' });
+  });
+
+  it('survives corrupt slot-name storage and unavailable localStorage', () => {
+    const ss = new SaveSystem({});
+    storage.setItem(SLOT_NAMES_KEY, '{"broken');
+    expect(ss.slotName(1)).toBe('槽位 1');
+    expect(ss.slotNames()).toEqual({ 1: '槽位 1', 2: '槽位 2', 3: '槽位 3' });
+
+    // non-object payloads are ignored
+    storage.setItem(SLOT_NAMES_KEY, '["x"]');
+    expect(ss.slotName(1)).toBe('槽位 1');
+    storage.setItem(SLOT_NAMES_KEY, 'null');
+    expect(ss.slotName(1)).toBe('槽位 1');
+
+    // stored names are re-sanitized + only valid slots kept
+    storage.setItem(SLOT_NAMES_KEY, JSON.stringify({ 1: '<b>脏</b>', 2: 42, 3: '  ', 9: '越界' }));
+    expect(ss.slotNames()).toEqual({ 1: 'b脏/b', 2: '42', 3: '槽位 3' });
+
+    storage.fail = true;
+    expect(ss.slotName(1)).toBe('槽位 1');
+    expect(ss.slotNames()).toEqual({ 1: '槽位 1', 2: '槽位 2', 3: '槽位 3' });
+    expect(ss.setSlotName(1, '不可用')).toBe('不可用'); // returns the sanitized name, never throws
+    expect(ss.slotName(1)).toBe('槽位 1');
+  });
+
+  it('keeps slot names across switching / resetting slots and importing saves', () => {
+    const eco = new Economy();
+    const game = {
+      economy: eco,
+      state: 'MENU',
+      settings: {},
+      progression: { level: 1 },
+      collectibles: { sync() {} },
+      races: { reset() {} },
+      pauseMenu: { hide() {} },
+      menus: { close() {} },
+      menu: { sync() {} },
+      _syncSettingsUI() {},
+      startRun() {},
+    };
+    const ss = new SaveSystem(game);
+    eco.addCoins(50);
+    ss.setSlotName(1, '一号世界');
+    ss.setSlotName(2, '二号世界');
+    expect(ss.switchSlot(2).ok).toBe(true);
+    expect(ss.slotName(1)).toBe('一号世界');
+    expect(ss.slotName(2)).toBe('二号世界');
+    eco.resetAll();
+    expect(ss.slotName(2)).toBe('二号世界');
+    ss.importString(JSON.stringify(ss.exportObject()));
+    expect(ss.slotName(2)).toBe('二号世界');
+    eco.setSlot(1);
+    expect(ss.slotName(1)).toBe('一号世界');
+    expect(eco.exportProfile().slotNames).toBeUndefined(); // names are local UI metadata, not part of the profile
+  });
+
+  it('download filename carries the active slot number and sanitized custom name', () => {
+    const eco = new Economy();
+    const ss = new SaveSystem({ economy: eco, state: 'MENU' });
+    expect(ss.download()).toBe('pelican-city-ride-slot1-save.json');
+    ss.setSlotName(1, '海风 / 存档');
+    const fn = ss.download();
+    expect(fn).toBe('pelican-city-ride-slot1-海风-存档.json');
+    expect(fn.endsWith('.json')).toBe(true);
+    expect(fn).not.toMatch(/[\\/:*?"<>|]/);
+    eco.setSlot(2);
+    ss.setSlotName(2, '二号世界');
+    expect(ss.download()).toBe('pelican-city-ride-slot2-二号世界.json');
+    expect(slotFileSegment('  ')).toBe('save');
+    expect(slotFileSegment('../a\\b:c')).toBe('abc');
   });
 });

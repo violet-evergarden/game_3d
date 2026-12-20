@@ -613,5 +613,16 @@ export class PelicanAnimator {
         side * (0.16 + (airborne ? 0.28 : 0) + anim.boost * 0.18),
       );
     }
+
+    // ---------- Held weapon (4.8): shown only on foot, swings with triggerPunch() ----------
+    const heldRig = ped.heldWeaponRig;
+    if (heldRig) {
+      const holding = Boolean(ped.onFoot) && !driving && ped.heldWeapon !== 'fists';
+      heldRig.setVisible(holding);
+      // Only swing the prop while the right wing is actually throwing the jab
+      // (not while sitting, swimming or gripping a steering wheel).
+      const swingP = holding && punchP >= 0 && !sitting && !swimming ? punchP : -1;
+      heldRig.updatePose(swingP, t);
+    }
   }
 }

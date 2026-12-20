@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   defaultProfile, migrateProfile, normalizeProfile, parseImportPayload, buildExportPayload,
   SAVE_VERSION, MAX_LEVEL, EXPORT_SIGNATURE, defaultStats, defaultRecords,
+  normalizeStuntChallengeBests, STUNT_CHALLENGE_SITES,
 } from '../../src/game/saveData.js';
 
 describe('saveData', () => {
@@ -245,5 +246,67 @@ describe('saveData', () => {
     const parsed = parseImportPayload(JSON.stringify(payload));
     expect(parsed.profile.weapons).toEqual(dirty.weapons);
     expect(normalizeProfile(JSON.parse(JSON.stringify(dirty))).weapons).toEqual(dirty.weapons);
+  });
+
+  it('4.8: normalizes per-site stunt challenge bests and shieldAbsorbed', () => {
+    expect(STUNT_CHALLENGE_SITES).toEqual(['beach', 'quay', 'court']);
+    const d = defaultProfile();
+    expect(d.stats.stuntChallengeBests).toEqual({ beach: 0, quay: 0, court: 0 });
+    expect(d.stats.shieldAbsorbed).toBe(0);
+    expect(defaultStats().stuntChallengeBests).toEqual({ beach: 0, quay: 0, court: 0 });
+    expect(defaultStats().shieldAbsorbed).toBe(0);
+    // fresh profiles never share the nested bests object
+    d.stats.stuntChallengeBests.beach = 9;
+    expect(defaultProfile().stats.stuntChallengeBests.beach).toBe(0);
+
+    // old saves without the new fields get zero defaults; legacy scalar best is preserved
+    for (const raw of [
+      { coins: 10 },
+      { coins: 10, saveVersion: 2 },
+      { coins: 10, saveVersion: 3 },
+      { coins: 10, saveVersion: 4, stats: { stuntChallengeBest: 33 } },
+    ]) {
+      const p = migrateProfile(raw);
+      expect(p.stats.stuntChallengeBests).toEqual({ beach: 0, quay: 0, court: 0 });
+      expect(p.stats.shieldAbsorbed).toBe(0);
+    }
+    expect(migrateProfile({ saveVersion: 4, stats: { stuntChallengeBest: 33 } }).stats.stuntChallengeBest).toBe(33);
+
+    // whitelisted keys coerced to finite numbers >= 0; extra keys and junk values dropped
+    expect(normalizeStuntChallengeBests({ beach: '12', quay: -5, court: 7.5, extra: 99 }))
+      .toEqual({ beach: 12, quay: 0, court: 7.5 });
+    for (const bad of [null, undefined, 'nope', 42, [], [1, 2], true, { beach: {}, quay: null, court: true }]) {
+      expect(normalizeStuntChallengeBests(bad)).toEqual({ beach: 0, quay: 0, court: 0 });
+    }
+    expect(normalizeStuntChallengeBests({ beach: Infinity, quay: NaN, court: '  ' }))
+      .toEqual({ beach: 0, quay: 0, court: 0 });
+
+    const p = normalizeProfile({
+      coins: 10,
+      stats: {
+        stuntChallengeBests: { beach: '21', quay: 'oops', court: -4, harbor: 50 },
+        shieldAbsorbed: '45',
+        stuntChallengeBest: '44',
+      },
+    });
+    expect(p.stats.stuntChallengeBests).toEqual({ beach: 21, quay: 0, court: 0 });
+    expect(p.stats.shieldAbsorbed).toBe(45);
+    expect(p.stats.stuntChallengeBest).toBe(44);
+    // non-object bests (array / string) and bad shieldAbsorbed do not survive
+    expect(normalizeProfile({ stats: { stuntChallengeBests: ['beach', 5] } }).stats.stuntChallengeBests)
+      .toEqual({ beach: 0, quay: 0, court: 0 });
+    expect(normalizeProfile({ stats: { stuntChallengeBests: 'nope', shieldAbsorbed: 'nope' } }).stats)
+      .toMatchObject({ stuntChallengeBests: { beach: 0, quay: 0, court: 0 }, shieldAbsorbed: 0 });
+    expect(normalizeProfile({ stats: { shieldAbsorbed: null } }).stats.shieldAbsorbed).toBe(0);
+    expect(normalizeProfile({ stats: { shieldAbsorbed: {} } }).stats.shieldAbsorbed).toBe(0);
+
+    // export → import round-trip keeps both fields
+    const payload = buildExportPayload({ profile: p });
+    const parsed = parseImportPayload(JSON.stringify(payload));
+    expect(parsed.profile.stats.stuntChallengeBests).toEqual({ beach: 21, quay: 0, court: 0 });
+    expect(parsed.profile.stats.shieldAbsorbed).toBe(45);
+    // normalising twice is stable
+    expect(normalizeProfile(JSON.parse(JSON.stringify(p))).stats.stuntChallengeBests)
+      .toEqual({ beach: 21, quay: 0, court: 0 });
   });
 });

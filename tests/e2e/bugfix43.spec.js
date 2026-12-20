@@ -497,7 +497,7 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
       out.lights.end = { ...countPL(), busy: g.events._lightBusy.slice() };
 
       // 8) carnival & ramps draw-call optimisation: gondolas instanced (8 meshes), ramps merged (6 meshes)
-      // 4.7: the beach stunt-challenge sign adds one textured face mesh next to the merged ramps (6 → 7)
+      // 4.7: one beach challenge sign face (6 → 7); 4.8: three site signs (beach / quay / court) → 6 + 3 faces = 9
       let rampMeshes = 0; g.stuntRamps.group.traverse((o) => { if (o.isMesh) rampMeshes++; });
       out.meshes = { gondolaInstances: g.carnival._gondolaMeshes.length, rampMeshes };
       return out;
@@ -519,7 +519,7 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
     expect(res.lights.festival).toEqual({ n: 4, on: 1, lit: true });
     expect(res.lights.fire).toEqual({ n: 4, on: 1, lit: true });
     expect(res.lights.end).toEqual({ n: 4, on: 0, busy: [false, false] });
-    expect(res.meshes).toEqual({ gondolaInstances: 8, rampMeshes: 7 }); // 4.7 challenge sign face (+1)
+    expect(res.meshes).toEqual({ gondolaInstances: 8, rampMeshes: 9 }); // 4.8 three challenge sign faces (+3)
     expect(errors).toEqual([]);
   });
 

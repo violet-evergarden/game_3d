@@ -1080,6 +1080,24 @@ export class AudioManager {
     }
   }
 
+  /**
+   * 4.8 slingshot: elastic band twang + stone zipping through the air.
+   * When `hit` is true, adds a crisp stone slap + short low thud on impact.
+   */
+  sfxSlingshot(hit = true) {
+    if (!this._canSfx()) return;
+    // Band release: wobbling low twang + rising string snap.
+    this._tone({ freq: 300, freqEnd: 175, type: 'triangle', dur: 0.09, vol: 0.085, attack: 0.002, vib: 55, vibRate: 38 });
+    this._tone({ freq: 720, freqEnd: 1280, type: 'sine', dur: 0.06, vol: 0.045, attack: 0.001 });
+    // Stone cutting through the air.
+    this._noise({ dur: 0.11, vol: 0.075, type: 'bandpass', freq: 2600, freqEnd: 900, q: 1.2, attack: 0.004 });
+    if (!hit) return;
+    // Impact: crisp slap + brief crack + soft thud.
+    this._noise({ dur: 0.05, vol: 0.15, type: 'bandpass', freq: 3400, freqEnd: 1500, q: 2.2, delay: 0.012 });
+    this._tone({ freq: 1040, freqEnd: 480, type: 'square', dur: 0.04, vol: 0.05, attack: 0.002, delay: 0.012, filter: 'lowpass', cutoff: 2800 });
+    this._tone({ freq: 170, freqEnd: 64, type: 'triangle', dur: 0.11, vol: 0.13, attack: 0.003, delay: 0.012, filter: 'lowpass', cutoff: 600 });
+  }
+
   /** Car explosion: deep boom + crackling noise tail. */
   sfxExplosion() {
     if (!this._canSfx()) return;

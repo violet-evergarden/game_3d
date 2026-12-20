@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createBicycle } from './Bicycle.js';
 import { PelicanAnimator } from './PelicanAnimation.js';
+import { HeldWeaponRig, normalizeHeldWeaponId } from './HeldWeapons.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roundedBox, makeLimbGeometry, GeometryBatch } from '../utils/three.js';
 import { MAT } from '../scene/MaterialLibrary.js';
@@ -915,6 +916,10 @@ export class Pelican {
       tumbleT: 0,
     };
     this.onFoot = false;
+    // 4.8: held weapon prop on the right hand (hidden until setWeapon + on foot)
+    this.heldWeapon = 'fists';
+    this.heldWeaponRig = new HeldWeaponRig(this.hands.R);
+    this._syncHeldWeaponVisibility();
     this.animator = new PelicanAnimator(this);
 
     // scratch vectors for IK targets
@@ -967,6 +972,26 @@ export class Pelican {
 
   triggerPunch() {
     this.anim.punchT = this.anim.punchDur;
+  }
+
+  /**
+   * 4.8: equip a held-weapon visual on the right wing.
+   * Accepts 'fists' | 'bat' | 'crowbar' | 'stunRod' | 'slingshot'; unknown ids
+   * fall back to 'fists'. Idempotent — props are built once and cached, and
+   * only show while walking on foot (never on the bike / driving a car).
+   */
+  setWeapon(id) {
+    const next = normalizeHeldWeaponId(id);
+    this.heldWeapon = next;
+    this.heldWeaponRig?.select(next);
+    this._syncHeldWeaponVisibility();
+    return this.heldWeapon;
+  }
+
+  /** Show the equipped prop only while on foot (and not gripping a steering wheel). */
+  _syncHeldWeaponVisibility(driving = false) {
+    const show = Boolean(this.onFoot) && !driving && this.heldWeapon !== 'fists';
+    this.heldWeaponRig?.setVisible(show);
   }
 
   /** Forward somersault vault (on-foot Space while moving / climbing low obstacles). */
@@ -1082,6 +1107,8 @@ export class Pelican {
     if (this.bike) this.bike.group.visible = false;
     this.bike = b;
     b.group.visible = !this.onFoot;
+    // keep the held prop off the bicycle (it only lives on the hand while on foot)
+    this._syncHeldWeaponVisibility();
     return b;
   }
 
@@ -1096,11 +1123,17 @@ export class Pelican {
     this.tilt.position.set(0, 0, 0);
     this.tilt.rotation.set(0, 0, 0);
     if (v) this.bike.group.visible = false;
+    // 4.8: hide the held prop while riding / driving, restore the equipped one on foot
+    this._syncHeldWeaponVisibility();
   }
 
   update(dt, params = {}) {
-    if (params.onFoot) this.animator.updateOnFoot(dt, params);
-    else this.animator.update(dt, params);
+    if (params.onFoot) {
+      this.animator.updateOnFoot(dt, params);
+    } else {
+      this.animator.update(dt, params);
+      this.heldWeaponRig?.setVisible(false);
+    }
     // 4.0: hurt flash — plumage briefly glows hot red-orange when struck
     const hitT = this.anim.hitT || 0;
     const pulse = hitT > 0 ? Math.max(0, hitT / this.anim.hitDur) * (0.65 + 0.35 * Math.sin(this.anim.time * 46)) : 0;

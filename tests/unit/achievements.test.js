@@ -102,4 +102,52 @@ describe('achievements', () => {
     expect(mgr.isUnlocked('mis_level5')).toBe(true);
     expect(mgr.isUnlocked('drv_cars3')).toBe(true);
   });
+
+  it('4.8: adds 8 achievements (total 92) wired to slingshot / armory / shield / stunt / carnival events', () => {
+    const expected = [
+      ['cmb_sling1', 'combat', 'koSlingshot', 1],
+      ['cmb_sling10', 'combat', 'koSlingshot', 10],
+      ['cmb_all_weapons', 'combat', 'weaponBuy', 4],
+      ['cmb_shield100', 'combat', 'shieldAbsorb', 100],
+      ['st_challenge_3', 'stunt', 'stuntChallenge', 3],
+      ['st_challenge_all', 'stunt', 'stuntChallengeAll', 1],
+      ['fun_draw10', 'fun', 'carnivalDraw', 10],
+      ['fun_ring_perfect', 'fun', 'ringTossPerfect3', 1],
+    ];
+    for (const [id, cat, event, target] of expected) {
+      const def = ACHIEVEMENT_BY_ID[id];
+      expect(def).toBeTruthy();
+      expect(def.cat).toBe(cat);
+      expect(def.event).toBe(event);
+      expect(def.target).toBe(target);
+    }
+    expect(ACHIEVEMENTS.length).toBe(92);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(16);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(9);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'fun').length).toBe(10);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'story').length).toBe(3);
+
+    const { mgr } = makeManager();
+    mgr.notify('koSlingshot', 1);
+    expect(mgr.isUnlocked('cmb_sling1')).toBe(true);
+    expect(mgr.progressOf('cmb_sling10')).toBe(1);
+    mgr.notify('weaponBuy', 1); mgr.notify('weaponBuy', 1); mgr.notify('weaponBuy', 1); mgr.notify('weaponBuy', 1);
+    expect(mgr.isUnlocked('cmb_armory')).toBe(true);
+    expect(mgr.isUnlocked('cmb_all_weapons')).toBe(true);
+    mgr.notify('shieldAbsorb', 60);
+    expect(mgr.progressOf('cmb_shield100')).toBe(60);
+    mgr.notify('shieldAbsorb', 40);
+    expect(mgr.isUnlocked('cmb_shield100')).toBe(true);
+    mgr.notify('stuntChallenge', 1); mgr.notify('stuntChallenge', 1); mgr.notify('stuntChallenge', 1);
+    expect(mgr.isUnlocked('st_challenge_3')).toBe(true);
+    mgr.notify('stuntChallengeAll', 1);
+    expect(mgr.isUnlocked('st_challenge_all')).toBe(true);
+    for (let i = 0; i < 9; i++) mgr.notify('carnivalDraw', 1);
+    expect(mgr.isUnlocked('fun_draw10')).toBe(false);
+    mgr.notify('carnivalDraw', 1);
+    expect(mgr.isUnlocked('fun_draw10')).toBe(true);
+    expect(mgr.isUnlocked('fun_ring_perfect')).toBe(false);
+    mgr.notify('ringTossPerfect3', 1);
+    expect(mgr.isUnlocked('fun_ring_perfect')).toBe(true);
+  });
 });

@@ -656,3 +656,43 @@ flowchart TD
 | 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 39.4 | 25.4 | 50.8 | 317 | 1.40 M | 1.65 | 1.76（max 6.4） | 18.27 |
 
 - 结论：本次复测主机负载 / 热节流使 headless 绝对帧率整体低于 4.6（基线 31.5 vs 39.6 FPS，`sm.render` 26.67 vs 21.86 ms），属环境波动而非代码回归：draw calls 426 vs 425（**+1 为沙滩特技挑战牌的贴图面**，木件已并入坡道材质桶，符合设计）、三角面 1.57 M vs 1.56 M 持平；6 / 12 动态灯光 FPS 27.1 / 26.9 与基线 27.1 持平。4.7 新增的武器攻击（仅点击时 O(1)）、特技挑战与套圈计时 / 渲染均为常数级操作（`hud` 0.02 ms/帧、`achievements` 0 ms/帧、`_updatePlaying` 基线 1.17 ms），仍远低于渲染提交，全部场景 `ERRORS none`。
+
+---
+
+## 4.8 增补（弹弓远程武器、手持模型、三地特技挑战与存档槽位改名）
+
+> 按 `PROJECT_STATUS.md`「4.8 候选」实现：① 远程武器「弹弓」+ 投射物系统 ② 鹈鹕手持武器模型与挥击动画 ③ 沙滩 / 码头 / 球场三处特技挑战与每站最佳 ④ 存档槽位重命名 + 8 项新成就（84 → 92）+ v4 字段扩展 + Vite 代码分割。完整清单见 `docs/TODO-4.8.md`（COMPLETED）。4 名 DeepSeek-Flash 子代理：weapons-visual-dev（`HeldWeapons.js` / `Pelican.js` / `PelicanAnimation.js`）、ranged-weapons-dev（`Weapons.js` / `Projectiles.js` / `icons.js` / `AudioManager.sfxSlingshot`）、stunt-sites-dev（`StuntChallenge.js` / `StuntRamps.js`）、meta-48-dev（`Achievements.js` / `saveData.js` / `SaveSystem.js` / `GameMenus.js`）；主会话负责 `Game.js / HUD.js / index.html / README / vite.config.js / tests/e2e/city48.spec.js / 回归测试 / 截图 / 文档 / 部署`。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **89**（新增纯模块 `src/game/Projectiles.js` 与角色模块 `src/characters/HeldWeapons.js`）、内部依赖边 **268**、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- **构建拆分（Vite 8 / Rolldown `codeSplitting.groups`）**：`three-vendor` 686.92 kB / gzip 193.04 kB + 应用 `index-CX0IYIZx.js` 845.91 kB / gzip 282.54 kB（拆分前单包 1,513.69 kB / gzip 463.03 kB）；两个 chunk 均低于 1500 kB 提示线，总 gzip 475.58 kB（+0.3%）。子路径构建输出相同的 chunk 名。
+
+### 4.8 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 弹弓（远程武器） | `Weapons.js` 新增 `slingshot`（¥360，伤害 2 / 冷却 0.55 s / 射程 20 m / 击退 2.5 / 麻痹 0.35 s / `ranged: true` / `projectileSpeed: 26`），`WEAPON_ORDER = ['fists','bat','slingshot','crowbar','stunRod']`，`weaponStatsText` 远程显示「射程」；`Projectiles.js` 纯函数 `slingshotShot / stepShot / segmentHitsCircle / shotHits / trimShots`（swept 线段防穿透、dt 钳制 0.05 s、轻微抛物线、上限 8）；`Game._fireSlingshot / _updateShots / _endShot / _clearShots` 使用 8 个池化球体网格，命中混混（`Thugs.hitByPlayer` + `punchHit` / `weaponKos` / `koSlingshot`）、行人（`hitTest` + 通缉）、停放车 / 车流（`shotHits` + 通缉）；超射程自动回收，重开 / 回首页 / 进室内 / 上车清空；`sfxSlingshot(hit)`；`slingshot` 图标；HUD 攻击按钮「弹射」；车库工具柜 5 张卡 |
+| 手持武器模型 | `HeldWeapons.js` `HeldWeaponRig` 挂在 `pelican.hands.R`，懒加载缓存 4 件低模道具（棒球棍 / 弹弓 / 撬棍 / 电击棍），`normalizeHeldWeaponId`；`Pelican.setWeapon(id)` / `_syncHeldWeaponVisibility`；`PelicanAnimation` 在 `triggerPunch()` 挥击时带动道具；仅 `onFoot` 时显示（骑车 / 开车 / 坐骑自动隐藏） |
+| 三处特技挑战 | `STUNT_CHALLENGES`：沙滩 60 s（10 / 20 / 32 分，¥40 / 120 / 300）、码头 45 s（8 / 16 / 26 分，¥35 / 100 / 240）、球场 40 s（7 / 14 / 24 分，¥30 / 90 / 220）；`STUNT_CHALLENGE` 保留沙滩别名；`challengeById` / `challengeTier(score, site)`；`StuntChallengeState` 支持 `start(siteId)` / `siteId` / `config`、HUD id `stuntChallenge:<site>`、按站点颜色 / 分母 / warnAt；`StuntRamps.js` 三块程序化挑战牌（+3 贴图面，rampMeshes 6 → 9）；`Game` 遍历三站提示与 `target` 站点 id、按站点借车 / 计时 / 发奖、`stats.stuntChallengeBests = { beach, quay, court }` + 总最佳 `stuntChallengeBest` + 「新纪录」提示 + `stuntChallengeAll`；成就 `st_challenge_3 / st_challenge_all` |
+| 存档槽位重命名 | `SaveSystem.js`：`SLOT_NAMES_KEY = pelican_roundabout_slot_names_v1`、`SLOT_NAME_MAX = 12`、`sanitizeSlotName / slotFileSegment / defaultSlotName`、`slotName(n) / slotNames() / setSlotName(n, raw)`（去控制字符与尖括号 / 引号 / & / 反引号、截断 12 码点、空值恢复默认、localStorage 异常安全）；导出文件名 `pelican-city-ride-slot{slot}-{name}.json`；`GameMenus` 存档面板 3 槽位内联输入框 + 改名按钮 + Enter 保存，标题同步 |
+| 成就 / 存档字段 | 84 → **92 项**：`cmb_sling1 / cmb_sling10 / cmb_all_weapons（weaponBuy 4）/ cmb_shield100（shieldAbsorb 100）`、`st_challenge_3 / st_challenge_all`、`fun_draw10（carnivalDraw 10）/ fun_ring_perfect（ringTossPerfect3）`；`saveData`：`stats.stuntChallengeBests` 白名单对象（`normalizeStuntChallengeBests`）、`stats.shieldAbsorbed`；`Game`：`_damagePlayer` 通知 `shieldAbsorb` 并累加 `shieldAbsorbed`、套圈 3 完美通知 `ringTossPerfect3`、挑战结算通知 `stuntChallengeAll` |
+| 文案 / 帮助 | `index.html` 帮助弹窗更新武器（5 件含弹弓）、三处挑战、槽位改名；`GameMenus` 武器柜标题「五金工具柜 · 武器」与弹弓配色卡；`README` 4.8 章节 / FAQ / 截图 |
+
+### 4.8 验证
+
+- **Vitest**：22 文件 **303 用例全部通过**（`projectiles.test.js` 28、`weapons.test.js` 29、`stuntChallenge.test.js` 24、`saveData.test.js` 14、`saveSlots.test.js` 17、`achievements.test.js` 8、`stunts.test.js` 6 等）。
+- **Playwright**：11 文件 **54 用例全部通过**。新增 `city48.spec.js` 4 用例：① 5 卡武器柜 / 购买弹弓（射程文案 / 扣款 / 自动装备 / HUD「弹弓 · 远程 · 弹射」）/ 4 件道具 `setWeapon` 显隐（徒手与未知 id 隐藏、骑车隐藏、下车恢复）/ 石子 30 ms 在飞、330 ms 命中 6 m 外混混（hp 3 → 1、stagger、石子回收）/ 第二发 KO（`weaponKos` 1、`cmb_sling1`、`cmb_sling10` 进度 1）/ 空旷射击 1 s 后超射程回收；② 码头 45 s / 球场 40 s / 沙滩 60 s 三站提示与 `target`、追踪器名称 / 颜色 / 倒计时 / 金牌分母、5 / 4 / 2 次连招得 30 / 24 / 12 分、站点最佳 `{ beach: 12, quay: 30, court: 24 }`、总最佳 30、奖牌与成就金币下限、借车收回、`st_challenge_3` 与 `st_challenge_all`、低分重玩不覆盖最佳；③ 存档面板 3 个输入框默认「槽位 N」/ 按钮改名 / 头部与输入同步 / localStorage JSON / `<b>坏&名</b>` 清洗为 `b坏名/b` / 空白恢复默认 / Enter 改名 / 导出下载文件名 `pelican-city-ride-slot1-我的港城档.json` 且文件 JSON 合法 / 刷新后名称仍在且不在 v4 profile 中；④ 护盾 35 + 40 + 25 = 100 吸收（HP 不变、`cmb_shield100` 解锁）、单局 3 完美（`fun_ring_perfect` + `fun_rings3`）、10 次抽奖（`fun_draw10`）、买齐 4 件武器（`cmb_armory` + `cmb_all_weapons`）。另更新 `city47.spec.js`（5 卡 / 三连完美 +¥160）与 `bugfix43.spec.js`（rampMeshes 9）。
+- **浏览器探针 / 截图**：`visual-slingshot.jpg`（弹弓命中飘字 + 弹射 HUD）、`visual-weapon-held.jpg`（手持撬棍 KO 近景）、`visual-weapon-locker-48.jpg`（5 卡工具柜，弹弓使用中）、`visual-stunt-quay.jpg`（码头挑战 18 分 + 飞坡起跳）、`visual-save-rename.jpg`（3 槽位自定义名称与改名控件）；无 console error / pageerror。
+- **压力复测**（`tests/tools/stress.mjs`，最终 4.8 构建，headless Chromium 1440×900，high 档）：| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms | 渲染提交 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 39.6 | 25.3 | 28.5 | 429 | 1.58 M | 0.88 | 0.75（max 3.8） | 22.04 |
+| 100 辆车（106 车） | 40.1 | 24.9 | 27.7 | 466 | 1.72 M | 1.01 | 1.35（max 8.4） | 21.00 |
+| 200 个 NPC | 39.6 | 25.3 | 27.9 | 414 | 1.68 M | 1.67 | 0.97（max 3.1） | 20.54 |
+| 500 动态对象（Instanced；独立 Mesh 对照） | 38.9（41.9） | 25.7（23.9） | 38.1（27.1） | 435（570） | 1.62 M（1.58 M） | — | — | — |
+| 5 星通缉 5 警车活动 | 37.9 | 26.4 | 46.5 | 403 | 1.59 M | 2.27 | 1.87（max 6.5） | 18.34 |
+| 480 粒子持续 | 28.6 | 34.9 | 54.7 | 398 | 1.60 M | 2.74 | 3.99（max 12.8） | 21.20 |
+| 组合极端（200 NPC + 104 车 + 4 警车 + 479 粒子 + 6 灯） | 45.4 | 22.0 | 45.4 | 318 | 1.38 M | 2.37 | 2.59（max 19.6） | 12.51 |
+
+- 灯光对照（基线同场景）：before 33.5 FPS / x6 36.8 FPS / x12 35.0 FPS / after 32.2 FPS，draw calls 399–407，动态点光无显著影响（波动内）。堆内存 103–132 MB。
+- 结论：本次复测回到 4.6 水平（基线 **39.6 FPS / 25.3 ms**，4.7 复测时因主机热节流为 31.5 FPS），`sm.render` 22.04 ms 仍为 headless 主要瓶颈。draw calls 429 vs 4.7 的 426（**+3 为三块特技挑战牌的贴图面**，符合设计），三角面 1.58 M vs 1.57 M 持平；行人更新 0.88 ms、`_updatePlaying` 0.75 ms（4.7 为 1.17 ms），新增手持道具仅挂在右手层级随动画矩阵更新、石子投射物在 `shots` 为空时零开销、HUD 0.02 ms/帧；全部场景 `ERRORS none`。

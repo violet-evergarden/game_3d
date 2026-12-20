@@ -30,5 +30,16 @@ export default defineConfig({
     assetsDir: 'assets',
     sourcemap: false,
     chunkSizeWarningLimit: 1500,
+    // 4.8: split Three.js into its own long-lived vendor chunk so the app bundle stays
+    // well under the warning limit and repeat visits reuse the cached engine chunk.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'three-vendor', test: /node_modules[\\/]three[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 });

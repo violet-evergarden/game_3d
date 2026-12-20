@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.7：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.7 新增近战武器系统（修车厂工具柜购买棒球棍 / 撬棍 / 电击棍，按 Q 或点击芯片切换，击中 / 击退 / 麻痹 / 一击 KO）、沙滩 60 秒特技连招挑战（转体 / 后空翻 / 连招计分与铜银金牌奖励、HUD 追踪面板与挑战牌）、海滨嘉年华第 4 摊位「幸运套圈」时机小游戏（3 环全中额外奖励），成就扩展至 84 项；并包含 GTA 式 100 HP 与 HUD、多存档槽位与轮换备份、海滨嘉年华烟花与幸运抽奖、警察钉刺带与应急信号优先、自行车改装、街头特技与飞坡、城市章节与传奇挑战、出租车 / 快递职业、感应式红绿灯、自适应音乐、技能树、收集图鉴、10 种自行车、6 类竞速与版本化存档。" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.8：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.8 新增远程武器「弹弓」与投射物系统（车库工具柜 5 件武器：徒手 / 棒球棍 / 弹弓 / 撬棍 / 电击棍）、鹈鹕手持武器模型与挥击动画、沙滩 / 码头 / 球场三处特技挑战（45 / 40 / 60 秒与独立奖牌线、每站最佳成绩）、存档槽位重命名与导出文件名、成就扩展至 92 项，并将 Three.js 拆为独立 vendor 包；同时包含 GTA 式 100 HP 与 HUD、近战武器、海滨嘉年华幸运套圈、多存档槽位与轮换备份、自行车改装、城市章节与传奇挑战、出租车 / 快递职业、感应式红绿灯、自适应音乐、技能树、收集图鉴、10 种自行车、6 类竞速与版本化存档。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -201,7 +201,7 @@
           <div class="speedo-mid"><b id="speedo-val">0</b><small>km/h</small><span id="speedo-name">自行车</span></div>
           <div class="speedo-bars"><div class="sp-bar fuel" id="speedo-fuel-bar"><span id="speedo-fuel"></span></div><div class="sp-bar hp"><span id="speedo-hp"></span></div></div>
         </div>
-        <div class="weapon-chip" id="weapon-chip" role="button" tabindex="-1" aria-hidden="true" title="点击或按 Q 切换近战武器">
+        <div class="weapon-chip" id="weapon-chip" role="button" tabindex="-1" aria-hidden="true" title="点击或按 Q 切换武器">
           <span class="weapon-ico" id="weapon-ico" data-icon="fist"></span>
           <div class="weapon-body"><b id="weapon-name">徒手</b><small id="weapon-sub">近战 · 出拳</small></div>
           <span class="weapon-key" id="weapon-key">J·Q</span>
@@ -402,8 +402,8 @@
                 <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>按住向左 / 向右转向（步行、骑车与开车通用）；<b>骑车腾空时</b>按住可做 360° 转体特技</em></li>
                 <li><span><kbd>空格</kbd></span><em>跳跃 / 开车时鸣笛；骑车腾空时按住 <kbd>S</kbd> 后空翻，落地结算经验与连击；沙滩 / 码头 / 球场的飞坡可弹射起飞</em></li>
                 <li><span><kbd>F</kbd></span><em>靠近自行车 / 路边的汽车 / 来往车辆时<b>抢车</b>；骑车或开车时<b>下车</b>（车会停在原地，随时能再抢回来）</em></li>
-                <li><span><kbd>J</kbd></span><em>步行时<b>近战攻击</b>：徒手三拳 KO 混混（+12 EXP），也可以……欺负路人或砸车（会涨通缉）；修车厂车库「工具柜」可购买棒球棍 / 撬棍 / 电击棍</em></li>
-                <li><span><kbd>Q</kbd></span><em>在已拥有的近战武器间切换（也可以点击右下角武器芯片）；嘉年华「幸运套圈」时 <kbd>J</kbd> 变为「投圈」</em></li>
+                <li><span><kbd>J</kbd></span><em>步行时<b>攻击</b>：徒手三拳 KO 混混（+12 EXP），也可以……欺负路人或砸车（会涨通缉）；修车厂车库「工具柜」可购买棒球棍 / 弹弓 / 撬棍 / 电击棍</em></li>
+                <li><span><kbd>Q</kbd></span><em>在已拥有的武器间切换（也可以点击右下角武器芯片）；弹弓按 J 发射石子（射程 20 m）；嘉年华「幸运套圈」时 <kbd>J</kbd> 变为「投圈」</em></li>
                 <li><span><kbd class="wide">空格</kbd></span><em>骑车时跳跃飞越车辆（+8 EXP）；步行时小跳；开车时<b>鸣笛</b></em></li>
                 <li><span><kbd class="wide">Shift</kbd> / <kbd>E</kbd></span><em>冲刺：步行时飞奔，骑车时高速冲刺撞开汽车与路障（有冷却）</em></li>
                 <li><span><kbd>C</kbd> / <kbd>Esc</kbd></span><em>切换俯视视角 / 暂停</em></li>
@@ -444,8 +444,8 @@
                 <li>左下角的<b>小地图雷达</b>会随朝向旋转：<b>黄点</b>是可抢的自行车，<b>红点</b>是来往车辆，<b>蓝点</b>是警车，橙点是街头混混。</li>
                 <li><b>开车</b>：靠近路边停放的汽车或来往车辆按 <b>F</b> 抢车，<code>W</code> 加速、<code>S</code> 刹车/倒车、<code>A</code>/<code>D</code> 转向、<code>空格</code> 鸣笛、<code>F</code> 下车；车有耐久度，撞多了会冒烟甚至爆炸！</li>
                 <li><b>犯罪与通缉</b>：抢汽车、殴打路人、砸车、撞人、袭警和街头斗殴都会提升<b>通缉星级（★–★★★★★）</b>——右上角显示金色通缉星，警车会鸣着警笛沿街道追捕并撞你。躲开警车、7 秒不再犯案，通缉会慢慢消退。</li>
-                <li><b>斗殴与近战武器</b>：街头球场（西区）、工地（东区）和停车场有混混出没，走近会被追打；看准他们抬手蓄力时按 <b>J</b> 攻击，徒手三拳打趴（+12 EXP），但斗殴也会涨一点通缉。修车厂车库里的<b>工具柜</b>出售棒球棍（¥240 · 两击 KO）、撬棍（¥420 · 一击 KO）、电击棍（¥680 · 麻痹 1.4 秒）；按 <b>Q</b> 或点击右下武器芯片切换。</li>
-                <li><b>海滩特技挑战</b>：沙滩飞坡旁的挑战牌按 <b>F</b> 报名（步行会自动借你特技车），60 秒内冲坡做转体 / 后空翻：转体 1 分、后空翻 3 分、连招 +2；10 分铜牌、20 分银牌、32 分金牌，最高 +¥300 与 150 EXP。</li>
+                <li><b>斗殴与武器</b>：街头球场（西区）、工地（东区）和停车场有混混出没，走近会被追打；看准他们抬手蓄力时按 <b>J</b> 攻击，徒手三拳打趴（+12 EXP），但斗殴也会涨一点通缉。修车厂车库里的<b>工具柜</b>出售棒球棍（¥240 · 两击 KO）、弹弓（¥360 · 远程 20 m 两击 KO）、撬棍（¥420 · 一击 KO）、电击棍（¥680 · 麻痹 1.4 秒）；按 <b>Q</b> 或点击右下武器芯片切换，武器会拿在鹈鹕手上。</li>
+                <li><b>三处特技挑战</b>：沙滩 / 码头 / 球场飞坡旁的挑战牌按 <b>F</b> 报名（步行会自动借你特技车），冲坡做转体 / 后空翻：转体 1 分、后空翻 3 分、连招 +2。沙滩 60 秒（铜 10 / 银 20 / 金 32）、码头 45 秒（铜 8 / 银 16 / 金 26）、球场 40 秒（铜 7 / 银 14 / 金 24），每站分别记录最佳成绩。</li>
                 <li><b>嘉年华幸运套圈</b>：海滨嘉年华第 4 个摊位 ¥6 一局 3 个圈；指针在时机条上滑动，滑到中心黄色区域时按 <b>J</b>（或点「投圈」）出手：完美 +¥12、漂亮 +¥6、套中 +¥2，三环全中再奖 +¥10。</li>
                 <li>城市已经扩建为 <b>7×7 街道网格（49 个十字路口 + 4 个环城入口）</b>：外圈新开了电玩城、火锅店、健身房、奶茶铺、烘焙坊、拉面馆，还有<b>警察局</b>、<b>街头球场</b>和<b>施工工地</b>。</li>
                 <li>沿着中央的南北 / 东西大道一直骑出城，就能驶入<b>环城大道</b>——三车道单向的环城环岛，可以绕着整座城市骑一圈！</li>
