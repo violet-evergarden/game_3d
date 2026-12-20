@@ -17,7 +17,7 @@ node tests/tools/stress.mjs
 
 - 浏览器自动化依赖：`@playwright/test@1.56.1`；`playwright.config.js` 优先使用本机缓存 Chromium（`~/Library/Caches/ms-playwright/chromium-1217/...Google Chrome for Testing`），否则自动回退到 Playwright 默认浏览器（需 `pnpm exec playwright install chromium`）。
 - 调试入口：`window.__pelicanGame`（Game 实例）；压力钩子 `globalThis.__PELICAN_EXTRA_NPCS__`（构造前设置可增加环境 NPC 数量）。
-- 关键文档：`docs/TODO-2.0.md` ~ `docs/TODO-4.5.md`、`docs/AUDIT-4.0.md`（含 4.1–4.5 增补）、`docs/screenshots/visual-*.jpg`。
+- 关键文档：`docs/TODO-2.0.md` ~ `docs/TODO-4.6.md`、`docs/AUDIT-4.0.md`（含 4.1–4.5 增补）、`docs/screenshots/visual-*.jpg`。
 - **用户偏好**：子代理 / 模型只使用 **DeepSeek-Flash**（当前默认会话模型），不要调用其他模型；可开启 Agent Team 模式，spawn 子代理时不指定 `model` 即继承主会话 DeepSeek-Flash；**遇到选择默认选推荐方案（yes），不要反复询问**。
 
 ## 二、版本演进摘要
@@ -53,6 +53,23 @@ node tests/tools/stress.mjs
 
 ## 五、未完成任务 / 下一轮计划
 
+### 4.6 开发计划（用户 4.5 上线后新增需求，**尚未实现**）
+
+> 详细设计、数值与验证计划见 **`docs/TODO-4.6.md`**。用户原话：「去除旧的道路拿积分的设定 增加人物血量到一百 和 gta 的设定一样 血量 布局也参考 gta 这个设定写进开发计划里」。
+
+1. **移除旧「道路拿积分」设定（P0）**
+   - 道路上不再刷带分值的鱼：鱼改为纯图鉴 / 收集物（只记 `stats.fish / goldenFish / specialFish` 与少量 EXP，不再加分）；或按实现时确认彻底移除鱼类图鉴（默认保留为无分值收集物）。
+   - 路口发现取消 +20 分与全城 200 分奖励，仅保留发现记录、+6 EXP、章节 2「发现 8 个路口」与 `exp_cross10/53` 成就计数。
+   - `ScoreSystem` 分数体系退役：HUD 移除「分数 / 最高分」大牌与发现路口计数环；Game Over 不再显示分数 / 最高分改显示存活统计；特技 / 飞跃等改为只给金币 / 经验与连击提示；更新所有引用 `score / laps / best` 的 UI 与测试。
+2. **角色生命值改为 100 HP（GTA 式，P0）**
+   - `player.lives`（3 心）→ `player.hp / maxHp`（基础 **100**）；生命值技能每级 **+20 最大 HP**（上限 160）；开局 / 保释 / 重开回满。
+   - 伤害数值化：车辆碰撞 / 被撞 / 路障按速度扣 8–35 HP，爆炸波及 35–60，混混 / 警察近战 10–15；保留短暂无敌帧。护盾改为吸收 40 伤害（推荐）或抵挡一次；Second Wind 致命伤害保留 1 HP + 3 s 无敌（60 s 冷却）；汽水 / 棉花糖 +20~25 HP；死亡（HP ≤ 0）进入 Game Over。
+   - 默认不做自动回血（GTA 3/4 式）；存档仍为 v4（HP 不入档）。
+3. **HUD 布局参考 GTA（P0）**
+   - 左下：圆形小地图 + **绿色生命条 + 蓝色护甲 / 护盾条**（替掉左上角 3 颗爱心）；右上：金钱、通缉星级、时间 / 天气；右下：武器 / 载具信息（步行「徒手 / 出拳」，骑车 / 驾车显示车型 + 速度表 + 油量 / 耐久）；左上：任务 / 比赛 / 职业追踪与等级经验（紧凑）；移除顶部中央分数牌与路口环。
+   - 半透明黑底、白 / 绿 / 蓝 / 金 GTA 式信息层级；移动端 390×844 / 320×568 / 横屏三档验证不遮挡触控按钮。
+4. **验证**：新增 HP / 伤害 / 回血 / 护盾 / Second Wind 单测与 `tests/e2e/city46.spec.js`；同步更新 8 个既有 e2e 中涉及 hearts / lives / score 的断言；`pnpm test` / `test:e2e` / `test:audit` / `stress.mjs` / 构建 / 部署全部通过；更新 README、本文件、`AUDIT-4.0.md` 增补与截图。
+
 **4.5 简化项（非阻塞）**
 - 自行车改装仅数值成长（不改模型）、无重置 / 退款；幸运抽奖为即开型加权随机（无转盘动画 / 小游戏交互，头奖 1%，期望回报约 ¥5.87 略高于票价）；乘坐期间不参与碰撞 / 拾取 / 通缉衰减；挑战周目为单层后日谈（无递增难度 / 独立存档）。
 
@@ -62,7 +79,7 @@ node tests/tools/stress.mjs
 **4.3 审查遗留低收益项**
 - `SpawnSystem.update` 每帧临时 Map / 对象与全容量实例清零（估 <0.2 ms）；`Pedestrians._placeItem` 实例写入合并 / LOD 降频。
 
-**下一轮（4.6）候选（按价值排序）**
+**4.6 之后候选（按价值排序，待 4.6 完成后再选）**
 1. **继续架构拆分 `Game.js`（约 3546 行）**：抽离 `RideSystem`（嘉年华乘坐更新 / 进入退出 / HUD 覆盖）或 `CarControlSystem`（车辆操控 + 碰撞 + 爆胎），附单测，保持 42 项 e2e 全绿。
 2. **特技挑战与坡道地形**：把 3 处特技坡道高度写入地形（步行 / 车可上坡，汽车腾空）、新增「特技连招挑战」模式（限时连招得分）与专属成就；自行车改装外观联动（车架颜色 / 轮组）。
 3. **警察 / 犯罪深化**：钉刺带对 AI 车生效、包围战术与路障协同、夜巡 / 悬赏事件、警用直升机聚光灯；通缉逃脱奖励随挑战周目提升。
