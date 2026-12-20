@@ -15,6 +15,7 @@ const KEY_ACTIONS = {
   KeyP: 'pause',
   KeyF: 'interact',
   KeyJ: 'attack',
+  KeyQ: 'cycleWeapon',
   KeyM: 'missions',
   KeyK: 'profile',
   KeyC: 'camera',
@@ -23,12 +24,12 @@ const KEY_ACTIONS = {
   NumpadEnter: 'enter',
 };
 
-const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyF', 'KeyJ', 'KeyM', 'KeyK']);
+const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyF', 'KeyJ', 'KeyM', 'KeyK', 'KeyQ']);
 
 /**
  * Desktop keyboard controls.
  * A/← steer left, D/→ steer right, W/↑ accelerate, S/↓ brake,
- * Space jump, Shift/E boost, F steal bike / dismount, Esc pause, C toggle overhead camera, Enter confirm.
+ * Space jump, Shift/E boost, F steal bike / dismount, J attack, Q cycle melee weapon, Esc pause, C toggle overhead camera, Enter confirm.
  */
 export class KeyboardControls {
   constructor(handlers = {}) {
@@ -84,6 +85,9 @@ export class KeyboardControls {
         break;
       case 'attack':
         if (capture) h.onAttack?.();
+        break;
+      case 'cycleWeapon':
+        if (capture) h.onCycleWeapon?.();
         break;
       case 'missions':
         if (capture) h.onMissions?.();

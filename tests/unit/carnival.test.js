@@ -28,8 +28,8 @@ import {
 describe('beach carnival layout (4.2)', () => {
   it('defines ride and snack prompts with prices', () => {
     const ids = CARNIVAL.prompts.map((p) => p.id);
-    expect(ids).toEqual(['ferris', 'carousel', 'cotton', 'popcorn', 'lucky']);
-    expect(new Set(ids).size).toBe(5);
+    expect(ids).toEqual(['ferris', 'carousel', 'cotton', 'popcorn', 'lucky', 'rings']);
+    expect(new Set(ids).size).toBe(6);
     for (const p of CARNIVAL.prompts) {
       expect(['ride', 'stall']).toContain(p.kind);
       expect(p.label).toBeTruthy();
@@ -37,8 +37,11 @@ describe('beach carnival layout (4.2)', () => {
       expect(p.r).toBeGreaterThan(1.5);
     }
     expect(CARNIVAL.prompts.filter((p) => p.kind === 'ride').length).toBe(2);
-    expect(CARNIVAL.prompts.filter((p) => p.kind === 'stall').length).toBe(3);
-    expect(CARNIVAL.stalls.length).toBe(3);
+    expect(CARNIVAL.prompts.filter((p) => p.kind === 'stall').length).toBe(4);
+    expect(CARNIVAL.stalls.length).toBe(4);
+    // every stall (cotton / popcorn / lucky / rings) has a matching stall prompt in the same order
+    expect(CARNIVAL.stalls.map((s) => s.id)).toEqual(['cotton', 'popcorn', 'lucky', 'rings']);
+    expect(CARNIVAL.prompts.filter((p) => p.kind === 'stall').map((p) => p.id)).toEqual(['cotton', 'popcorn', 'lucky', 'rings']);
   });
 
   it('adds the 4.5 lucky-draw stall third in the row (purple + gold) with a walkable, unshadowed prompt', () => {
@@ -48,9 +51,10 @@ describe('beach carnival layout (4.2)', () => {
     expect(stall.z).toBe(236.6);
     expect(stall.color).toBe(0x9775fa); // purple
     expect(stall.accent).toBe(0xffc53d); // gold
-    // third in the row to the right of cotton candy (285.2) and popcorn (288.8)
-    expect(CARNIVAL.stalls.map((s) => s.x)).toEqual([285.2, 288.8, 292.4]);
-    expect(new Set(CARNIVAL.stalls.map((s) => s.id)).size).toBe(3);
+    // third in the row to the right of cotton candy (285.2) and popcorn (288.8), ahead of 4.7 rings (295.6)
+    expect(CARNIVAL.stalls.map((s) => s.x)).toEqual([285.2, 288.8, 292.4, 295.6]);
+    expect(CARNIVAL.stalls.findIndex((s) => s.id === 'lucky')).toBe(2);
+    expect(new Set(CARNIVAL.stalls.map((s) => s.id)).size).toBe(4);
 
     const prompt = CARNIVAL.prompts.find((p) => p.id === 'lucky');
     expect(prompt).toEqual({ id: 'lucky', kind: 'stall', label: '幸运抽奖', icon: 'sparkles', x: 292.4, z: 234.2, r: 2.3, price: 5 });
@@ -82,10 +86,12 @@ describe('beach carnival layout (4.2)', () => {
     expect(outerStructureBlocked(285.2, 236.6, 0.3)).toBe(true); // cotton candy stall
     expect(outerStructureBlocked(288.8, 236.6, 0.3)).toBe(true); // popcorn stall
     expect(outerStructureBlocked(292.4, 236.6, 0.3)).toBe(true); // 4.5 lucky-draw stall
+    expect(outerStructureBlocked(295.6, 236.6, 0.3)).toBe(true); // 4.7 ring-toss stall
     // walkways around the carnival stay open
     expect(isCityWalkable(293.2, 227.2, 0.42, 0.12)).toBe(true); // under the wheel (between the legs)
     expect(isCityWalkable(291.0, 234.5, 0.42, 0.12)).toBe(true); // between carousel and stalls
     expect(isCityWalkable(292.4, 234.2, 0.42, 0.12)).toBe(true); // in front of the lucky-draw stall
+    expect(isCityWalkable(295.6, 234.2, 0.42, 0.12)).toBe(true); // in front of the ring-toss stall
   });
 
   it('uses the documented wading limit (OUTER.swimX) and no longer leaves it undefined', () => {
@@ -284,6 +290,92 @@ describe('carnival lucky draw (4.5)', () => {
     ctx._luckyDraw = (p) => `lucky:${p.id}`;
     ctx._buySnack = (p) => `snack:${p.id}`;
     ctx.startRide = (id) => `ride:${id}`;
+    expect(ctx.use({ id: 'lucky', kind: 'stall', price: 5 })).toBe('lucky:lucky');
+    expect(ctx.use({ id: 'cotton', kind: 'stall', price: 2 })).toBe('snack:cotton');
+    expect(ctx.use({ id: 'popcorn', kind: 'stall', price: 3 })).toBe('snack:popcorn');
+    expect(ctx.use({ id: 'ferris', kind: 'ride', price: 3 })).toBe('ride:ferris');
+    expect(ctx.use(null)).toBe(false);
+  });
+});
+
+describe('carnival ring toss (4.7)', () => {
+  it('adds the rings stall fourth in the row (cyan + orange) with a walkable, unshadowed prompt', () => {
+    const stall = CARNIVAL.stalls.find((s) => s.id === 'rings');
+    expect(stall).toEqual({ id: 'rings', x: 295.6, z: 236.6, color: 0x22d3ee, accent: 0xff8a5c });
+    expect(stall.x).toBe(295.6);
+    expect(stall.z).toBe(236.6);
+    expect(stall.color).toBe(0x22d3ee); // cyan
+    expect(stall.accent).toBe(0xff8a5c); // orange
+    // fourth in the row, to the right of lucky (292.4) and clear of the waterline (x = 298)
+    expect(CARNIVAL.stalls.map((s) => s.x)).toEqual([285.2, 288.8, 292.4, 295.6]);
+    expect(CARNIVAL.stalls.findIndex((s) => s.id === 'rings')).toBe(3);
+    expect(new Set(CARNIVAL.stalls.map((s) => s.id)).size).toBe(4);
+    expect(stall.x).toBeLessThan(OUTER.shoreX);
+
+    const prompt = CARNIVAL.prompts.find((p) => p.id === 'rings');
+    expect(prompt).toEqual({ id: 'rings', kind: 'stall', label: '幸运套圈', icon: 'sparkles', x: 295.6, z: 234.2, r: 2.3, price: 6 });
+    expect(isCityWalkable(prompt.x, prompt.z, 0.42, 0.12)).toBe(true);
+    // the prompt centre sits on sand in front of the stall, not inside the footprint
+    expect(outerStructureBlocked(prompt.x, prompt.z, 0.3)).toBe(false);
+
+    // rings and lucky prompts (3.2 m apart) never shadow each other or any other prompt
+    const lucky = CARNIVAL.prompts.find((p) => p.id === 'lucky');
+    const dLuckyRings = Math.hypot(lucky.x - prompt.x, lucky.z - prompt.z);
+    expect(dLuckyRings).toBeCloseTo(3.2, 6);
+    expect(dLuckyRings).toBeGreaterThan(Math.max(lucky.r, prompt.r));
+    for (const a of CARNIVAL.prompts) {
+      for (const b of CARNIVAL.prompts) {
+        if (a === b) continue;
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        expect(d).toBeGreaterThan(Math.max(a.r, b.r));
+      }
+    }
+  });
+
+  it('blocks the ring-toss stall footprint and keeps the surrounding sand walkable', () => {
+    // footprint rect x 294.3–296.9, z 235.5–237.7 (aligned with the other stalls)
+    expect(outerStructureBlocked(295.6, 236.6, 0.3)).toBe(true); // stall centre
+    expect(outerStructureBlocked(294.4, 235.6, 0.1)).toBe(true); // near west/front corner
+    expect(outerStructureBlocked(296.8, 237.6, 0.1)).toBe(true); // near east/back corner
+    // just outside the rect stays open
+    expect(outerStructureBlocked(295.6, 235.0, 0.3)).toBe(false); // in front
+    expect(outerStructureBlocked(294.0, 236.6, 0.2)).toBe(false); // gap toward lucky stall
+    // walkable in front of the stall and behind the stall row
+    expect(isCityWalkable(295.6, 234.2, 0.42, 0.12)).toBe(true); // prompt spot
+    expect(isCityWalkable(295.6, 238.6, 0.42, 0.12)).toBe(true); // behind the stalls
+    // the stall sits on dry beach sand west of the waterline
+    expect(OUTER.beach.x0).toBeLessThanOrEqual(294.3);
+    expect(OUTER.beach.x1).toBe(298);
+    expect(OUTER.shoreX).toBe(298);
+    expect(295.6).toBeGreaterThan(OUTER.beach.x0);
+    expect(295.6).toBeLessThan(OUTER.shoreX);
+    expect(295.6).toBeLessThan(OUTER.carWaterX);
+  });
+
+  it('findPrompt() resolves the rings stall near its prompt and still prefers the nearest prompt', () => {
+    const carnival = Object.create(Carnival.prototype);
+    const found = carnival.findPrompt(295.6, 234.2);
+    expect(found).toMatchObject({ id: 'rings', kind: 'stall', label: '幸运套圈', price: 6 });
+    expect(found.dist).toBe(0);
+    expect(carnival.findPrompt(295.0, 234.8).id).toBe('rings');
+    expect(carnival.findPrompt(292.4, 234.2).id).toBe('lucky'); // still closest to lucky
+    expect(carnival.findPrompt(286.0, 234.2).id).toBe('cotton'); // closest to cotton candy
+    expect(carnival.findPrompt(295.6, 238.6)).toBeNull(); // 4.4 m behind the stall, out of range (r 2.3)
+  });
+
+  it('use() dispatches the rings stall to game.startRingToss and fails safely without it', () => {
+    const ctx = Object.create(Carnival.prototype);
+    ctx.startRide = (id) => `ride:${id}`;
+    ctx._luckyDraw = (p) => `lucky:${p.id}`;
+    ctx._buySnack = (p) => `snack:${p.id}`;
+    const ringsPrompt = CARNIVAL.prompts.find((p) => p.id === 'rings');
+    // Game not wired yet → false, no throw
+    expect(ctx.use(ringsPrompt)).toBe(false);
+    const calls = [];
+    ctx.game = { startRingToss: (p) => { calls.push(p); return 'rings-started'; } };
+    expect(ctx.use(ringsPrompt)).toBe('rings-started');
+    expect(calls).toEqual([ringsPrompt]);
+    // other stalls / rides keep their paths untouched
     expect(ctx.use({ id: 'lucky', kind: 'stall', price: 5 })).toBe('lucky:lucky');
     expect(ctx.use({ id: 'cotton', kind: 'stall', price: 2 })).toBe('snack:cotton');
     expect(ctx.use({ id: 'popcorn', kind: 'stall', price: 3 })).toBe('snack:popcorn');

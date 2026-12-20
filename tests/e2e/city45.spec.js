@@ -122,7 +122,9 @@ test.describe('Pelican City Ride 4.5 — bike upgrades, lucky draw stall, living
         coinsDelta: g.economy.coins - coinsBefore,
         achDraw: g.achievements.isUnlocked('fun_draw'),
         achGrand: g.achievements.isUnlocked('fun_grand'),
-        toast: document.getElementById('toast-layer').textContent.includes('幸运抽奖'),
+        // the toast layer keeps at most 3 toasts, so a burst of beach-landmark / beach-visit toasts flushed
+        // during the 250 ms wait can evict the draw + achievement toasts; also accept the prize world floater
+        toast: /幸运抽奖|头奖传说|嘉年华头奖/.test(document.getElementById('toast-layer').textContent + ' ' + document.getElementById('floater-layer').textContent),
         savedDraws: JSON.parse(localStorage.getItem('pelican_roundabout_profile_v4')).stats.carnivalDraws,
       };
       await sleep(350);

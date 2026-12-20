@@ -134,18 +134,20 @@ export class Thugs {
   }
 
   /** Damage a thug from a player punch. Returns { ko, x, z }. */
-  hitByPlayer(thug, dirX, dirZ, dmg = 1) {
+  hitByPlayer(thug, dirX, dirZ, dmg = 1, opts = {}) {
     if (thug.state === 'ko') return { ko: false, x: thug.x, z: thug.z };
+    const knock = Number.isFinite(opts.knock) ? Math.max(0.5, opts.knock) : 3.6;
+    const stun = Number.isFinite(opts.stun) && opts.stun > 0 ? opts.stun : 0;
     thug.hp -= dmg;
-    thug.kx = dirX * 3.6;
-    thug.kz = dirZ * 3.6;
-    thug.stateT = 0.42;
-    thug.hitFlash = 0.2;
+    thug.kx = dirX * knock;
+    thug.kz = dirZ * knock;
+    thug.stateT = stun > 0 ? stun : 0.42;
+    thug.hitFlash = stun > 0 ? 0.45 : 0.2;
     if (thug.hp <= 0) {
       thug.state = 'ko';
       thug.koT = 13;
-      thug.kx = dirX * 10;
-      thug.kz = dirZ * 10;
+      thug.kx = dirX * Math.max(10, knock * 1.6);
+      thug.kz = dirZ * Math.max(10, knock * 1.6);
       return { ko: true, x: thug.x, z: thug.z };
     }
     thug.state = 'stagger';

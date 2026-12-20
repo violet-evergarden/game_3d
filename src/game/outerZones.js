@@ -116,13 +116,14 @@ export function getOuterFootprints() {
   for (const [px, pz] of OUTER_PALMS) circles.push({ x: px, z: pz, r: 0.38 });
   for (const [ux, uz] of OUTER_UMBRELLAS) circles.push({ x: ux, z: uz, r: 0.25 });
   // 4.2 beach carnival (visuals in scene/Carnival.js — keep footprints in sync):
-  // carousel platform, four Ferris-wheel legs, ticket booth and the two snack stalls.
+  // carousel platform, four Ferris-wheel legs, ticket booth and the snack / lucky-draw / ring-toss stalls.
   circles.push({ x: 287.0, z: 223.8, r: 3.5 });
   for (const fx of [290.3, 296.1]) for (const fz of [223.0, 231.4]) circles.push({ x: fx, z: fz, r: 0.6 });
   rects.push({ x0: 287.5, x1: 289.7, z0: 231.1, z1: 232.9 });
   rects.push({ x0: 283.9, x1: 286.5, z0: 235.5, z1: 237.7 });
   rects.push({ x0: 287.5, x1: 290.1, z0: 235.5, z1: 237.7 });
   rects.push({ x0: 291.1, x1: 293.7, z0: 235.5, z1: 237.7 }); // 4.5 lucky draw stall
+  rects.push({ x0: 294.3, x1: 296.9, z0: 235.5, z1: 237.7 }); // 4.7 ring toss stall
   return { rects, circles };
 }
 

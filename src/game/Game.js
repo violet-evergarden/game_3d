@@ -69,6 +69,9 @@ import { CollectibleManager } from './Collectibles.js';
 import { RaceManager } from './RaceManager.js';
 import { JobsManager } from './JobsManager.js';
 import { StuntManager, TRICK } from './Stunts.js';
+import { STUNT_CHALLENGE, StuntChallengeState } from './StuntChallenge.js';
+import { RING_TOSS, RingTossRound } from './RingToss.js';
+import { weaponDef, ownedWeaponIds, cycleWeapon } from './Weapons.js';
 import { ChaptersManager } from './Chapters.js';
 import { WaypointSystem, radarRangeForMode } from './WaypointSystem.js';
 import { applyDamage, grantShield, secondWindRevive, tickHealth } from './Health.js';
@@ -180,6 +183,10 @@ export class Game {
     this.jobs = new JobsManager(this);
     this.chapters = new ChaptersManager(this);
     this.stunts = new StuntManager(this);
+    this.stuntChallenge = new StuntChallengeState();
+    this._challengeLoaner = null;
+    this.ringToss = new RingTossRound();
+    this.ringStall = null;
     this.saveSystem = new SaveSystem(this);
     this.secondWindReadyAt = 0;
     this.vehicle = null;
@@ -233,6 +240,10 @@ export class Game {
       audio: this.audio,
     });
     this.hud = new HUD({ audio: this.audio, isTouch: this.isTouch });
+    this.hud.onCycleWeapon = () => {
+      this.audio.unlock();
+      this.cycleWeapon();
+    };
     this.pauseMenu = new PauseMenu({
       onResume: () => this.resumeRun(),
       onRestart: () => this.restartRun(),
@@ -253,6 +264,7 @@ export class Game {
     this.menus = new GameMenus(this);
     hydrateIcons(this.app);
     this._applyOutfit();
+    this._syncWeaponHud();
     // 4.0: light-weight warm-up of the drive rig materials (the shared SpotLight in
     // Lighting already keeps the scene shader variants stable, so hopping into a car
     // no longer triggers a large shader recompile).
@@ -326,6 +338,9 @@ export class Game {
       onBoost: () => this.tryBoost(),
       onInteract: () => this.tryInteract(),
       onAttack: () => this.tryAttack(),
+      onCycleWeapon: () => {
+        if (this.state === GameState.PLAYING) this.cycleWeapon();
+      },
       onMissions: () => this.onMissionsKey(),
       onProfile: () => this.onProfileKey(),
       onPause: () => this.onPauseKey(),
@@ -515,6 +530,8 @@ export class Game {
     this.state = GameState.MENU;
     this.dying = false;
     this.deathTimer = 0;
+    this._cancelStuntChallenge({ silent: true });
+    this._cancelRingToss({ silent: true });
     this._setAppState(GameState.MENU);
     this.audio.setScene('MENU');
     this.audio.setMusicContext?.({ region: 'city', night: 0, chase: 0, race: 0 });
@@ -644,6 +661,10 @@ export class Game {
     p.trickFlip = 0;
     this.carnival?.cancelRide();
     this.stunts?.resetRamps();
+    this.stuntChallenge?.cancel?.();
+    this._removeChallengeLoaner();
+    this.ringToss?.cancel?.();
+    this.ringStall = null;
     this.interiors.leave();
     this.menus.close();
     this.missions.abandon(true);
@@ -699,6 +720,7 @@ export class Game {
     this.hud.setMaxHp(this.maxHp());
     this.hud.setHp(p.hp, this.maxHp(), false);
     this.hud.show({ mode: 'foot', hp: p.hp, maxHp: this.maxHp() });
+    this._syncWeaponHud();
     this.hud.setViewLabel('追尾');
     this.cameraCtrl.setOverhead(false);
     this.cameraCtrl.resetChase(this._viewState(0, 0), true);
@@ -707,7 +729,7 @@ export class Game {
     this.audio.setRiding(false, 0, 0);
     this.audio.setEngine(false, 'car', 0, 0);
     this._applyOutfit();
-    this.hud.toast({ title: '步行出发！', sub: '走近自行车或汽车按 F 抢车 · 按 J 出拳（手机点下方按钮）', icon: 'bike', variant: 'lap', duration: 3000 });
+    this.hud.toast({ title: '步行出发！', sub: '走近自行车或汽车按 F 抢车 · 按 J 攻击 · 按 Q 切换近战武器（手机点下方按钮）', icon: 'bike', variant: 'lap', duration: 3000 });
   }
 
   restartRun() {
@@ -881,6 +903,351 @@ export class Game {
     return true;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* 4.7 melee weapons                                                    */
+  /* ------------------------------------------------------------------ */
+
+  _weaponProfile() {
+    const eco = this.economy;
+    if (!eco?.data) return { owned: ['fists'], active: 'fists' };
+    if (!eco.data.weapons) eco.data.weapons = { owned: ['fists'], active: 'fists' };
+    return eco.data.weapons;
+  }
+
+  _currentWeapon() {
+    return weaponDef(this.economy?.data?.weapons?.active);
+  }
+
+  _syncWeaponHud() {
+    if (!this.hud?.setWeapon) return;
+    const def = this._currentWeapon();
+    const owned = ownedWeaponIds(this.economy?.data?.weapons);
+    this.hud.setWeapon(def, { canCycle: owned.length > 1 });
+  }
+
+  /** 4.7: cycle through owned melee weapons (Q key / click the weapon chip). */
+  cycleWeapon(dir = 1) {
+    if (this.state !== GameState.PLAYING) return this._currentWeapon().id;
+    const p = this.player;
+    if (this.dying || p.ride || this.ringToss?.active) return this._currentWeapon().id;
+    const w = this._weaponProfile();
+    const owned = ownedWeaponIds(w);
+    if (owned.length <= 1) {
+      this.audio?.sfxClick?.();
+      this.hud?.toast({ title: '还没有其他武器', sub: '去修车厂车库的「工具柜」购买近战武器', icon: 'wrench', variant: 'info', duration: 1900 });
+      return w.active || 'fists';
+    }
+    const id = cycleWeapon(w, dir);
+    this.economy.save?.();
+    this._syncWeaponHud();
+    this.audio?.sfxButton?.();
+    const def = weaponDef(id);
+    this.hud?.toast({ title: `装备：${def.name}`, sub: def.desc, icon: def.icon, variant: 'info', duration: 1500 });
+    return id;
+  }
+
+  /** 4.7: called from the garage weapon locker menu. */
+  buyWeapon(id) {
+    const def = weaponDef(id);
+    if (def.id === 'fists') return { ok: false, reason: '徒手无需购买' };
+    const eco = this.economy;
+    if (typeof eco.buyWeapon !== 'function') return { ok: false, reason: '商店暂不可用' };
+    const res = eco.buyWeapon(def.id);
+    if (!res?.ok) return res || { ok: false, reason: '买不了' };
+    this.achievements?.notify?.('weaponBuy', 1);
+    this._syncWeaponHud();
+    return res;
+  }
+
+  equipWeapon(id) {
+    const eco = this.economy;
+    if (typeof eco.setWeapon !== 'function') return false;
+    const ok = eco.setWeapon(id);
+    if (ok) this._syncWeaponHud();
+    return ok;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 4.7 beach stunt combo challenge                                      */
+  /* ------------------------------------------------------------------ */
+
+  startStuntChallenge() {
+    if (this.state !== GameState.PLAYING || this.dying) return false;
+    const p = this.player;
+    if (this.stuntChallenge.active) return false;
+    if (p.inside || p.ride || p.sitting) return false;
+    if (this.races?.isActive?.()) {
+      this.audio?.sfxClick?.();
+      this.hud.toast({ title: '比赛进行中', sub: '先完成或放弃当前比赛，再来挑战特技', icon: 'flag', variant: 'banana', duration: 1800 });
+      return false;
+    }
+    if (p.mode === 'car') {
+      this.audio?.sfxClick?.();
+      this.hud.toast({ title: '需要自行车', sub: '请先下车，再来报名特技挑战', icon: 'bike', variant: 'banana', duration: 1800 });
+      return false;
+    }
+    this._cancelRingToss({ silent: true });
+    if (p.mode === 'foot') {
+      const type = this.economy.data.bikes?.active || 'standard';
+      const st = STUNT_CHALLENGE.start;
+      const bike = this.bikes.addTemp(type, st.x, st.z, st.yaw);
+      this._mountBike(bike, { silent: true });
+      if (this.player.mode !== 'bike') {
+        this.bikes.removeTemp(bike);
+        this.hud.toast({ title: '无法借用特技车', icon: 'bike', variant: 'banana', duration: 1500 });
+        return false;
+      }
+      this._challengeLoaner = bike;
+      p.x = st.x;
+      p.z = st.z;
+      p.yaw = st.yaw;
+      p.speed = 0;
+      p.steerVis = 0;
+      p.jumpY = 0;
+      p.jumpVel = 0;
+      p.grounded = true;
+      p.knockVx = 0;
+      p.knockVz = 0;
+      p.groundY = groundHeightAt(st.x, st.z, 0);
+      this.pelican.root.position.set(p.x, p.groundY, p.z);
+      this.pelican.root.rotation.y = p.yaw;
+      this.cameraCtrl.resetChase(this._viewState(0, 0), true);
+    }
+    p.attackCooldown = 0;
+    this.stuntChallenge.start();
+    this.audio?.sfxPowerUp?.('boost');
+    this.lastHappyT = this.elapsed;
+    this.hud.toast({
+      title: '特技挑战开始！',
+      sub: '60 秒内冲上飞坡做转体 / 后空翻 · 转体 1 分 / 后空翻 3 分 / 连招 +2 · 32 分金牌',
+      icon: 'sparkles', variant: 'phase', duration: 3000,
+    });
+    this._floaterWorld?.({
+      text: '特技挑战！',
+      sub: '60 秒 · 冲坡做动作',
+      variant: 'golden',
+      world: new THREE.Vector3(p.x, (p.groundY || 0) + 2.2, p.z),
+      lift: 1.2,
+    });
+    return true;
+  }
+
+  _removeChallengeLoaner() {
+    const bike = this._challengeLoaner;
+    this._challengeLoaner = null;
+    if (!bike) return;
+    if (this.player.currentBike === bike) this._dismountBike?.({ silent: true });
+    this.bikes?.removeTemp?.(bike);
+  }
+
+  _cancelStuntChallenge({ silent = false } = {}) {
+    const was = Boolean(this.stuntChallenge?.active);
+    this.stuntChallenge?.cancel?.();
+    this.hud?.hideChallenge?.();
+    this._removeChallengeLoaner();
+    if (was && !silent) {
+      this.hud?.toast({ title: '已退出特技挑战', sub: '随时可以回到沙滩挑战牌重新报名', icon: 'bolt', variant: 'info', duration: 1800 });
+    }
+  }
+
+  _finishStuntChallenge(result) {
+    const res = result || this.stuntChallenge.evaluate();
+    const st = this.economy.data.stats || (this.economy.data.stats = {});
+    st.stuntChallenges = (st.stuntChallenges || 0) + 1;
+    st.stuntChallengeBest = Math.max(st.stuntChallengeBest || 0, res.score || 0);
+    if (res.coins > 0) this.economy.addCoins(res.coins);
+    if (res.xp > 0) this.addXp(res.xp, 'stunt');
+    this.economy.save();
+    this.achievements?.notify?.('stuntChallenge', 1);
+    if (res.tierId === 'gold') this.achievements?.notify?.('stuntChallengeGold', 1);
+    const p = this.player;
+    const pos = this._v.hit.set(p.x, (p.groundY || 0) + 1.6, p.z);
+    if (res.tier) {
+      this.audio?.sfxMissionComplete?.();
+      this.pelican?.ringBell?.();
+      this.effects?.celebrate?.(pos);
+      this.effects?.ring?.(pos, [res.tier.color, 0xffe066, 0xffffff], 3.2, 20);
+      this.effects?.confetti?.(pos, [res.tier.color, 0xffd447, 0xfff3df]);
+      this.hud.toast({
+        title: `特技挑战 · ${res.name}！`,
+        sub: `${res.score} 分 · +¥${res.coins} · +${res.xp} EXP`,
+        icon: res.tierId === 'gold' ? 'trophy' : 'medal',
+        variant: 'golden', duration: 3200,
+      });
+      this.lastHappyT = this.elapsed;
+    } else {
+      this.audio?.sfxMissionFail?.();
+      this.hud.toast({
+        title: '特技挑战结束',
+        sub: `${res.score} 分 · 铜牌需要 ${STUNT_CHALLENGE.tiers[STUNT_CHALLENGE.tiers.length - 1].min} 分，再来一次吧`,
+        icon: 'bolt', variant: 'banana', duration: 2600,
+      });
+    }
+    this._floaterWorld?.({
+      text: res.tier ? res.name : '挑战结束',
+      sub: `${res.score} 分`,
+      variant: res.tier ? 'golden' : 'score',
+      world: this._v.hit.set(p.x, (p.groundY || 0) + 2.0, p.z),
+      lift: 1.6,
+    });
+    this.hud?.hideChallenge?.();
+    this._removeChallengeLoaner();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 4.7 carnival lucky ring toss                                         */
+  /* ------------------------------------------------------------------ */
+
+  startRingToss(prompt) {
+    if (this.state !== GameState.PLAYING || this.dying) return false;
+    const p = this.player;
+    if (p.mode !== 'foot' || p.inside || p.ride || p.sitting) return false;
+    if (this.ringToss?.active) return false;
+    if (this.stuntChallenge?.active) {
+      this.hud.toast({ title: '特技挑战进行中', sub: '先完成海滩特技挑战，再来套圈吧', icon: 'sparkles', variant: 'banana', duration: 1800 });
+      return false;
+    }
+    const price = Number.isFinite(prompt?.price) ? prompt.price : RING_TOSS.cost;
+    if (!this.economy.spend(price)) {
+      this.audio?.sfxClick?.();
+      this.hud.toast({ title: '金币不够', sub: `幸运套圈需要 ¥${price}`, icon: 'coin', variant: 'banana', duration: 1600 });
+      return false;
+    }
+    this.economy.save?.();
+    this.ringStall = { x: Number.isFinite(prompt?.x) ? prompt.x : 295.6, z: Number.isFinite(prompt?.z) ? prompt.z : 234.2 };
+    this.ringToss.start();
+    p.attackCooldown = 0;
+    this.hud.setAttackOverride?.('投圈', 'trophy');
+    this.audio?.sfxCoin?.();
+    this.hud.toast({
+      title: '幸运套圈开始！',
+      sub: `-¥${price} · ${RING_TOSS.rings} 个圈 · 指针滑到中心时按 J / 点击「投圈」`,
+      icon: 'sparkles', variant: 'phase', duration: 2600,
+    });
+    return true;
+  }
+
+  _updateRingToss(dt) {
+    const rt = this.ringToss;
+    if (!rt?.active) return;
+    const p = this.player;
+    if (p.mode !== 'foot' || p.inside || p.ride || p.sitting || this.dying) {
+      this._cancelRingToss({ silent: true });
+      return;
+    }
+    if (this.ringStall && Math.hypot(p.x - this.ringStall.x, p.z - this.ringStall.z) > 6.5) {
+      this._cancelRingToss({ silent: false });
+      return;
+    }
+    const up = rt.update(dt);
+    if (up?.expired) this._finishRingToss(up.summary);
+  }
+
+  _throwRing() {
+    const rt = this.ringToss;
+    if (!rt?.active) return false;
+    const p = this.player;
+    if (p.attackCooldown > 0) return false;
+    const res = rt.throwRing();
+    if (!res) return false;
+    p.attackCooldown = 0.32;
+    this.pelican?.triggerPunch?.();
+    this.audio?.sfxPunch?.(false, 'fists');
+    const anchor = this._v.hit.set(
+      this.ringStall?.x ?? p.x,
+      1.35,
+      (this.ringStall?.z ?? p.z) + 2.2,
+    );
+    if (res.coins > 0) this.economy.addCoins(res.coins);
+    if (res.xp > 0) this.addXp(res.xp, 'carnival');
+    const st = this.economy.data.stats || (this.economy.data.stats = {});
+    if (res.landed) st.ringTossRings = (st.ringTossRings || 0) + 1;
+    if (res.id === 'perfect') st.ringTossPerfects = (st.ringTossPerfects || 0) + 1;
+    this.economy.save();
+    if (res.landed) {
+      this.audio?.sfxCollect?.(res.id === 'perfect' ? 'golden' : 'small');
+      this.effects?.ring?.(anchor, [0x22d3ee, 0xffd447, 0xffffff], 1.4 + res.tier * 0.5, 8 + res.tier * 4);
+      this.effects?.confetti?.(anchor, [0x22d3ee, 0xff8a5c, 0xffd447, 0xfff3df]);
+      if (res.id === 'perfect') this.audio?.sfxPowerUp?.('shield');
+      this.lastHappyT = this.elapsed;
+    }
+    this._floaterWorld?.({
+      text: res.label,
+      sub: res.coins > 0 ? `+¥${res.coins} · +${res.xp} EXP` : '谢谢惠顾',
+      variant: res.id === 'perfect' ? 'golden' : res.landed ? 'bonus' : 'score',
+      world: anchor,
+      lift: 1.2,
+    });
+    if (res.done) this._finishRingToss(res.summary);
+    return true;
+  }
+
+  _finishRingToss(summary) {
+    const rt = this.ringToss;
+    const res = summary || (rt?.finish?.() || null);
+    rt?.cancel?.();
+    this.hud.hideRingToss?.();
+    this.hud.setAttackOverride?.(null);
+    this._syncWeaponHud();
+    if (!res) return;
+    const st = this.economy.data.stats || (this.economy.data.stats = {});
+    st.ringTossGames = (st.ringTossGames || 0) + 1;
+    let bonusCoins = 0;
+    let bonusXp = 0;
+    if (res.allBonus) {
+      bonusCoins = res.bonusCoins ?? RING_TOSS.allBonus.coins;
+      bonusXp = res.bonusXp ?? RING_TOSS.allBonus.xp;
+      if (bonusCoins > 0) this.economy.addCoins(bonusCoins);
+      if (bonusXp > 0) this.addXp(bonusXp, 'carnival');
+    }
+    this.economy.save();
+    this.achievements?.notify?.('ringTossPlay', 1);
+    if (res.landed >= RING_TOSS.rings) this.achievements?.notify?.('ringTossAll', 1);
+    const p = this.player;
+    const pos = this._v.hit.set(p.x, (p.groundY || 0) + 1.7, p.z);
+    if (res.allBonus) {
+      this.audio?.sfxMissionComplete?.();
+      this.pelican?.ringBell?.();
+      this.effects?.celebrate?.(pos);
+      this.effects?.ring?.(pos, [0x22d3ee, 0xffd447, 0xffffff], 3.4, 22);
+      this.effects?.confetti?.(pos, [0x22d3ee, 0xff8a5c, 0xffd447, 0xfff3df]);
+      this.lastHappyT = this.elapsed;
+    } else if (res.landed > 0) {
+      this.audio?.sfxCash?.();
+    } else {
+      this.audio?.sfxClick?.();
+    }
+    const bonusTxt = res.allBonus ? `（含三环全中奖励 +¥${bonusCoins} · +${bonusXp} EXP）` : '';
+    this.hud.toast({
+      title: res.allBonus ? `幸运套圈 · ${res.title}` : '幸运套圈结束',
+      sub: `套中 ${res.landed}/${RING_TOSS.rings} · 本轮共 +¥${res.coins} · +${res.xp} EXP${bonusTxt}`,
+      icon: res.allBonus ? 'trophy' : 'sparkles',
+      variant: res.allBonus ? 'golden' : res.landed > 0 ? 'combo' : 'banana',
+      duration: res.allBonus ? 3000 : 2200,
+    });
+    this._floaterWorld?.({
+      text: res.allBonus ? res.title : `套中 ${res.landed} 环`,
+      sub: `+¥${res.coins}${res.xp ? ` · +${res.xp} EXP` : ''}`,
+      variant: res.allBonus ? 'golden' : res.landed > 0 ? 'bonus' : 'score',
+      world: this._v.hit.set(p.x, (p.groundY || 0) + 2.0, p.z),
+      lift: 1.4,
+    });
+  }
+
+  _cancelRingToss({ silent = false } = {}) {
+    const rt = this.ringToss;
+    const was = Boolean(rt?.active);
+    rt?.cancel?.();
+    if (was) {
+      this.hud.hideRingToss?.();
+      this.hud.setAttackOverride?.(null);
+      this._syncWeaponHud();
+      if (!silent) {
+        this.hud.toast({ title: '离开了套圈摊', sub: '本轮套圈已结束', icon: 'sparkles', variant: 'info', duration: 1600 });
+      }
+    }
+  }
+
   /** Distance / speed / airtime tracking → achievement events (flushed every 0.3 s). */
   _updateGrowth(dt) {
     const p = this.player;
@@ -998,6 +1365,8 @@ export class Game {
   _updateRide(dt) {
     const p = this.player;
     const ride = p.ride;
+    if (this.ringToss?.active) this._cancelRingToss({ silent: true });
+    if (this.stuntChallenge?.active) this._cancelStuntChallenge({ silent: true });
     this.elapsed += dt;
     const pose = this.carnival.riderPose(ride, dt);
     if (!pose) { this.carnival.endRide('done'); return; }
@@ -1086,6 +1455,8 @@ export class Game {
     if (this.dying) return;
     this.dying = true;
     this.deathTimer = 1.0;
+    this._cancelStuntChallenge({ silent: true });
+    this._cancelRingToss({ silent: true });
     this.player.boostT = 0;
     this.player.boosting = false;
     this.player.trickSpin = 0;
@@ -1195,7 +1566,16 @@ export class Game {
   _onLand() {
     const p = this.player;
     p.jumpCount = 0;
-    this.stunts?.onLand(p);
+    const stuntRes = this.stunts?.onLand(p);
+    if (stuntRes && this.stuntChallenge?.active) {
+      const add = this.stuntChallenge.addTrick({ spins: stuntRes.spins, flips: stuntRes.flips });
+      if (add) {
+        const cpos = this._v.hit.set(p.x, (p.groundY || 0) + 2.2, p.z);
+        this.hud.toast({ title: `特技挑战 +${add.points} 分！`, sub: `${add.label} · 总分 ${add.total} 分`, icon: 'sparkles', variant: 'combo', duration: 1600 });
+        this._floaterWorld?.({ text: `+${add.points} 分`, sub: `挑战总分 ${add.total}`, variant: 'golden', world: cpos, lift: 1.4 });
+        this.effects?.ring?.(cpos, [0xfb923c, 0xffd447, 0xffffff], 2.0, 12);
+      }
+    }
     this.pelican.triggerLand();
     this.audio.sfxLand();
     this.effects.landDust(this._v.hit.set(p.x, 0.05, p.z), 10, 1.15);
@@ -1348,6 +1728,7 @@ export class Game {
           events: this.events ? this.events.radarInfo() : null,
           race: this.races ? this.races.radarInfo() : null,
           job: this.jobs ? this.jobs.radarInfo() : null,
+          challenge: this.stuntChallenge?.active ? { x: STUNT_CHALLENGE.spot.x, z: STUNT_CHALLENGE.spot.z, color: '#fb923c' } : null,
           waypoint: this.waypoint,
           spikes: this.police?.radarSpikes?.() || [],
           collectibles: this.collectibles ? this.collectibles.radarInfo(pl, pl.mode === 'car' ? 90 : 64) : null,
@@ -1416,6 +1797,12 @@ export class Game {
     if (p.actionCooldown > 0) p.actionCooldown = Math.max(0, p.actionCooldown - dt);
     if (p.attackCooldown > 0) p.attackCooldown = Math.max(0, p.attackCooldown - dt);
     if (p.magnetT > 0) p.magnetT = Math.max(0, p.magnetT - dt);
+    // 4.7: timed stunt challenge + ring-toss minigame clocks
+    if (this.stuntChallenge?.active) {
+      const scUp = this.stuntChallenge.update(dt);
+      if (scUp.ended) this._finishStuntChallenge(scUp.result);
+    }
+    if (this.ringToss?.active) this._updateRingToss(dt);
 
     // ---------- Jump physics ----------
     if (!p.grounded) {
@@ -1763,6 +2150,8 @@ export class Game {
       xpText: xpInfo.text,
       race: this.races ? this.races.hudInfo() : null,
       job: this.jobs ? this.jobs.hudInfo() : null,
+      challenge: this.stuntChallenge ? this.stuntChallenge.hudInfo() : null,
+      ringToss: this.ringToss ? this.ringToss.hudInfo() : null,
       vehicleHp: ev ? ev.hp / ev.maxHp : null,
       drift: ev ? clamp(ev.driftTime * 2, 0, 1) : 0,
       coins: this.economy ? this.economy.coins : 0,
@@ -1910,6 +2299,16 @@ export class Game {
         best = cp2.dist;
       }
     }
+    // 4.7 beach stunt challenge board (F to start)
+    if (this.stuntChallenge && !this.stuntChallenge.active) {
+      const sp = STUNT_CHALLENGE.spot;
+      const sd = Math.hypot(px - sp.x, pz - sp.z);
+      if (sd <= sp.r && sd < best - 0.05) {
+        this._cityPrompt = { kind: 'challenge', label: '特技挑战', icon: 'sparkles', owner: 'stunt' };
+        target = null;
+        best = sd;
+      }
+    }
     // 4.2 beach carnival: ride & snack prompts (F to interact)
     if (this.carnival) {
       const cp3 = this.carnival.findPrompt(px, pz);
@@ -1974,6 +2373,7 @@ export class Game {
       if (this._cityPrompt) {
         const cp = this._cityPrompt;
         if (cp.kind === 'stand') { this.interactions.standUp(); return; }
+        if (cp.owner === 'stunt') { this.startStuntChallenge(); return; }
         if (cp.owner === 'carnival' && this.carnival) { this.carnival.use(cp.target); return; }
         if (cp.owner === 'collectibles' && this.collectibles) { this.collectibles.use(cp.target); return; }
         if (this.interactions) this.interactions.use(cp);
@@ -2003,6 +2403,8 @@ export class Game {
       return;
     }
     if (p.sitting) this.interactions?.standUp(true);
+    this._cancelStuntChallenge({ silent: true });
+    this._cancelRingToss({ silent: true });
     const spot = this.interiors.enter(id);
     if (!spot) return;
     const def = INTERIOR_BY_ID[id];
@@ -2127,6 +2529,10 @@ export class Game {
       case 'openGarage':
         this.audio.sfxButton();
         this.menus.openGarage();
+        return;
+      case 'openWeapons':
+        this.audio.sfxButton();
+        this.menus.openWeapons();
         return;
       case 'arcade':
         this.menus.openArcade();
@@ -2289,6 +2695,7 @@ export class Game {
   _mountBike(bike, opts = {}) {
     const p = this.player;
     const silent = Boolean(opts.silent);
+    if (this.ringToss?.active) this._cancelRingToss({ silent: true });
     const typeId = bikeType(bike?.type).id;
     p.actionCooldown = 0.4;
     this.bikes.take(bike);
@@ -2381,6 +2788,8 @@ export class Game {
   _enterCar(source, kind, opts = {}) {
     const p = this.player;
     const silent = Boolean(opts.silent);
+    this._cancelStuntChallenge({ silent: true });
+    this._cancelRingToss({ silent: true });
     p.actionCooldown = 0.45;
     let dc;
     let newlyStolen = true;
@@ -2929,23 +3338,46 @@ export class Game {
     if (this.state !== GameState.PLAYING || this.dying) return;
     const p = this.player;
     if (p.ride) return; // cannot punch from a carnival ride
+    if (this.ringToss?.active) {
+      if (p.mode === 'foot' && !p.sitting) this._throwRing();
+      return;
+    }
     if (p.sitting) { this.interactions.standUp(); return; }
     if (p.mode !== 'foot' || p.attackCooldown > 0) return;
-    p.attackCooldown = 0.34;
+    const wDef = this._currentWeapon();
+    const wid = wDef.id;
+    p.attackCooldown = wDef.cooldown;
     this.pelican.triggerPunch();
     this.lastAttackT = this.elapsed;
     const fx = Math.sin(p.yaw);
     const fz = Math.cos(p.yaw);
+    const hitColors = wid === 'stunRod' ? [0x7be8ff, 0xffe066, 0xffffff]
+      : wid === 'crowbar' ? [0xff8a5c, 0xffe066, 0xffffff]
+        : wid === 'bat' ? [0xffd447, 0xffffff, 0xd98b4a]
+          : [0xffe066, 0xffffff, 0xff8a5c];
+    const carHitText = wid === 'bat' ? '哐！' : wid === 'crowbar' ? '铛！！' : wid === 'stunRod' ? '噼啪！' : '咚！';
 
     // 1) Thugs in front
-    const thug = this.thugs.findPunchTarget(p.x, p.z, p.yaw, 2.3, 0.95);
+    const thug = this.thugs.findPunchTarget(p.x, p.z, p.yaw, wDef.range, wDef.halfAngle);
     if (thug) {
-      const res = this.thugs.hitByPlayer(thug, fx, fz, 1);
+      const res = this.thugs.hitByPlayer(thug, fx, fz, wDef.damage, { knock: wDef.knock, stun: wDef.stun });
       this.achievements?.notify('punchHit', 1);
-      this.audio.sfxPunch(true);
-      this.cameraCtrl.addShake(0.22);
-      this.effects.burst(this._v.hit.set(thug.x, 1.15, thug.z), { count: 8, colors: [0xffe066, 0xffffff, 0xff8a5c], speed: [2, 4.5], up: 3, size: [0.14, 0.28], life: [0.25, 0.45], gravity: 6, radius: 0.3 });
-      this._floaterWorld({ text: res.ko ? 'KO!' : '砰！', sub: res.ko ? '混混被击倒 · +12 EXP' : '', variant: res.ko ? 'golden' : 'score', world: new THREE.Vector3(thug.x, 1.5, thug.z), lift: 1.0 });
+      this.audio.sfxPunch(true, wid);
+      this.cameraCtrl.addShake(wid === 'fists' ? 0.22 : 0.22 + 0.06 * (wDef.damage - 1));
+      this.effects.burst(this._v.hit.set(thug.x, 1.15, thug.z), {
+        count: 8 + (wDef.damage - 1) * 4, colors: hitColors,
+        speed: [2, 4.5 + (wDef.damage - 1)], up: 3, size: [0.14, 0.28], life: [0.25, 0.45], gravity: 6, radius: 0.3,
+      });
+      if (wid === 'stunRod') this.effects.ring(this._v.hit.set(thug.x, 1.15, thug.z), [0x7be8ff, 0xffffff], 1.4, 8);
+      const koText = wid === 'bat' ? '本垒打！' : wid === 'crowbar' ? '一击放倒！' : wid === 'stunRod' ? '电麻了！' : 'KO!';
+      const hitText = wid === 'stunRod' ? '麻痹！' : '砰！';
+      this._floaterWorld({
+        text: res.ko ? koText : hitText,
+        sub: res.ko ? '混混被击倒 · +12 EXP' : (wDef.stun > 0 ? `混混麻痹 ${wDef.stun}s` : ''),
+        variant: res.ko ? 'golden' : 'score',
+        world: new THREE.Vector3(thug.x, 1.5, thug.z),
+        lift: 1.0,
+      });
       if (res.ko) {
         this.audio.sfxStunt();
         this.audio.sfxHorn(0.2, false, 0, true);
@@ -2954,9 +3386,16 @@ export class Game {
         this.economy.bump('ko', 1);
         this.missions?.notify('ko', 1);
         this.achievements?.notify('ko', 1);
+        const koEvent = wid === 'bat' ? 'koBat' : wid === 'crowbar' ? 'koCrowbar' : wid === 'stunRod' ? 'koRod' : null;
+        if (koEvent) this.achievements?.notify(koEvent, 1);
+        if (wid !== 'fists') {
+          const st = this.economy.data.stats || (this.economy.data.stats = {});
+          st.weaponKos = (st.weaponKos || 0) + 1;
+          this.economy.save();
+        }
         this.addXp(12, 'ko');
       } else {
-        // stay staggered briefly (hit-stun + knockback from hitByPlayer) before chasing again
+        // stay staggered / stunned briefly before chasing again
         this.pedestrians.alarm(thug.x, thug.z, 7);
       }
       return;
@@ -2966,55 +3405,56 @@ export class Game {
     if (this.events && this.events.onPlayerAttack(p.x, p.z, p.yaw)) return;
 
     // 2) Pedestrians (crime!)
-    const ped = this.pedestrians.hitTest(p.x + fx * 0.95, p.z + fz * 0.95, 1.05);
+    const reach = wDef.range * 0.42;
+    const ped = this.pedestrians.hitTest(p.x + fx * reach, p.z + fz * reach, 1.05);
     if (ped) {
       ped.fleeT = 5.5;
       ped.hitCd = 3;
-      this.audio.sfxPunch(true);
+      this.audio.sfxPunch(true, wid);
       this.cameraCtrl.addShake(0.2);
-      this.effects.burst(this._v.hit.set(ped.wx, 1.15, ped.wz), { count: 8, colors: [0xffffff, 0xffd23f, 0xff8a5c], speed: [2, 4.2], up: 3, size: [0.14, 0.28], life: [0.25, 0.45], gravity: 6, radius: 0.3 });
+      this.effects.burst(this._v.hit.set(ped.wx, 1.15, ped.wz), { count: 8, colors: hitColors, speed: [2, 4.2], up: 3, size: [0.14, 0.28], life: [0.25, 0.45], gravity: 6, radius: 0.3 });
       this.pedestrians.alarm(p.x, p.z, 10, 6);
-      this._floaterWorld({ text: '殴打路人！', variant: 'danger', world: new THREE.Vector3(ped.wx, 1.5, ped.wz), lift: 1.2 });
+      this._floaterWorld({ text: wid === 'fists' ? '殴打路人！' : `${wDef.name}伺候！`, variant: 'danger', world: new THREE.Vector3(ped.wx, 1.5, ped.wz), lift: 1.2 });
       this._addHeat(1, '殴打路人！');
       this.achievements?.notify('punchHit', 1);
       return;
     }
 
     // 3) Parked cars / live traffic cars
-    const hitX = p.x + fx * 1.1;
-    const hitZ = p.z + fz * 1.1;
+    const hitX = p.x + fx * reach * 1.12;
+    const hitZ = p.z + fz * reach * 1.12;
     const pc = this.parkedCars.hitTest(hitX, hitZ, 0.95);
     if (pc) {
-      this.audio.sfxPunch(true);
+      this.audio.sfxPunch(true, wid);
       this.audio.sfxHorn(0.24, pc.type === 'bus' || pc.type === 'delivery', 0, true);
-      this.cameraCtrl.addShake(0.16);
-      this.effects.ring(this._v.hit.set(hitX, 0.8, hitZ), [0xffe066, 0xffffff], 1.2, 6);
+      this.cameraCtrl.addShake(0.16 + (wDef.damage - 1) * 0.04);
+      this.effects.ring(this._v.hit.set(hitX, 0.8, hitZ), hitColors, 1.2 + (wDef.damage - 1) * 0.2, 6);
       if (this.elapsed - (this._carHitCd.get(`p${pc.id}`) || -9) > 3) {
         this._carHitCd.set(`p${pc.id}`, this.elapsed);
         this._addHeat(0.5, '砸车泄愤！');
         this.achievements?.notify('punchHit', 1);
       }
-      this._floaterWorld({ text: '咚！', variant: 'score', world: new THREE.Vector3(pc.x, 1.4, pc.z), lift: 1.0 });
+      this._floaterWorld({ text: carHitText, variant: 'score', world: new THREE.Vector3(pc.x, 1.4, pc.z), lift: 1.0 });
       return;
     }
     for (const c of this.spawn.cars) {
       if (!c.active || c.skidded) continue;
       if (Math.abs(c.x - hitX) > 4 || Math.abs(c.z - hitZ) > 4) continue;
       if (this._pointToCarDist(hitX, hitZ, c) < 0.95) {
-        this.audio.sfxPunch(true);
+        this.audio.sfxPunch(true, wid);
         this.audio.sfxHorn(0.26, c.type === 'bus' || c.type === 'delivery', 0, true);
-        this.cameraCtrl.addShake(0.16);
+        this.cameraCtrl.addShake(0.16 + (wDef.damage - 1) * 0.04);
         if (this.elapsed - (this._carHitCd.get(`t${c.id}`) || -9) > 3) {
           this._carHitCd.set(`t${c.id}`, this.elapsed);
           this._addHeat(0.5, '砸车泄愤！');
           this.achievements?.notify('punchHit', 1);
         }
-        this._floaterWorld({ text: '咚！', variant: 'score', world: new THREE.Vector3(c.x, 1.4, c.z), lift: 1.0 });
+        this._floaterWorld({ text: carHitText, variant: 'score', world: new THREE.Vector3(c.x, 1.4, c.z), lift: 1.0 });
         return;
       }
     }
     // whiff
-    this.audio.sfxPunch(false);
+    this.audio.sfxPunch(false, wid);
   }
 
   _addHeat(amount, label = '') {

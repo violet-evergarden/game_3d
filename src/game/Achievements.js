@@ -68,6 +68,11 @@ export const ACHIEVEMENTS = [
   A('cmb_wanted5', 'combat', '五星通缉', '通缉等级达到 ★★★★★', 'wanted', 5, { metric: 'max', coins: 220, xp: 180, icon: 'star' }),
   A('cmb_escape1', 'combat', '甩掉尾巴', '第一次成功解除通缉', 'escaped', 1, { coins: 60, xp: 45, icon: 'check' }),
   A('cmb_escape5', 'combat', '逃脱大师', '累计解除通缉 5 次', 'escaped', 5, { coins: 180, xp: 140, icon: 'check' }),
+  // 4.7 melee weapons
+  A('cmb_armory', 'combat', '军火库', '拥有 3 件近战武器（棒球棍 / 撬棍 / 电击棍）', 'weaponBuy', 3, { coins: 160, xp: 110, icon: 'bat' }),
+  A('cmb_bat', 'combat', '棍法初成', '用棒球棍击倒 1 个街头混混', 'koBat', 1, { coins: 60, xp: 40, icon: 'bat' }),
+  A('cmb_crowbar', 'combat', '撬棍大师', '用撬棍击倒 5 个街头混混', 'koCrowbar', 5, { coins: 150, xp: 110, icon: 'crowbar' }),
+  A('cmb_rod', 'combat', '电光火石', '用电击棍击倒 1 个街头混混', 'koRod', 1, { coins: 80, xp: 50, icon: 'bolt' }),
 
   /* ------------------------------ 收集 collect ----------------------------- */
   A('col_fish10', 'collect', '小鱼收集者', '累计收集 10 条鱼', 'fish', 10, { coins: 40, xp: 25, icon: 'fish' }),
@@ -107,6 +112,9 @@ export const ACHIEVEMENTS = [
   A('st_spin10', 'stunt', '旋转陀螺', '累计完成 10 次 360° 转体', 'stuntSpin', 10, { coins: 110, xp: 85, icon: 'restart' }),
   A('st_flip5', 'stunt', '后空翻达人', '累计完成 5 次后空翻', 'stuntFlip', 5, { coins: 120, xp: 90, icon: 'star' }),
   A('st_master', 'stunt', '街头特技王', '累计完成 30 个特技动作', 'stunt', 30, { coins: 240, xp: 180, sp: 1, icon: 'trophy' }),
+  // 4.7 beach stunt combo challenge
+  A('st_challenge', 'stunt', '特技挑战者', '完成 1 次海滩特技挑战', 'stuntChallenge', 1, { coins: 80, xp: 60, icon: 'sparkles' }),
+  A('st_challenge_gold', 'stunt', '金牌特技王', '在海滩特技挑战中拿到金牌（32 分）', 'stuntChallengeGold', 1, { coins: 200, xp: 150, sp: 1, icon: 'trophy' }),
 
   /* ------------------------------ 休闲 fun (4.2) ----------------------------- */
   A('fun_ferris', 'fun', '云端眺望', '乘坐一次海滨嘉年华的摩天轮', 'ferrisRide', 1, { coins: 50, xp: 35, icon: 'trophy' }),
@@ -115,6 +123,9 @@ export const ACHIEVEMENTS = [
   A('fun_draw', 'fun', '幸运之手', '在嘉年华幸运抽奖摊抽奖 1 次', 'carnivalDraw', 1, { coins: 40, xp: 30, icon: 'sparkles' }),
   A('fun_grand', 'fun', '头奖传说', '在幸运抽奖中抽中嘉年华头奖', 'carnivalGrand', 1, { coins: 120, xp: 80, icon: 'crown' }),
   A('fun_ferris_fw', 'fun', '夜空中最亮的星', '夜晚乘坐摩天轮时欣赏一场烟花', 'ferrisFireworks', 1, { coins: 80, xp: 60, icon: 'sparkles' }),
+  // 4.7 carnival ring toss
+  A('fun_rings', 'fun', '套圈新人', '在海滨嘉年华玩 1 次幸运套圈', 'ringTossPlay', 1, { coins: 50, xp: 35, icon: 'sparkles' }),
+  A('fun_rings3', 'fun', '三环全中', '在幸运套圈单局套中全部 3 个圈', 'ringTossAll', 1, { coins: 120, xp: 80, icon: 'trophy' }),
 
   /* ------------------------------ 章节 story (4.2) --------------------------- */
   A('story_ch1', 'story', '城市新人', '完成第 1 章「新手上路」', 'chapter', 1, { coins: 80, xp: 40, icon: 'flag' }),

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { GeometryBatch, mergeStaticMeshes } from '../utils/three.js';
 import { STUNT_RAMPS } from '../game/Stunts.js';
+import { STUNT_CHALLENGE } from '../game/StuntChallenge.js';
+import { makeRoundedSignTexture } from './textures.js';
 import { groundHeightAt } from '../game/walkArea.js';
 
 /**
  * Pelican City Ride 4.2 — wooden stunt ramps at the beach, harbor quay and
  * basketball court. Each ramp is one batched mesh group; launching is handled
  * by StuntManager (ramp data shared from game/Stunts.js).
+ * 4.7 adds the wooden stunt-challenge sign next to the beach ramp.
  */
 export class StuntRamps {
   constructor(scene, palette) {
@@ -63,7 +66,53 @@ export class StuntRamps {
       g.rotation.y = r.yaw;
       this.group.add(g);
     }
+    // 4.7: wooden "特技挑战 · 60 秒" sign beside the beach ramp at the challenge
+    // interaction spot, angled toward the ramp's approach / start area. The wood
+    // reuses the ramp materials (merged below); only the textured face adds a draw call.
+    // Collision / interaction are handled elsewhere (no footprint added here).
+    const spot = STUNT_CHALLENGE.spot;
+    const sgy = groundHeightAt(spot.x, spot.z);
+    const signYaw = Math.atan2(STUNT_CHALLENGE.start.x - spot.x, STUNT_CHALLENGE.start.z - spot.z);
+    const lean = -0.12; // board leans back slightly so the face tilts up toward the reader
+    const sb = new GeometryBatch();
+    sb.addBox(1.96, 0.12, 0.5, woodDark, { pos: [0, 0.06, 0] }); // ground foot
+    for (const sx of [-0.82, 0.82]) {
+      sb.addBox(0.16, 2.5, 0.16, woodDark, { pos: [sx, 1.25, 0] }); // posts
+      sb.addBox(0.1, 1.7, 0.1, wood, { pos: [sx, 0.8, -0.26], rot: [0.32, 0, 0] }); // rear braces
+    }
+    sb.addBox(2.16, 0.18, 0.22, coral, { pos: [0, 2.55, 0] }); // top beam
+    sb.addBox(2.06, 0.94, 0.1, woodDark, { pos: [0, 1.9, 0.1], rot: [lean, 0, 0] }); // leaning board
+    sb.addBox(2.12, 0.08, 0.14, yellow, { pos: [0, 2.36, 0.06], rot: [lean, 0, 0] }); // yellow cap trim
+    // pole + pennant (same style as the ramp flags)
+    sb.addCylinder(0.045, 0.05, 0.95, frame, { pos: [0, 2.98, 0], segments: 6 });
+    sb.addBox(0.62, 0.3, 0.05, yellow, { pos: [0.33, 3.22, 0] });
+
+    const sign = sb.build({ castShadow: true, receiveShadow: true, name: 'StuntChallengeSign' });
+    const signTex = makeRoundedSignTexture({
+      text: `特技挑战 · ${STUNT_CHALLENGE.duration} 秒`,
+      sub: '按 F 报名 · 转体 / 后空翻连招',
+      bg: '#e85d33',
+      fg: '#ffffff',
+      border: '#ffd447',
+      w: 512,
+      h: 192,
+    });
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.94, 1.94 * (192 / 512)),
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6, transparent: true, alphaTest: 0.05 }),
+    );
+    face.name = 'StuntChallengeSignFace';
+    face.position.set(0, 1.9, 0.18);
+    face.rotation.x = lean;
+    face.castShadow = false;
+    face.receiveShadow = false;
+    sign.add(face);
+    sign.position.set(spot.x, sgy, spot.z);
+    sign.rotation.y = signYaw;
+    this.group.add(sign);
+
     // 4.3: all three ramps share the same six materials → collapse 18 meshes into 6
+    // (4.7: the sign's wooden parts join the same material buckets; its face stays as one extra mesh)
     mergeStaticMeshes(this.group, { name: 'StuntRampsMerged' });
     scene.add(this.group);
   }

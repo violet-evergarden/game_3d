@@ -362,6 +362,21 @@ export class Radar {
         ctx.beginPath(); ctx.arc(jt.x, jt.z, 10 + (1 - pulse) * 8, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
       }
     }
+    // 4.7 stunt challenge board marker (pulsing orange diamond)
+    if (state.challenge) {
+      const t = state.elapsed || 0;
+      const pulse = 0.7 + 0.3 * Math.sin(t * 7);
+      const col = state.challenge.color || '#fb923c';
+      ctx.save(); ctx.translate(state.challenge.x, state.challenge.z);
+      ctx.fillStyle = col; ctx.strokeStyle = '#0c1622'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      const rr = 5.4 + pulse * 2.4;
+      ctx.moveTo(0, -rr); ctx.lineTo(rr, 0); ctx.lineTo(0, rr); ctx.lineTo(-rr, 0); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = col; ctx.globalAlpha = 0.55 * pulse; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(state.challenge.x, state.challenge.z, 10 + (1 - pulse) * 8, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+    }
     // 4.0 collectibles: chests (amber), special vehicles (gold), souvenirs (cyan)
     if (state.collectibles && state.collectibles.length) {
       for (const c of state.collectibles) {

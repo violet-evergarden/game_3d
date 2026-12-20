@@ -23,7 +23,7 @@ export const FIREWORKS_SPOTS = Object.freeze([
   Object.freeze({ x: 294.4, z: 219.4 }),
   Object.freeze({ x: 284.0, z: 232.6 }),
   Object.freeze({ x: 291.8, z: 234.0 }),
-  Object.freeze({ x: 295.6, z: 236.4 }),
+  Object.freeze({ x: 296.0, z: 233.4 }), // 4.7: kept north of the rings stall footprint (z 235.5–237.7)
 ]);
 
 /** Tunables & performance limits. */

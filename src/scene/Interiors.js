@@ -9,14 +9,14 @@ function mat(hex, o = {}) {
   return _matCache.get(key);
 }
 
-/** The 5 enterable interior scenes, their street doors & in-room service pads. */
+/** The 6 enterable interior scenes, their street doors & in-room service pads. */
 export const INTERIOR_LIST = [
   {
     id: 'shop24', name: '鲜果便利店', sub: '24H CONVENIENCE', color: '#20b56a', idx: 0,
     door: { x: 55.95, z: -7.05, yaw: 0 },
     theme: { floor: 0x8fa69b, wall: 0xb9c8bf, accent: 0x1f9e5c, trim: 0xe8b93c, ceil: 0x99a8a0 },
     pads: [
-      { x: -6.2, z: -5.2, action: 'buySnack', cost: 20, label: '鱼干便当 ¥20 · 回 1 心', kind: 'shop', color: 0xff8a3c },
+      { x: -6.2, z: -5.2, action: 'buySnack', cost: 20, label: '鱼干便当 ¥20 · +25 HP', kind: 'shop', color: 0xff8a3c },
       { x: 6.2, z: -5.2, action: 'luckySnack', cost: 35, label: '幸运鱼干 ¥35 · 随机道具', kind: 'shop', color: 0xffd166 },
       { x: 0, z: 8.1, action: 'exit', label: '离开便利店', kind: 'exit', color: 0x38bdf8 },
     ],
@@ -54,7 +54,8 @@ export const INTERIOR_LIST = [
     theme: { floor: 0x4b5059, wall: 0x77808c, accent: 0x2f8fb8, trim: 0xffb347, ceil: 0x363a43 },
     pads: [
       { x: -5.8, z: -5.0, action: 'openGarage', label: '车库终端 · 提车 / 升级 / 车行', kind: 'garage', color: 0xffb347 },
-      { x: 5.8, z: -5.0, action: 'rest', cost: 15, label: '休息沙发 ¥15 · 回 1 心', kind: 'rest', color: 0x53c26b },
+      { x: 0, z: -5.2, action: 'openWeapons', label: '工具柜 · 近战武器', kind: 'weapon', color: 0xff6b6b },
+      { x: 5.8, z: -5.0, action: 'rest', cost: 15, label: '休息沙发 ¥15 · +30 HP', kind: 'rest', color: 0x53c26b },
       { x: 0, z: 8.1, action: 'exit', label: '离开车库', kind: 'exit', color: 0x38bdf8 },
     ],
   },
@@ -63,7 +64,7 @@ export const INTERIOR_LIST = [
     door: { x: 256.0, z: 43.4, yaw: 0 },
     theme: { floor: 0x474c56, wall: 0x747d8c, accent: 0x2f8fb8, trim: 0xffc23c, ceil: 0x32363f },
     pads: [
-      { x: -6.5, z: 0.8, action: 'rest', cost: 10, label: '在车里小憩 ¥10 · 回 1 心', kind: 'rest', color: 0x53c26b },
+      { x: -6.5, z: 0.8, action: 'rest', cost: 10, label: '在车里小憩 ¥10 · +30 HP', kind: 'rest', color: 0x53c26b },
       { x: 0, z: 8.1, action: 'exit', label: '离开停车场', kind: 'exit', color: 0x38bdf8 },
     ],
   },

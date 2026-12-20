@@ -140,4 +140,88 @@ describe('Economy (save v4)', () => {
     expect(eco.data.owned).toHaveLength(0);
     expect(eco.data._nextOwnedId).toBeGreaterThanOrEqual(2);
   });
+
+  it('4.7 weapons: buy deducts coins, auto-equips, persists and rejects bad purchases', () => {
+    const eco = new Economy();
+    expect(eco.ownsWeapon('fists')).toBe(true);
+    expect(eco.ownsWeapon('bat')).toBe(false);
+    expect(eco.ownsWeapon('nope')).toBe(false);
+    expect(eco.ownsWeapon(null)).toBe(false);
+    expect(eco.ownsWeapon('__proto__')).toBe(false);
+
+    // bat costs 240 out of 500
+    const res = eco.buyWeapon('bat');
+    expect(res.ok).toBe(true);
+    expect(res.price).toBe(240);
+    expect(res.def.id).toBe('bat');
+    expect(eco.coins).toBe(260);
+    expect(eco.data.stats.spent).toBe(240);
+    expect(eco.ownsWeapon('bat')).toBe(true);
+    expect(eco.data.weapons).toEqual({ owned: ['fists', 'bat'], active: 'bat' });
+    // persisted to localStorage
+    const saved = JSON.parse(storage.getItem(SAVE_KEY));
+    expect(saved.weapons).toEqual({ owned: ['fists', 'bat'], active: 'bat' });
+
+    // duplicate purchase rejected, no extra charge
+    const dup = eco.buyWeapon('bat');
+    expect(dup.ok).toBe(false);
+    expect(dup.reason).toBe('已经拥有这件武器');
+    expect(eco.coins).toBe(260);
+
+    // fists cannot be bought; unknown ids rejected
+    expect(eco.buyWeapon('fists')).toEqual({ ok: false, reason: '徒手无需购买' });
+    expect(eco.buyWeapon('laser')).toEqual({ ok: false, reason: '未知武器' });
+    expect(eco.buyWeapon('__proto__')).toEqual({ ok: false, reason: '未知武器' });
+    expect(eco.buyWeapon(null)).toEqual({ ok: false, reason: '未知武器' });
+    expect(eco.coins).toBe(260);
+
+    // insufficient coins: crowbar costs 420, only 260 left
+    const poor = eco.buyWeapon('crowbar');
+    expect(poor.ok).toBe(false);
+    expect(poor.reason).toBe('金币不足');
+    expect(eco.coins).toBe(260);
+    expect(eco.ownsWeapon('crowbar')).toBe(false);
+  });
+
+  it('4.7 weapons: equip only owned weapons and survive reload / malformed data', () => {
+    const eco = new Economy();
+    expect(eco.setWeapon('bat')).toBe(false); // not owned
+    expect(eco.setWeapon('nope')).toBe(false);
+    expect(eco.setWeapon(null)).toBe(false);
+    expect(eco.setWeapon('fists')).toBe(true);
+    expect(eco.data.weapons.active).toBe('fists');
+
+    eco.addCoins(1000);
+    expect(eco.buyWeapon('crowbar').ok).toBe(true);
+    expect(eco.data.weapons).toEqual({ owned: ['fists', 'crowbar'], active: 'crowbar' });
+    expect(eco.setWeapon('bat')).toBe(false); // still not owned
+    expect(eco.setWeapon('fists')).toBe(true);
+    expect(eco.data.weapons.active).toBe('fists');
+    expect(eco.setWeapon('crowbar')).toBe(true);
+    expect(eco.data.weapons.active).toBe('crowbar');
+
+    // persisted: a new Economy instance loaded from localStorage sees the same state
+    const reloaded = new Economy();
+    expect(reloaded.ownsWeapon('crowbar')).toBe(true);
+    expect(reloaded.data.weapons).toEqual({ owned: ['fists', 'crowbar'], active: 'crowbar' });
+
+    // malformed / missing weapons data (bypassing normalizeProfile) is handled safely
+    reloaded.data.weapons = undefined;
+    expect(reloaded.ownsWeapon('fists')).toBe(true);
+    expect(reloaded.ownsWeapon('bat')).toBe(false);
+    expect(reloaded.setWeapon('bat')).toBe(false);
+    expect(reloaded.setWeapon('fists')).toBe(true);
+    expect(reloaded.data.weapons).toEqual({ owned: ['fists'], active: 'fists' });
+
+    reloaded.data.weapons = { owned: ['bat', 'bat', 'ghost'], active: 'stunRod' };
+    expect(reloaded.ownsWeapon('bat')).toBe(true);
+    expect(reloaded.ownsWeapon('ghost')).toBe(false);
+    expect(reloaded.setWeapon('bat')).toBe(true);
+    expect(reloaded.data.weapons).toEqual({ owned: ['fists', 'bat'], active: 'bat' });
+
+    reloaded.data.weapons = undefined;
+    reloaded.addCoins(1000);
+    expect(reloaded.buyWeapon('stunRod').ok).toBe(true);
+    expect(reloaded.data.weapons).toEqual({ owned: ['fists', 'stunRod'], active: 'stunRod' });
+  });
 });

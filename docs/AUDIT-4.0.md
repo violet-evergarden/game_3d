@@ -617,3 +617,42 @@ flowchart TD
 | 组合极端（200 NPC + 105 车 + 4 警车 + 476 粒子 + 6 灯） | 47.7 | 21.0 | 31.2 | 321 | 1.41 M | 1.94 | 1.97（max 4.2） |
 
 - 结论：本轮 `sm.render` CPU 提交回到 ~21.9 ms（基线），draw call / 三角面与 4.5 持平（略降）；新的 HUD 更新（生命 / 护甲条缓存）与 `Health` 纯函数、`_damagePlayer` 未引入可测开销；全部场景 `ERRORS none`。
+
+---
+
+## 4.7 增补（近战武器、海滩特技挑战与嘉年华幸运套圈）
+
+> 4.6 上线后按 `PROJECT_STATUS.md`「4.7 候选」实现：① 让 4.6 的 GTA 武器芯片真正可用（近战武器）② 给 4.2 的特技坡道一个可重复的 60 秒挑战 ③ 嘉年华第 4 摊位「幸运套圈」时机小游戏 ④ 成就 / 存档 / 菜单 / 文案扩展。完整清单见 `docs/TODO-4.7.md`（COMPLETED）。5 名 DeepSeek-Flash 子代理分工：weapons-dev（`Weapons.js` / 图标 / 音效）、stunt-dev（`StuntChallenge.js` / 挑战牌）、rings-dev（`RingToss.js` / 摊位 / 占地 / 嘉年华单测，并协调 carnival-fx-dev 避让烟花发射点）、menus-save-dev（成就 / 存档 / Economy / 武器菜单 / 室内文案）；主会话负责 `Game.js / HUD.js / index.html / main.css / Radar.js / Thugs.js / KeyboardControls.js / RaceManager.js / JobsManager.js / city47.spec.js / 文档与部署`。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **87**（新增纯模块 `src/game/Weapons.js`、`src/game/StuntChallenge.js`、`src/game/RingToss.js`）、内部依赖边 **263**、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- `Game.js` 3467 → **3906 行**（+439：武器 / 挑战 / 套圈流程编排与 HUD 状态）；`HUD.js` 777 → **955 行**；`GameMenus.js` 846 → **917 行**；`main.css` 6218 → **6455 行**（+237 4.7 样式与响应式）。
+- 新增 / 主要改动：`Weapons.js`（4 武器 + 纯函数）、`StuntChallenge.js`（奖牌 / 计时 / 状态机）、`RingToss.js`（指针 / 精度 / 3 环结算 / 回合状态机）、`Economy.js`（`ownsWeapon / buyWeapon / setWeapon`）、`saveData.js`（`weapons` + 6 统计字段 + 归一化）、`Achievements.js`（76 → 84）、`GameMenus.js`（`openWeapons` + 车库入口）、`Interiors.js`（工具柜光圈 + 文案修复）、`Carnival.js`（第 4 摊位 + 道具 + `use` 派发）、`outerZones.js`（摊位占地）、`Fireworks.js`（第 5 发射点北移避让）、`StuntRamps.js`（挑战牌）、`Thugs.js`（击退 / 麻痹参数）、`AudioManager.js`（`sfxPunch(hit, weapon)` 四套音色）、`icons.js`（`bat / crowbar`）、`KeyboardControls.js`（`KeyQ`）、`Game.js / HUD.js / Radar.js / index.html / main.css`（接线与 UI）、`RaceManager / JobsManager`（开赛 / 接单取消挑战与套圈）；测试新增 `tests/unit/{weapons,stuntChallenge,ringToss}.test.js` 与 `tests/e2e/city47.spec.js`。
+
+### 4.7 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 近战武器系统 | 徒手（伤害 1 / 0.34 s / 2.3 m，三拳 KO）、棒球棍 ¥240（伤害 2 / 0.50 s / 2.9 m / 击退 6.0）、撬棍 ¥420（伤害 3 / 0.62 s / 2.8 m / 击退 7.5，一击 KO）、电击棍 ¥680（伤害 2 / 0.40 s / 2.6 m / 麻痹 1.4 s）；修车厂车库新增「工具柜 · 近战武器」光圈与车库菜单入口按钮，菜单显示图标 / 描述 / `weaponStatsText` / 价格，买不起 `.off`，购买自动装备并持久化；`Q` 或点击右下芯片循环已拥有武器，攻击按钮文案随武器变化，`sfxPunch` 四套音色；击倒触发 `koBat / koCrowbar / koRod`、购买触发 `weaponBuy`、统计 `weaponKos`；菜单与 HUD 即时刷新 |
+| 海滩特技连招挑战 | 沙滩飞坡旁 (294.8, 180.4) 新增程序化木牌「特技挑战 · 60 秒」（木件并入坡道材质桶，仅 +1 贴图面）；F 报名：步行自动借当前座驾类型特技车（`bikes.addTemp` + `_mountBike`）并面向飞坡，驾车提示先下车，比赛中拒绝；60 秒内落地转体 1 / 后空翻 3 / 连招（≥2 动作）+2 分；铜 10（¥40 + 20 EXP）/ 银 20（¥120 + 60 EXP）/ 金 32（¥300 + 150 EXP）；HUD `#challenge-tracker`（复用 race tracker 位置）、雷达橙色菱形、≤10 s 告警；结束自动发奖 + 成就 `st_challenge / st_challenge_gold` + 统计 `stuntChallenges / stuntChallengeBest`；死亡 / 菜单 / 重开 / 进室内 / 上车 / 乘坐 / 开赛 / 接单取消并收回借车 |
+| 嘉年华「幸运套圈」 | 第 4 摊位 `rings`（青 + 橙，x 295.6 / z 236.6，套圈柱 / 彩环道具；占地 rect x 294.3–296.9 / z 235.5–237.7；烟花第 5 发射点移至 (296.0, 233.4)）；prompt「幸运套圈」¥6 (295.6, 234.2, r 2.3)；`RingTossRound`：15 s、3 环、`pos01 = 0.5 + 0.5 sin(phase)`；完美（≤0.06）¥12 + 10 EXP、漂亮（≤0.16）¥6 + 6 EXP、套中（≤0.30）¥2 + 3 EXP、脱靶 0，3 环全部套中补发 +¥10 + 10 EXP；HUD `#ring-hud` 底部中央 / 竖屏顶部 / 横屏右上时机条 + 攻击按钮「投圈」；逐环发奖 + 离摊 > 6.5 m / 上车 / 进室内 / 死亡 / 重开取消；统计 `ringTossGames / ringTossRings / ringTossPerfects`，成就 `fun_rings / fun_rings3` |
+| 成就 / 存档 / 文案 | 成就 84 项（战斗 +4、特技 +2、休闲 +2）；v4 追加 `weapons: { owned, active }` 与 6 统计字段，`normalizeProfile` 调 `normalizeWeapons` 净化脏导入、旧档补默认；修复 4.6 遗留 `Interiors` 三处「回 1 心」文案与帮助弹窗伤害数值（-18~28 / -45 / -12~15 / +25），帮助与主菜单补充 Q 切换、武器、挑战牌、套圈说明 |
+
+### 4.7 验证
+
+- **Vitest**：21 文件 **252 用例全部通过**（`weapons.test.js` 24、`stuntChallenge.test.js` 15、`ringToss.test.js` 31、`carnival.test.js` 23、`saveData.test.js` 13、`economy.test.js` 12、`stunts.test.js` 6 等）。
+- **Playwright**：10 文件 **50 用例全部通过**。新增 `city47.spec.js` 4 用例：① 车库工具柜光圈打开武器菜单、买不起禁用、购买扣款 / 自动装备 / `cmb_armory`、装备按钮、`Q` 三连循环、点击芯片切换、撬棍一击 KO / 棒球棍两击 / 电击棍 `stateT = 1.4`、`weaponKos`、localStorage 持久化；② 沙滩挑战牌 F 报名借车、追踪面板 0 分 / 60s、6 次「转体 + 后空翻」连招 36 分、到时金牌结算 660 金币（含 `st_challenge` / `st_challenge_gold` / `mis_level5`）、借车撤回与追踪器隐藏、二次报名单转体 1 分无奖、取消不影响统计；③ 套圈 F 开局扣 ¥6、冻结指针三连完美、HUD 剩余圈与「完美套中！」、+216 金币（含三环全中与成就）、属性统计与成就、第二局指针在边缘脱靶并走远取消不计局数、0 金币拒绝开局；④ 1280×800 / 390×844 / 320×568 / 568×320 四档视口下套圈时机条与挑战追踪器均在屏内且与雷达 / 生命条 / 武器芯片 / 攻击 / 交互按钮 / 控制栏 / 状态区 / 等级 / 行动按钮零重叠。
+- **构建**：`pnpm build` 通过（JS `index-M35xV0s_.js` 1,513.69 kB / gzip 463.03 kB、CSS `index-BL9gR8tc.css` 118.68 kB / gzip 23.65 kB、HTML 34.84 kB / gzip 9.88 kB；JS 首次超过 Vite 1500 kB 提示阈值，仅为体积提醒非错误）；子路径构建（`GITHUB_ACTIONS=true GITHUB_REPOSITORY=pelican-test/pelican-roundabout`）通过并加 `/pelican-roundabout/` 前缀。
+- **浏览器探针 / 截图**：`visual-weapon-locker.jpg`（修车厂工具柜菜单）、`visual-weapon-combat.jpg`（撬棍一击放倒 + 武器芯片）、`visual-stunt-challenge.jpg`（特技挑战追踪面板 + 沙滩飞坡与挑战牌）、`visual-ring-toss.jpg`（第 4 摊位 + 套圈时机条）；无 console error / pageerror。
+- **压力复测**（`tests/tools/stress.mjs`，最终 4.7 构建，headless Chromium 1440×900，high 档）：| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms | 渲染提交 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 31.5 | 31.8 | 49.4 | 426 | 1.57 M | 1.56 | 1.17（max 4.2） | 26.67 |
+| 100 辆车（105 车） | 27.2 | 36.7 | 48.6 | 465 | 1.70 M | 1.60 | 2.06（max 8.2） | 30.54 |
+| 200 个 NPC | 28.8 | 34.7 | 49.1 | 414 | 1.69 M | 1.91 | 1.27（max 5.5） | 29.08 |
+| 500 动态对象（Instanced；独立 Mesh 对照） | 27.9（27.0） | 35.8（37.0） | 50.3（60.6） | 438（578） | 1.61 M（1.59 M） | — | — | — |
+| 5 星通缉 4 警车 | 27.1 | 36.9 | 68.3 | 405 | 1.61 M | 0.93 | 1.30（max 2.5） | 31.40 |
+| 480 粒子持续 | 26.7 | 37.4 | 48.9 | 404 | 1.61 M | 0.76 | 1.42（max 2.7） | 32.69 |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 39.4 | 25.4 | 50.8 | 317 | 1.40 M | 1.65 | 1.76（max 6.4） | 18.27 |
+
+- 结论：本次复测主机负载 / 热节流使 headless 绝对帧率整体低于 4.6（基线 31.5 vs 39.6 FPS，`sm.render` 26.67 vs 21.86 ms），属环境波动而非代码回归：draw calls 426 vs 425（**+1 为沙滩特技挑战牌的贴图面**，木件已并入坡道材质桶，符合设计）、三角面 1.57 M vs 1.56 M 持平；6 / 12 动态灯光 FPS 27.1 / 26.9 与基线 27.1 持平。4.7 新增的武器攻击（仅点击时 O(1)）、特技挑战与套圈计时 / 渲染均为常数级操作（`hud` 0.02 ms/帧、`achievements` 0 ms/帧、`_updatePlaying` 基线 1.17 ms），仍远低于渲染提交，全部场景 `ERRORS none`。

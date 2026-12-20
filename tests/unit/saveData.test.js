@@ -12,6 +12,7 @@ describe('saveData', () => {
     expect(p.coins).toBe(500);
     expect(p.progression).toEqual({ level: 1, xp: 0, skillPoints: 0, skills: {} });
     expect(p.bikes).toEqual({ owned: ['standard'], active: 'standard', ridden: { standard: true }, upgrades: {} });
+    expect(p.weapons).toEqual({ owned: ['fists'], active: 'fists' });
     expect(p.collection).toEqual({ chests: {}, souvenirs: {}, specialVehicles: {} });
     expect(p.achievements).toEqual({});
     expect(p.raceRecords).toEqual({});
@@ -197,5 +198,52 @@ describe('saveData', () => {
     const twice = normalizeProfile(JSON.parse(JSON.stringify(once)));
     expect(twice.bikes.upgrades).toEqual(once.bikes.upgrades);
     expect(migrateProfile(once).bikes.upgrades).toEqual(once.bikes.upgrades);
+  });
+
+  it('4.7: adds weapons profile and the new weapons / stunt challenge / ring toss stats', () => {
+    const d = defaultProfile();
+    expect(d.weapons).toEqual({ owned: ['fists'], active: 'fists' });
+    expect(d.stats).toMatchObject({
+      weaponKos: 0, stuntChallenges: 0, stuntChallengeBest: 0,
+      ringTossGames: 0, ringTossRings: 0, ringTossPerfects: 0,
+    });
+    expect(defaultStats()).toMatchObject({ weaponKos: 0, stuntChallenges: 0, stuntChallengeBest: 0, ringTossGames: 0, ringTossRings: 0, ringTossPerfects: 0 });
+
+    // old saves without `weapons` get the fists-only default
+    expect(normalizeProfile({ coins: 10 }).weapons).toEqual({ owned: ['fists'], active: 'fists' });
+    expect(migrateProfile({ coins: 10, saveVersion: 2 }).weapons).toEqual({ owned: ['fists'], active: 'fists' });
+    expect(migrateProfile({ coins: 10, saveVersion: 3 }).weapons).toEqual({ owned: ['fists'], active: 'fists' });
+    expect(migrateProfile({ coins: 10, saveVersion: 4 }).weapons).toEqual({ owned: ['fists'], active: 'fists' });
+
+    // dirty weapons are sanitised through normalizeWeapons (unknown / duplicate / unowned active / missing fists)
+    const dirty = normalizeProfile({
+      coins: 10,
+      weapons: { owned: ['stunRod', 'bat', 'bat', 'hacked', '__proto__', 42, null], active: 'crowbar' },
+      stats: { weaponKos: '7', stuntChallenges: '3', stuntChallengeBest: '33', ringTossGames: '2', ringTossRings: '5', ringTossPerfects: '1' },
+    });
+    expect(dirty.weapons).toEqual({ owned: ['fists', 'bat', 'stunRod'], active: 'fists' }); // crowbar not owned → fists; fists auto-added
+    expect(dirty.stats).toMatchObject({ weaponKos: 7, stuntChallenges: 3, stuntChallengeBest: 33, ringTossGames: 2, ringTossRings: 5, ringTossPerfects: 1 });
+
+    // valid active among owned ids survives; missing fists is auto-added first
+    expect(normalizeProfile({ weapons: { owned: ['bat', 'crowbar'], active: 'crowbar' } }).weapons)
+      .toEqual({ owned: ['fists', 'bat', 'crowbar'], active: 'crowbar' });
+    // active not owned → fists fallback
+    expect(normalizeProfile({ weapons: { owned: ['bat'], active: 'stunRod' } }).weapons)
+      .toEqual({ owned: ['fists', 'bat'], active: 'fists' });
+    // non-object / malformed weapons fall back to default
+    for (const bad of ['bat', 42, null, true, { owned: 'bat', active: 'bat' }, { owned: ['fists'], active: 9 }]) {
+      expect(normalizeProfile({ weapons: bad }).weapons).toEqual({ owned: ['fists'], active: 'fists' });
+    }
+    // bare array is treated as an owned list (active falls back to fists)
+    expect(normalizeProfile({ weapons: ['bat', 'ghost'] }).weapons).toEqual({ owned: ['fists', 'bat'], active: 'fists' });
+    // bad numeric stats coerce to 0
+    expect(normalizeProfile({ stats: { weaponKos: 'nope', stuntChallenges: {}, ringTossPerfects: null } }).stats)
+      .toMatchObject({ weaponKos: 0, stuntChallenges: 0, ringTossPerfects: 0 });
+
+    // export → import round-trip keeps the normalised weapons profile
+    const payload = buildExportPayload({ profile: dirty });
+    const parsed = parseImportPayload(JSON.stringify(payload));
+    expect(parsed.profile.weapons).toEqual(dirty.weapons);
+    expect(normalizeProfile(JSON.parse(JSON.stringify(dirty))).weapons).toEqual(dirty.weapons);
   });
 });

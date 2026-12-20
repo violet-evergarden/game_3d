@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.6：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.6 将角色生命值改为 GTA 式 100 HP（伤害数值化、40 点护盾吸收池、Second Wind、低血量告警、消耗品回血），按 GTA 布局重做 HUD（左下小地图 + 绿色生命条 / 蓝色护甲条，右上金钱 / 通缉 / 时间天气，右下武器 / 速度表）与 WASTED / BUSTED 结算卡片，并移除旧的道路积分与最高分体系；同时包含多存档槽位与轮换备份、海滨嘉年华烟花与幸运抽奖、警察钉刺带与应急信号优先、自行车改装、街头特技与飞坡、城市章节与传奇挑战、出租车 / 快递职业、感应式红绿灯、自适应音乐、技能树、收集图鉴、10 种自行车、6 类竞速、76 项成就与版本化存档。" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.7：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.7 新增近战武器系统（修车厂工具柜购买棒球棍 / 撬棍 / 电击棍，按 Q 或点击芯片切换，击中 / 击退 / 麻痹 / 一击 KO）、沙滩 60 秒特技连招挑战（转体 / 后空翻 / 连招计分与铜银金牌奖励、HUD 追踪面板与挑战牌）、海滨嘉年华第 4 摊位「幸运套圈」时机小游戏（3 环全中额外奖励），成就扩展至 84 项；并包含 GTA 式 100 HP 与 HUD、多存档槽位与轮换备份、海滨嘉年华烟花与幸运抽奖、警察钉刺带与应急信号优先、自行车改装、街头特技与飞坡、城市章节与传奇挑战、出租车 / 快递职业、感应式红绿灯、自适应音乐、技能树、收集图鉴、10 种自行车、6 类竞速与版本化存档。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -77,7 +77,8 @@
             <div class="menu-chips">
               <span class="chip desktop-chip"><b>W</b><b>A</b><b>S</b><b>D</b> 移动</span>
               <span class="chip desktop-chip"><b>F</b> 抢车 / 下车</span>
-              <span class="chip desktop-chip"><b>J</b> 出拳</span>
+              <span class="chip desktop-chip"><b>J</b> 攻击</span>
+              <span class="chip desktop-chip"><b>Q</b> 切换武器</span>
               <span class="chip desktop-chip"><b class="wide">空格</b> 跳跃</span>
               <span class="chip desktop-chip"><b class="wide">Shift</b> 冲刺</span>
               <span class="chip touch-chip"><span class="chip-ico" data-icon="touch"></span> 按住左右转向</span>
@@ -160,6 +161,12 @@
           <div class="mt-bar"><span id="jt-fill"></span></div>
           <div class="mt-foot"><span id="jt-prog"></span><span class="mt-timer" id="jt-timer"></span><span class="mt-dist" id="jt-dist"></span></div>
         </div>
+        <div class="race-tracker challenge-tracker" id="challenge-tracker" aria-live="polite">
+          <div class="mt-head"><span class="mt-cat" id="ct-cat">特技挑战</span><b id="ct-name">海滩特技挑战</b><span class="mt-reward" id="ct-rank">0 分</span></div>
+          <div class="mt-step" id="ct-step">…</div>
+          <div class="mt-bar"><span id="ct-fill"></span></div>
+          <div class="mt-foot"><span id="ct-prog">0 / 32 分</span><span class="mt-timer" id="ct-timer"></span><span class="mt-dist" id="ct-dist"></span></div>
+        </div>
         <div class="event-banner" id="event-banner" aria-live="polite">
           <span class="eb-ico" id="eb-ico" data-icon="flag"></span>
           <div class="eb-text"><b id="eb-title">城市事件</b><small id="eb-hint">…</small></div>
@@ -194,10 +201,10 @@
           <div class="speedo-mid"><b id="speedo-val">0</b><small>km/h</small><span id="speedo-name">自行车</span></div>
           <div class="speedo-bars"><div class="sp-bar fuel" id="speedo-fuel-bar"><span id="speedo-fuel"></span></div><div class="sp-bar hp"><span id="speedo-hp"></span></div></div>
         </div>
-        <div class="weapon-chip" id="weapon-chip" aria-hidden="true">
+        <div class="weapon-chip" id="weapon-chip" role="button" tabindex="-1" aria-hidden="true" title="点击或按 Q 切换近战武器">
           <span class="weapon-ico" id="weapon-ico" data-icon="fist"></span>
-          <div class="weapon-body"><b id="weapon-name">徒手</b><small>近战 · 出拳</small></div>
-          <span class="weapon-key" id="weapon-key">J</span>
+          <div class="weapon-body"><b id="weapon-name">徒手</b><small id="weapon-sub">近战 · 出拳</small></div>
+          <span class="weapon-key" id="weapon-key">J·Q</span>
         </div>
         <button class="action-btn" id="btn-action" type="button" aria-label="抢自行车">
           <span class="action-ico" id="action-ico" data-icon="bike"></span>
@@ -211,6 +218,16 @@
         </button>
         <div class="hud-toast-layer" id="toast-layer" aria-live="polite"></div>
         <div class="floater-layer" id="floater-layer" aria-hidden="true"></div>
+        <div class="ring-hud" id="ring-hud" aria-hidden="true" aria-live="polite">
+          <div class="ring-head"><span class="ring-cat">幸运套圈</span><b id="ring-title">指针滑到中心时出手</b><span class="ring-timer" id="ring-timer">⏱ 15s</span></div>
+          <div class="ring-bar" id="ring-bar">
+            <span class="ring-zone good"></span>
+            <span class="ring-zone great"></span>
+            <span class="ring-zone perfect"></span>
+            <span class="ring-marker" id="ring-marker"></span>
+          </div>
+          <div class="ring-foot"><span class="ring-rings" id="ring-rings">●●●</span><span class="ring-hint" id="ring-hint">按 J / 点击「投圈」出手</span><span class="ring-last" id="ring-last"></span></div>
+        </div>
         <div class="hud-tip" id="hud-tip">按 <b>W</b><b>A</b><b>S</b><b>D</b> 走动，靠近自行车按 <b>F</b> 抢车</div>
 
         <div class="dock" id="control-dock">
@@ -385,7 +402,8 @@
                 <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>按住向左 / 向右转向（步行、骑车与开车通用）；<b>骑车腾空时</b>按住可做 360° 转体特技</em></li>
                 <li><span><kbd>空格</kbd></span><em>跳跃 / 开车时鸣笛；骑车腾空时按住 <kbd>S</kbd> 后空翻，落地结算经验与连击；沙滩 / 码头 / 球场的飞坡可弹射起飞</em></li>
                 <li><span><kbd>F</kbd></span><em>靠近自行车 / 路边的汽车 / 来往车辆时<b>抢车</b>；骑车或开车时<b>下车</b>（车会停在原地，随时能再抢回来）</em></li>
-                <li><span><kbd>J</kbd></span><em>步行时<b>出拳</b>：可以教训街头混混（三拳 KO，+12 EXP），也可以……欺负路人或砸车（会涨通缉）</em></li>
+                <li><span><kbd>J</kbd></span><em>步行时<b>近战攻击</b>：徒手三拳 KO 混混（+12 EXP），也可以……欺负路人或砸车（会涨通缉）；修车厂车库「工具柜」可购买棒球棍 / 撬棍 / 电击棍</em></li>
+                <li><span><kbd>Q</kbd></span><em>在已拥有的近战武器间切换（也可以点击右下角武器芯片）；嘉年华「幸运套圈」时 <kbd>J</kbd> 变为「投圈」</em></li>
                 <li><span><kbd class="wide">空格</kbd></span><em>骑车时跳跃飞越车辆（+8 EXP）；步行时小跳；开车时<b>鸣笛</b></em></li>
                 <li><span><kbd class="wide">Shift</kbd> / <kbd>E</kbd></span><em>冲刺：步行时飞奔，骑车时高速冲刺撞开汽车与路障（有冷却）</em></li>
                 <li><span><kbd>C</kbd> / <kbd>Esc</kbd></span><em>切换俯视视角 / 暂停</em></li>
@@ -397,10 +415,10 @@
               <div class="score-rules">
                 <div class="rule rule-hp"><span class="rule-ico" data-icon="heart"></span><div><b>100 点生命值</b><small>左下角小地图旁的血条；HP 归零即 WASTED</small></div><em>100 HP</em></div>
                 <div class="rule rule-armor"><span class="rule-ico" data-icon="shield"></span><div><b>护甲 / 护盾</b><small>拾取护盾获得 40 点护甲，优先吸收伤害，持续 10 秒</small></div><em>40</em></div>
-                <div class="rule rule-crash"><span class="rule-ico" data-icon="car"></span><div><b>撞车 / 撞路障</b><small>按撞击力度扣除生命值，随后短暂无敌</small></div><em>-8~35</em></div>
-                <div class="rule rule-blast"><span class="rule-ico" data-icon="bolt"></span><div><b>汽车爆炸</b><small>被爆炸气浪波及会受到高额伤害</small></div><em>-35~60</em></div>
-                <div class="rule rule-fight"><span class="rule-ico" data-icon="fist"></span><div><b>混混 / 警察</b><small>被混混或警车击中会扣除生命值</small></div><em>-10~15</em></div>
-                <div class="rule rule-heal"><span class="rule-ico" data-icon="heart"></span><div><b>回复生命</b><small>售货机饮料 / 小吃摊 / 棉花糖回复生命，海鲜大餐回满</small></div><em>+25</em></div>
+                <div class="rule rule-crash"><span class="rule-ico" data-icon="car"></span><div><b>撞车 / 撞路障</b><small>车撞 -18、重车 -28、施工路障 -20，随后短暂无敌</small></div><em>-18~28</em></div>
+                <div class="rule rule-blast"><span class="rule-ico" data-icon="bolt"></span><div><b>汽车爆炸</b><small>被爆炸气浪波及会受到高额伤害</small></div><em>-45</em></div>
+                <div class="rule rule-fight"><span class="rule-ico" data-icon="fist"></span><div><b>混混 / 警察</b><small>被混混击中 -12、被警车撞 -15</small></div><em>-12~15</em></div>
+                <div class="rule rule-heal"><span class="rule-ico" data-icon="heart"></span><div><b>回复生命</b><small>售货机饮料 / 小吃摊 / 棉花糖 / 室内小吃 +25 HP，沙发 +30 HP，海鲜大餐回满</small></div><em>+25</em></div>
                 <div class="rule rule-wind"><span class="rule-ico" data-icon="shield"></span><div><b>浴火重生</b><small>技能触发时以 1 HP 撑住并短暂无敌（60 秒冷却）</small></div><em>1 HP</em></div>
               </div>
             </div>
@@ -426,7 +444,9 @@
                 <li>左下角的<b>小地图雷达</b>会随朝向旋转：<b>黄点</b>是可抢的自行车，<b>红点</b>是来往车辆，<b>蓝点</b>是警车，橙点是街头混混。</li>
                 <li><b>开车</b>：靠近路边停放的汽车或来往车辆按 <b>F</b> 抢车，<code>W</code> 加速、<code>S</code> 刹车/倒车、<code>A</code>/<code>D</code> 转向、<code>空格</code> 鸣笛、<code>F</code> 下车；车有耐久度，撞多了会冒烟甚至爆炸！</li>
                 <li><b>犯罪与通缉</b>：抢汽车、殴打路人、砸车、撞人、袭警和街头斗殴都会提升<b>通缉星级（★–★★★★★）</b>——右上角显示金色通缉星，警车会鸣着警笛沿街道追捕并撞你。躲开警车、7 秒不再犯案，通缉会慢慢消退。</li>
-                <li><b>斗殴</b>：街头球场（西区）、工地（东区）和停车场有混混出没，走近会被追打；看准他们抬手蓄力时按 <b>J</b> 出拳，三拳把他打趴下（+12 EXP），但斗殴也会涨一点通缉。</li>
+                <li><b>斗殴与近战武器</b>：街头球场（西区）、工地（东区）和停车场有混混出没，走近会被追打；看准他们抬手蓄力时按 <b>J</b> 攻击，徒手三拳打趴（+12 EXP），但斗殴也会涨一点通缉。修车厂车库里的<b>工具柜</b>出售棒球棍（¥240 · 两击 KO）、撬棍（¥420 · 一击 KO）、电击棍（¥680 · 麻痹 1.4 秒）；按 <b>Q</b> 或点击右下武器芯片切换。</li>
+                <li><b>海滩特技挑战</b>：沙滩飞坡旁的挑战牌按 <b>F</b> 报名（步行会自动借你特技车），60 秒内冲坡做转体 / 后空翻：转体 1 分、后空翻 3 分、连招 +2；10 分铜牌、20 分银牌、32 分金牌，最高 +¥300 与 150 EXP。</li>
+                <li><b>嘉年华幸运套圈</b>：海滨嘉年华第 4 个摊位 ¥6 一局 3 个圈；指针在时机条上滑动，滑到中心黄色区域时按 <b>J</b>（或点「投圈」）出手：完美 +¥12、漂亮 +¥6、套中 +¥2，三环全中再奖 +¥10。</li>
                 <li>城市已经扩建为 <b>7×7 街道网格（49 个十字路口 + 4 个环城入口）</b>：外圈新开了电玩城、火锅店、健身房、奶茶铺、烘焙坊、拉面馆，还有<b>警察局</b>、<b>街头球场</b>和<b>施工工地</b>。</li>
                 <li>沿着中央的南北 / 东西大道一直骑出城，就能驶入<b>环城大道</b>——三车道单向的环城环岛，可以绕着整座城市骑一圈！</li>
                 <li>冲刺有冷却时间，留到最拥挤的时候用最划算！</li>

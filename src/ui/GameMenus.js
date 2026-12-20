@@ -9,7 +9,8 @@ import { CHEST_DEFS, SOUVENIR_DEFS, SPECIAL_VEHICLE_DEFS, FISH_BOOK } from '../g
 import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER, BIKE_UPGRADES, BIKE_UPGRADE_ORDER, bikeUpgradeLevels, resolveBikeStats } from '../game/BikeTypes.js';
 import { SAVE_VERSION, SLOT_COUNT } from '../game/saveData.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
-import { iconSvg } from './icons.js';
+import { WEAPON_ORDER, weaponDef, weaponStatsText } from '../game/Weapons.js';
+import { iconSvg, hydrateIcons } from './icons.js';
 
 const fmt = (n) => `¥${Math.floor(n)}`;
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
@@ -177,6 +178,72 @@ export class GameMenus {
     });
   }
 
+  /* ------------------------------ Weapons (4.7) ------------------------------ */
+  openWeapons() {
+    const g = this.game;
+    const eco = g.economy;
+    const rawActive = eco.data?.weapons?.active;
+    const activeId = eco.ownsWeapon(rawActive) ? rawActive : 'fists';
+    const swatch = {
+      fists: { bg: 'linear-gradient(135deg, #fb923c, #ef4444)', fg: '#fff7ed' },
+      bat: { bg: 'linear-gradient(135deg, #f59e0b, #92400e)', fg: '#fff3d6' },
+      crowbar: { bg: 'linear-gradient(135deg, #94a3b8, #334155)', fg: '#f1f5f9' },
+      stunRod: { bg: 'linear-gradient(135deg, #38bdf8, #6366f1)', fg: '#f0f9ff' },
+    };
+    const cards = WEAPON_ORDER.map((id) => {
+      const def = weaponDef(id);
+      const owned = eco.ownsWeapon(id);
+      const isCur = activeId === id;
+      const sw = swatch[id] || swatch.fists;
+      const freeTxt = def.price === 0 ? ' · 免费' : '';
+      const act = isCur
+        ? '<span class="o-cur">使用中</span>'
+        : owned
+          ? `<button class="v2-btn" data-w="equip" data-id="${def.id}">装备</button>`
+          : `<button class="v2-btn ${eco.canAfford(def.price) ? '' : 'off'}" data-w="buy" data-id="${def.id}">${fmt(def.price)}</button>`;
+      return `<div class="o-card ${isCur ? 'active' : ''}">
+        <div class="o-swatch" style="display:flex;align-items:center;justify-content:center;background:${sw.bg};color:${sw.fg};font-size:27px">
+          <span data-icon="${def.icon}" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))"></span>
+        </div>
+        <div class="o-info">
+          <b>${esc(def.name)} <small style="display:inline;opacity:.72;font-weight:700">${esc(def.sub)}</small></b>
+          <small>${esc(def.desc)}</small>
+          <small style="color:#ffd447;font-weight:700">${esc(weaponStatsText(def))}${freeTxt}</small>
+        </div>
+        <div class="o-act">${act}</div>
+      </div>`;
+    }).join('');
+    this._show('weapons', '五金工具柜 · 近战武器', '修车厂工具墙 —— 购买并装备近战武器，出门按 Q 或点击右下武器芯片切换', `<div class="o-list">${cards}</div>`);
+    hydrateIcons(this.bodyEl);
+    this.bodyEl.querySelectorAll('button[data-w]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        if (btn.dataset.w === 'buy') {
+          const res = g.buyWeapon(id);
+          if (!res?.ok) {
+            g.hud.toast({ title: '买不了', sub: res?.reason || '金币不足', icon: 'coin', variant: 'banana', duration: 1400 });
+            g.audio.sfxClick();
+            return;
+          }
+          const def = res.def || weaponDef(id);
+          g.audio.sfxCash();
+          g.lastHappyT = g.elapsed;
+          g.hud.toast({ title: '新武器到手！', sub: `${def.name} · ${def.desc}`, icon: def.icon, variant: 'combo', duration: 2100 });
+          this.openWeapons();
+        } else if (btn.dataset.w === 'equip') {
+          const ok = g.equipWeapon(id);
+          if (!ok) {
+            g.hud.toast({ title: '装备失败', sub: '还没有拥有这件武器', icon: 'coin', variant: 'banana', duration: 1400 });
+            g.audio.sfxClick();
+            return;
+          }
+          g.audio.sfxButton();
+          this.openWeapons();
+        }
+      });
+    });
+  }
+
   /* ------------------------------ Garage ------------------------------ */
   openGarage() {
     const g = this.game;
@@ -245,6 +312,7 @@ export class GameMenus {
     }).join('');
 
     this._show('garage', '地下车库 · 车行', '提车、改装升级、购买新车与单车——全部自动保存', `
+      <div class="pf-save-row" style="margin-bottom:10px"><button class="v2-btn ghost" data-g="weapons" type="button">工具柜 · 近战武器</button></div>
       <h3 class="v2-h">我的车库</h3><div class="g-grid">${ownedHtml}</div>
       <h3 class="v2-h">车行 · 购车</h3><div class="s-grid">${shopHtml}</div>
       <h3 class="v2-h">单车行 · 10 种自行车</h3><div class="pf-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${bikeHtml}</div>`);
@@ -304,6 +372,9 @@ export class GameMenus {
           g.lastHappyT = g.elapsed;
           g.hud.toast({ title: `改装完成：${res.def.name} Lv.${res.level}`, sub: res.def.perLevel, icon: res.def.icon, variant: 'combo', duration: 1900 });
           this.openGarage();
+        } else if (act === 'weapons') {
+          g.audio.sfxButton();
+          this.openWeapons();
         }
       });
     });

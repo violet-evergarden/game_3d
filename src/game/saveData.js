@@ -9,6 +9,7 @@
  *   pelican_roundabout_profile_v2   ← legacy 2.x / 3.x profile, migrated on first load
  */
 import { BIKE_TYPES, BIKE_UPGRADE_ORDER, normalizeBikeUpgrades } from './BikeTypes.js';
+import { normalizeWeapons } from './Weapons.js';
 
 export const SAVE_KEY = 'pelican_roundabout_profile_v4';
 export const BACKUP_KEY = 'pelican_roundabout_profile_v4_backup';
@@ -56,6 +57,9 @@ const STAT_NUMERIC = [
   'racesRun', 'racesWon', 'missionCount', 'taxiFares', 'taxiEarned', 'deliveries',
   'deliveryEarned', 'bestCombo', 'stunts', 'trickSpins', 'trickFlips', 'trickBestCombo',
   'carnivalRides', 'carnivalSnacks', 'carnivalDraws',
+  // 4.7 weapons, beach stunt challenge & carnival ring toss
+  'weaponKos', 'stuntChallenges', 'stuntChallengeBest',
+  'ringTossGames', 'ringTossRings', 'ringTossPerfects',
 ];
 const RECORD_NUMERIC = [
   'driftBest', 'totalEarned', 'ko', 'deliveries', 'arrests', 'bailPaid', 'bestSpeed',
@@ -83,6 +87,9 @@ export function defaultStats() {
     carnivalRides: 0, carnivalSnacks: 0,
     // 4.5 lucky draw counter (carnival)
     carnivalDraws: 0,
+    // 4.7 weapons, beach stunt challenge & carnival ring toss
+    weaponKos: 0, stuntChallenges: 0, stuntChallengeBest: 0,
+    ringTossGames: 0, ringTossRings: 0, ringTossPerfects: 0,
   };
 }
 
@@ -103,6 +110,8 @@ export function defaultProfile() {
     owned: [], // [{ id, type, variant, upgrades: { engine, handling, armor } }]
     outfit: 'classic',
     outfits: ['classic'],
+    // 4.7 melee weapons: always owns fists; active must be an owned weapon id
+    weapons: { owned: ['fists'], active: 'fists' },
     missions: {}, // id -> { done, times, best }
     records: defaultRecords(),
     stats: defaultStats(),
@@ -223,6 +232,8 @@ export function normalizeProfile(input) {
     upgrades: bikeUpgrades,
   };
   if (!out.bikes.ridden.standard) out.bikes.ridden.standard = true;
+  // 4.7: melee weapons (old saves → fists only; unknown / duplicate ids filtered, active must be owned)
+  out.weapons = normalizeWeapons(p.weapons);
   // collection
   const col = isObj(p.collection) ? p.collection : {};
   out.collection = {

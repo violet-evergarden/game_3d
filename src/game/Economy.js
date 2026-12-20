@@ -1,5 +1,6 @@
 import { CAR_PRICES, CAR_LABELS, VEHICLE_STATS } from '../entities/DriveCar.js';
 import { BIKE_TYPES, BIKE_UPGRADES, BIKE_UPGRADE_ORDER } from './BikeTypes.js';
+import { weaponDef, ownedWeaponIds, normalizeWeapons } from './Weapons.js';
 import {
   SAVE_KEY, BACKUP_KEY, LEGACY_KEYS, SAVE_VERSION, MAX_BACKUPS, ACTIVE_SLOT_KEY,
   normalizeSlot, slotSaveKey, slotBackupKey, defaultProfile, migrateProfile, normalizeProfile,
@@ -454,6 +455,42 @@ export class Economy {
   }
 
   activeOutfit() { return OUTFITS.find((o) => o.id === this.data.outfit) || OUTFITS[0]; }
+
+  /* ---------------- Weapons (4.7) ---------------- */
+
+  /** True when the weapon id is known and owned (fists is always owned; malformed/missing data is safe). */
+  ownsWeapon(id) {
+    if (id === 'fists') return true;
+    if (typeof id !== 'string' || weaponDef(id).id !== id) return false;
+    return ownedWeaponIds(this.data.weapons).includes(id);
+  }
+
+  /**
+   * Buy a melee weapon. On success the weapon is added to `weapons.owned`, equipped as
+   * `weapons.active` and persisted. Returns { ok: true, def, price } or { ok: false, reason }.
+   */
+  buyWeapon(id) {
+    if (typeof id !== 'string' || weaponDef(id).id !== id) return { ok: false, reason: '未知武器' };
+    const def = weaponDef(id);
+    if (def.id === 'fists') return { ok: false, reason: '徒手无需购买' };
+    if (this.ownsWeapon(def.id)) return { ok: false, reason: '已经拥有这件武器' };
+    if (!this.canAfford(def.price)) return { ok: false, reason: '金币不足' };
+    if (!this.spend(def.price)) return { ok: false, reason: '金币不足' };
+    const cur = normalizeWeapons(this.data.weapons);
+    this.data.weapons = normalizeWeapons({ owned: [...cur.owned, def.id], active: def.id });
+    this.save();
+    return { ok: true, def, price: def.price };
+  }
+
+  /** Equip an owned melee weapon (persisted). Returns false for unknown / unowned ids. */
+  setWeapon(id) {
+    if (typeof id !== 'string' || weaponDef(id).id !== id) return false;
+    if (!this.ownsWeapon(id)) return false;
+    const cur = normalizeWeapons(this.data.weapons);
+    this.data.weapons = normalizeWeapons({ owned: cur.owned, active: id });
+    this.save();
+    return true;
+  }
 
   /* ---------------- Missions ---------------- */
   missionRecord(id) { return this.data.missions[id] || null; }

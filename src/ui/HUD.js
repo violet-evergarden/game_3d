@@ -3,6 +3,7 @@ import { clamp } from '../utils/math.js';
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_MAX_HP = 100;
+const ATTACK_LABELS = { fists: '出拳', bat: '挥棍', crowbar: '劈击', stunRod: '电击' };
 const POWERUP_META = {
   boost: { label: '冲刺', color: '#fb923c', icon: 'bolt' },
   shield: { label: '护盾', color: '#38bdf8', icon: 'shield' },
@@ -42,8 +43,16 @@ export class HUD {
     this.armorFill = $('armor-fill');
     this.armorText = $('armor-text');
     this.weaponChip = $('weapon-chip');
+    this.weaponIco = $('weapon-ico');
     this.weaponName = $('weapon-name');
+    this.weaponSub = $('weapon-sub');
     this.weaponKey = $('weapon-key');
+    this.attackText = $('attack-text');
+    this.attackIco = $('attack-ico');
+    this.onCycleWeapon = null;
+    this._weaponAttackLabel = '出拳';
+    this._weaponAttackIcon = 'fist';
+    this._attackOverride = null;
 
     this.phaseNameEl = $('phase-name');
     this.phaseHintEl = $('phase-hint');
@@ -97,6 +106,23 @@ export class HUD {
     this.jtProg = $('jt-prog');
     this.jtTimer = $('jt-timer');
     this.jtDist = $('jt-dist');
+    this.challengeEl = $('challenge-tracker');
+    this.ctCat = $('ct-cat');
+    this.ctName = $('ct-name');
+    this.ctRank = $('ct-rank');
+    this.ctStep = $('ct-step');
+    this.ctFill = $('ct-fill');
+    this.ctProg = $('ct-prog');
+    this.ctTimer = $('ct-timer');
+    this.ctDist = $('ct-dist');
+    this.ringEl = $('ring-hud');
+    this.ringTitle = $('ring-title');
+    this.ringTimer = $('ring-timer');
+    this.ringBar = $('ring-bar');
+    this.ringMarker = $('ring-marker');
+    this.ringRings = $('ring-rings');
+    this.ringHint = $('ring-hint');
+    this.ringLast = $('ring-last');
     this.missionEl = $('mission-tracker');
     this.mtCat = $('mt-cat');
     this.mtTitle = $('mt-title');
@@ -137,6 +163,11 @@ export class HUD {
     } else this.wStars = [];
 
     hydrateIcons(this.el);
+    this.weaponChip?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.weaponChip.classList.contains('visible')) this.onCycleWeapon?.();
+    });
 
     // Cache to avoid unnecessary DOM writes
     this._cache = {};
@@ -243,6 +274,74 @@ export class HUD {
     el.classList.add(cls);
   }
 
+  /** 4.7: update the on-foot weapon chip and attack button for the equipped melee weapon. */
+  setWeapon(def, { canCycle = false } = {}) {
+    if (!def) return;
+    const c = this._cache;
+    if (this.weaponName && c.wName !== def.name) {
+      c.wName = def.name;
+      this.weaponName.textContent = def.name;
+    }
+    const sub = def.sub || '';
+    if (this.weaponSub && c.wSub !== sub) {
+      c.wSub = sub;
+      this.weaponSub.textContent = sub;
+    }
+    if (this.weaponIco && c.wIcon !== def.icon) {
+      c.wIcon = def.icon;
+      this.weaponIco.innerHTML = iconSvg(def.icon) || iconSvg('fist');
+    }
+    const key = canCycle ? 'J·Q' : 'J';
+    if (this.weaponKey && c.wKey !== key) {
+      c.wKey = key;
+      this.weaponKey.textContent = key;
+    }
+    this._weaponAttackLabel = ATTACK_LABELS[def.id] || '出拳';
+    this._weaponAttackIcon = def.icon || 'fist';
+    if (!this._attackOverride) this._applyAttackLabel(this._weaponAttackLabel, this._weaponAttackIcon);
+  }
+
+  /** 4.7: hide the ring-toss overlay immediately (used when a ride / menu cancels it outside HUD.update). */
+  hideRingToss() {
+    if (!this.ringEl) return;
+    this._cache.ringActive = false;
+    this._cache.ringPos = undefined;
+    this._cache.ringLast = undefined;
+    this.ringEl.classList.remove('visible');
+    this.ringEl.setAttribute('aria-hidden', 'true');
+  }
+
+  hideChallenge() {
+    if (!this.challengeEl) return;
+    this._cache.challengeId = null;
+    this.challengeEl.classList.remove('visible');
+  }
+
+  /** 4.7: temporary attack button override (e.g. 投圈 during the ring-toss minigame). */
+  setAttackOverride(label, icon = 'trophy') {
+    if (!label) {
+      this._attackOverride = null;
+      this._applyAttackLabel(this._weaponAttackLabel, this._weaponAttackIcon);
+      return;
+    }
+    this._attackOverride = { label, icon };
+    this._applyAttackLabel(label, icon);
+  }
+
+  _applyAttackLabel(label, icon) {
+    if (!this.attackBtn) return;
+    const c = this._cache;
+    if (this.attackText && c.atLabel !== label) {
+      c.atLabel = label;
+      this.attackText.textContent = label;
+      this.attackBtn.setAttribute('aria-label', label);
+    }
+    if (this.attackIco && c.atIcon !== icon) {
+      c.atIcon = icon;
+      this.attackIco.innerHTML = iconSvg(icon) || iconSvg('fist');
+    }
+  }
+
   _setWeaponVisible(visible) {
     const v = Boolean(visible);
     if (this._cache.weaponVisible === v) return;
@@ -306,6 +405,10 @@ export class HUD {
     this.el.classList.add('visible');
     this.el.setAttribute('aria-hidden', 'false');
     this._cache = {};
+    this.ringEl?.classList.remove('visible');
+    this.ringEl?.setAttribute('aria-hidden', 'true');
+    this.challengeEl?.classList.remove('visible');
+    this._attackOverride = null;
     this._hp = -1;
     this._armor = -1;
     this._shieldOn = false;
@@ -331,6 +434,8 @@ export class HUD {
     this.actionBtn?.classList.remove('visible', 'highlight');
     this.attackBtn?.classList.remove('visible');
     this.weaponChip?.classList.remove('visible');
+    this.ringEl?.classList.remove('visible');
+    this.challengeEl?.classList.remove('visible');
     this._cache.weaponVisible = false;
     this._cache.punch = false;
   }
@@ -562,6 +667,63 @@ export class HUD {
         this.jobEl.classList.remove('visible');
       }
     }
+    // ---- 4.7 stunt challenge tracker (shares the race tracker slot) ----
+    if (this.challengeEl) {
+      const ch = state.challenge;
+      if (ch) {
+        if (c.challengeId !== ch.id) {
+          c.challengeId = ch.id;
+          this.challengeEl.classList.add('visible');
+          this.challengeEl.style.setProperty('--rt-color', ch.color || '#fb923c');
+          this.ctCat.textContent = ch.cat || '特技挑战';
+          this.ctName.textContent = ch.name || '';
+        }
+        if (c.ctRank !== ch.rank) { c.ctRank = ch.rank; this.ctRank.textContent = ch.rank || ''; }
+        if (c.ctStep !== ch.step) { c.ctStep = ch.step; this.ctStep.textContent = ch.step || ''; }
+        if (c.ctProg !== ch.progressText) { c.ctProg = ch.progressText; this.ctProg.textContent = ch.progressText || ''; }
+        const pct = Math.round(Math.max(0, Math.min(1, ch.progress01 || 0)) * 100);
+        if (c.ctPct !== pct) { c.ctPct = pct; this.ctFill.style.width = `${pct}%`; }
+        const timerTxt = ch.timer || '';
+        if (c.ctTimer !== timerTxt) { c.ctTimer = timerTxt; this.ctTimer.textContent = timerTxt; this.ctTimer.classList.toggle('warn', Boolean(ch.warn)); }
+        const distTxt = ch.dist || '';
+        if (c.ctDist !== distTxt) { c.ctDist = distTxt; this.ctDist.textContent = distTxt; }
+      } else if (c.challengeId !== null) {
+        c.challengeId = null;
+        this.challengeEl.classList.remove('visible');
+      }
+    }
+    // ---- 4.7 lucky ring-toss timing bar ----
+    if (this.ringEl) {
+      const r = state.ringToss;
+      if (r) {
+        if (!c.ringActive) {
+          c.ringActive = true;
+          this.ringEl.classList.add('visible');
+          this.ringEl.setAttribute('aria-hidden', 'false');
+        }
+        const pct = Math.round(Math.max(0, Math.min(1, r.pos01 || 0)) * 1000) / 10;
+        if (c.ringPos !== pct) { c.ringPos = pct; this.ringMarker.style.left = `${pct}%`; }
+        const timerTxt = r.timer || '';
+        if (c.ringTimer !== timerTxt) { c.ringTimer = timerTxt; this.ringTimer.textContent = timerTxt; this.ringTimer.classList.toggle('warn', Boolean(r.warn)); }
+        const left = Math.max(0, r.ringsLeft || 0);
+        const total = Math.max(left, r.rings || 3);
+        const ringsTxt = '●'.repeat(left) + '○'.repeat(total - left);
+        if (c.ringRings !== ringsTxt) { c.ringRings = ringsTxt; this.ringRings.textContent = ringsTxt; }
+        if (r.hint && c.ringHint !== r.hint) { c.ringHint = r.hint; this.ringHint.textContent = r.hint; }
+        const last = r.last ? r.last.label : '';
+        if (c.ringLast !== last) {
+          c.ringLast = last;
+          this.ringLast.textContent = last;
+          this.ringLast.dataset.tier = r.last ? String(r.last.tier ?? '') : '';
+        }
+      } else if (c.ringActive) {
+        c.ringActive = false;
+        c.ringPos = undefined;
+        c.ringLast = undefined;
+        this.ringEl.classList.remove('visible');
+        this.ringEl.setAttribute('aria-hidden', 'true');
+      }
+    }
     // ---- speedometer (bike / car) — mutually exclusive with the foot weapon chip ----
     if (this.speedoEl) {
       const activeSpeedo = mode === 'car' || mode === 'bike';
@@ -766,6 +928,19 @@ export class HUD {
     this._cache.missionId = undefined;
     this._cache.raceId = undefined;
     this._cache.jobId = undefined;
+    this._cache.challengeId = undefined;
+    this._cache.ctRank = undefined;
+    this._cache.ctStep = undefined;
+    this._cache.ctProg = undefined;
+    this._cache.ctPct = undefined;
+    this._cache.ctTimer = undefined;
+    this._cache.ctDist = undefined;
+    this._cache.ringActive = false;
+    this._cache.ringPos = undefined;
+    this._cache.ringTimer = undefined;
+    this._cache.ringRings = undefined;
+    this._cache.ringHint = undefined;
+    this._cache.ringLast = undefined;
     this._cache.evShow = undefined;
     this._cache.evKey = undefined;
     this.actionBtn?.classList.remove('visible', 'highlight');
@@ -773,5 +948,8 @@ export class HUD {
     this.missionEl?.classList.remove('visible');
     this.raceEl?.classList.remove('visible');
     this.jobEl?.classList.remove('visible');
+    this.challengeEl?.classList.remove('visible');
+    this.ringEl?.classList.remove('visible');
+    this.ringEl?.setAttribute('aria-hidden', 'true');
   }
 }

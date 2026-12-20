@@ -1022,11 +1022,59 @@ export class AudioManager {
     this._tone({ freq: 1318, type: 'square', dur: 0.07, vol: 0.035, delay: 0.12, filter: 'lowpass', cutoff: 2600 });
   }
 
-  /** Melee punch: whoosh + thud when it connects. */
-  sfxPunch(hit = true) {
+  /**
+   * Melee attack: short swing whoosh, then impact when `hit` is true.
+   * `weapon` selects the timbre — fists (default, original punch), bat
+   * (low woody thunk), crowbar (ringing metal clang + echo) or stunRod
+   * (electric buzz + crackle). Unknown ids fall back to fists.
+   */
+  sfxPunch(hit = true, weapon = 'fists') {
     if (!this._canSfx()) return;
-    this._noise({ dur: 0.09, vol: 0.1, type: 'bandpass', freq: 1500, freqEnd: 500, q: 0.8 });
-    if (hit) {
+    const w = weapon === 'bat' || weapon === 'crowbar' || weapon === 'stunRod' ? weapon : 'fists';
+
+    if (!hit) {
+      // Per-weapon short whiff (no impact).
+      if (w === 'bat') {
+        this._noise({ dur: 0.13, vol: 0.085, type: 'bandpass', freq: 820, freqEnd: 260, q: 0.9 });
+      } else if (w === 'crowbar') {
+        this._noise({ dur: 0.11, vol: 0.075, type: 'bandpass', freq: 2200, freqEnd: 760, q: 1.2 });
+        this._tone({ freq: 1480, freqEnd: 920, type: 'triangle', dur: 0.09, vol: 0.016, attack: 0.006 });
+      } else if (w === 'stunRod') {
+        this._noise({ dur: 0.09, vol: 0.06, type: 'bandpass', freq: 2800, freqEnd: 1100, q: 1.4 });
+        this._tone({ freq: 520, freqEnd: 760, type: 'square', dur: 0.07, vol: 0.02, attack: 0.004, filter: 'lowpass', cutoff: 2000, vib: 70, vibRate: 36 });
+      } else {
+        this._noise({ dur: 0.09, vol: 0.1, type: 'bandpass', freq: 1500, freqEnd: 500, q: 0.8 });
+      }
+      return;
+    }
+
+    if (w === 'bat') {
+      // Baseball bat: low woody thunk.
+      this._noise({ dur: 0.08, vol: 0.07, type: 'bandpass', freq: 900, freqEnd: 320, q: 0.8 });
+      this._tone({ freq: 150, freqEnd: 62, type: 'triangle', dur: 0.18, vol: 0.24, attack: 0.003, filter: 'lowpass', cutoff: 520 });
+      this._tone({ freq: 340, freqEnd: 170, type: 'square', dur: 0.055, vol: 0.06, attack: 0.002, filter: 'lowpass', cutoff: 900 });
+      this._noise({ dur: 0.1, vol: 0.17, type: 'lowpass', freq: 680, freqEnd: 260, delay: 0.008 });
+    } else if (w === 'crowbar') {
+      // Crowbar: sharp metal clang + ringing overtones with a short echo.
+      this._noise({ dur: 0.07, vol: 0.07, type: 'bandpass', freq: 1800, freqEnd: 700, q: 1.0 });
+      this._noise({ dur: 0.06, vol: 0.15, type: 'bandpass', freq: 3400, freqEnd: 1600, q: 2.2 });
+      this._tone({ freq: 1240, type: 'square', dur: 0.09, vol: 0.06, attack: 0.002, filter: 'lowpass', cutoff: 3600 });
+      this._tone({ freq: 1860, freqEnd: 1560, type: 'triangle', dur: 0.34, vol: 0.08, attack: 0.002 });
+      this._tone({ freq: 2680, type: 'sine', dur: 0.26, vol: 0.04, attack: 0.002, delay: 0.01 });
+      this._tone({ freq: 920, freqEnd: 760, type: 'sine', dur: 0.42, vol: 0.028, attack: 0.004, delay: 0.04 });
+      this._tone({ freq: 1860, freqEnd: 1560, type: 'triangle', dur: 0.22, vol: 0.026, attack: 0.004, delay: 0.09 });
+      this._tone({ freq: 190, freqEnd: 70, type: 'triangle', dur: 0.12, vol: 0.16, attack: 0.003, filter: 'lowpass', cutoff: 600 });
+    } else if (w === 'stunRod') {
+      // Stun rod: electric buzz + crackling sparks.
+      this._noise({ dur: 0.07, vol: 0.06, type: 'bandpass', freq: 2200, freqEnd: 900, q: 1.0 });
+      this._tone({ freq: 140, freqEnd: 96, type: 'sawtooth', dur: 0.16, vol: 0.1, attack: 0.002, filter: 'lowpass', cutoff: 1400, vib: 46, vibRate: 38 });
+      this._tone({ freq: 1560, freqEnd: 620, type: 'square', dur: 0.12, vol: 0.055, attack: 0.002, filter: 'lowpass', cutoff: 3200, vib: 280, vibRate: 52 });
+      this._noise({ dur: 0.045, vol: 0.13, type: 'highpass', freq: 4200 });
+      this._noise({ dur: 0.04, vol: 0.095, type: 'bandpass', freq: 5200, q: 2.6, delay: 0.07 });
+      this._noise({ dur: 0.035, vol: 0.07, type: 'bandpass', freq: 3800, q: 2.6, delay: 0.14 });
+    } else {
+      // Fists: original punch whoosh + thud.
+      this._noise({ dur: 0.09, vol: 0.1, type: 'bandpass', freq: 1500, freqEnd: 500, q: 0.8 });
       this._tone({ freq: 190, freqEnd: 70, type: 'triangle', dur: 0.14, vol: 0.2, attack: 0.003, filter: 'lowpass', cutoff: 700 });
       this._noise({ dur: 0.08, vol: 0.16, type: 'lowpass', freq: 900, delay: 0.01 });
     }

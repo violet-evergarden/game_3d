@@ -127,6 +127,9 @@ export class JobsManager {
     const g = this.game;
     const p = g.player;
     if (g.dying || g.state !== 'PLAYING') return { ok: false, reason: '现在无法开始工作' };
+    // 4.7: a race / job replaces any active beach stunt challenge or ring-toss round
+    g._cancelStuntChallenge?.({ silent: true });
+    g._cancelRingToss?.({ silent: true });
     if (g.races?.isActive()) return { ok: false, reason: '比赛进行中，请先完成或放弃比赛' };
     this.abandon(true);
     if (p.ride) g.carnival?.cancelRide?.(); // 4.4: leave any carnival ride before starting

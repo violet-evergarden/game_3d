@@ -20,6 +20,8 @@ export const ICONS = {
   gauge: S('<path d="M4.2 17.5a8.8 8.8 0 1 1 15.6 0"/><path d="M12 13.2l4-4.2"/><circle cx="12" cy="13.5" r="1.5" fill="currentColor" stroke="none"/>'),
   flag: S('<path d="M6 21V4"/><path d="M6 5h11.5l-2.2 3.6 2.2 3.6H6" fill="currentColor" stroke="none"/><path d="M6 5h11.5l-2.2 3.6 2.2 3.6H6"/>'),
   bolt: F('<path d="M13.6 2.2 5 13.4h5.3L8.9 21.8 19 9.9h-5.6l.2-7.7Z"/>'),
+  bat: F('<g transform="rotate(45 12 12)"><rect x="9.8" y="2.2" width="4.4" height="12" rx="2.2"/><rect x="10.7" y="12.8" width="2.6" height="8" rx="1.3"/><rect x="9.4" y="19.4" width="5.2" height="2.4" rx="1.2"/></g>'),
+  crowbar: F('<g transform="rotate(45 12 12)"><path d="M10.8 19.6V5.2A3.9 3.9 0 1 1 15.9 8.9L15.2 6.6A1.5 1.5 0 0 0 13.2 5.2V19.6Z"/><rect x="9.4" y="19.4" width="4.8" height="2.3" rx="1.15"/></g>'),
   shield: F('<path d="M12 2.4 4.3 5.4v6.2c0 4.7 3.2 8.4 7.7 10 4.5-1.6 7.7-5.3 7.7-10V5.4L12 2.4Zm-.9 12.3-3-3 1.4-1.4 1.6 1.6 3.9-4 1.4 1.5-5.3 5.3Z"/>'),
   magnet: S('<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4H6Z" fill="currentColor" fill-opacity=".16"/><path d="M6 7.5h4M14 7.5h4"/>'),
   banana: F('<path d="M4.6 6.2c.2 6 4.2 10.8 10.2 12.3 2.1.5 4.1.3 5.6-.5-.5 1.6-2.4 2.6-4.8 2.4C8.3 19.6 3 14 3 7.4c0-1 .7-1.5 1.6-1.2Z"/><path d="M17.8 18.1c1.2-.5 2.1-1.3 2.6-2.3l.8 1.7c-.6 1-1.6 1.6-2.7 1.9Z" opacity=".7"/>'),

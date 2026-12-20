@@ -5,11 +5,11 @@ import { Fireworks } from './Fireworks.js';
 /**
  * Pelican City Ride 4.2 — 海滨嘉年华 (beach carnival).
  *
- * A Ferris wheel, a carousel, snack stalls (4.5: plus a lucky-draw stall) and
- * festive bunting on the southern beach. The carnival is purely procedural
- * (GeometryBatch), rotates continuously, glows at night, and exposes ride /
- * stall prompts to the game. Ride state (player.ride) is driven through
- * startRide / riderPose / endRide.
+ * A Ferris wheel, a carousel, snack stalls (4.5: plus a lucky-draw stall;
+ * 4.7: plus a ring-toss stall) and festive bunting on the southern beach.
+ * The carnival is purely procedural (GeometryBatch), rotates continuously,
+ * glows at night, and exposes ride / stall prompts to the game. Ride state
+ * (player.ride) is driven through startRide / riderPose / endRide.
  */
 const TAU = Math.PI * 2;
 
@@ -21,6 +21,8 @@ export const CARNIVAL = {
     { id: 'popcorn', x: 288.8, z: 236.6, color: 0xffc93c, accent: 0xff6b4a },
     // 4.5: purple + gold lucky-draw stall (footprint in outerZones.js: x 291.1–293.7, z 235.5–237.7)
     { id: 'lucky', x: 292.4, z: 236.6, color: 0x9775fa, accent: 0xffc53d },
+    // 4.7: cyan + orange ring-toss stall (footprint in outerZones.js: x 294.3–296.9, z 235.5–237.7)
+    { id: 'rings', x: 295.6, z: 236.6, color: 0x22d3ee, accent: 0xff8a5c },
   ],
   landmark: { x: 290.5, z: 227.0, r: 15.5 },
   prompts: [
@@ -29,6 +31,8 @@ export const CARNIVAL = {
     { id: 'cotton', kind: 'stall', label: '买棉花糖', icon: 'heart', x: 285.2, z: 234.2, r: 2.3, price: 2 },
     { id: 'popcorn', kind: 'stall', label: '买爆米花', icon: 'star', x: 288.8, z: 234.2, r: 2.3, price: 3 },
     { id: 'lucky', kind: 'stall', label: '幸运抽奖', icon: 'sparkles', x: 292.4, z: 234.2, r: 2.3, price: 5 },
+    // 4.7: ring-toss timing mini-game (Game.startRingToss; pure logic in game/RingToss.js)
+    { id: 'rings', kind: 'stall', label: '幸运套圈', icon: 'sparkles', x: 295.6, z: 234.2, r: 2.3, price: 6 },
   ],
 };
 
@@ -328,6 +332,22 @@ export class Carnival {
           sb.addCylinder(0.03, 0.03, 0.5, cream, { pos: [x + i * 0.55, 1.52, z - 0.52], segments: 6 });
           sb.addSphere(0.2, pink, { pos: [x + i * 0.55, 1.84, z - 0.52], segments: 10, scale: [1, 1.15, 1] });
         }
+      } else if (st.id === 'rings') {
+        // 4.7 ring-toss stall: wooden tray with 3 stacked-cylinder pegs + loose coloured rings
+        sb.addBox(1.7, 0.12, 0.46, wood, { pos: [x, 1.35, z - 0.52] });
+        for (let i = 0; i < 3; i++) {
+          const px = x - 0.55 + i * 0.55;
+          const pc = i === 1 ? acc : col; // cyan / orange / cyan pegs
+          sb.addCylinder(0.13, 0.16, 0.12, pc, { pos: [px, 1.47, z - 0.52], segments: 12 });
+          sb.addCylinder(0.08, 0.11, 0.16, cream, { pos: [px, 1.61, z - 0.52], segments: 10 });
+          sb.addCylinder(0.06, 0.07, 0.14, pc, { pos: [px, 1.76, z - 0.52], segments: 10 });
+          sb.addSphere(0.085, i === 1 ? yellow : acc, { pos: [px, 1.87, z - 0.52], segments: 8 });
+        }
+        // a scored ring resting around the left peg
+        sb.add(new THREE.TorusGeometry(0.17, 0.04, 6, 14), acc, { pos: [x - 0.55, 1.45, z - 0.52], rot: [Math.PI / 2, 0, 0] });
+        // spare rings standing upright on the counter, either side of the tray
+        sb.add(new THREE.TorusGeometry(0.15, 0.04, 6, 14), pink, { pos: [x - 1.08, 1.48, z - 0.5], rot: [0, -0.28, 0] });
+        sb.add(new THREE.TorusGeometry(0.15, 0.04, 6, 14), yellow, { pos: [x + 1.08, 1.48, z - 0.5], rot: [0, 0.28, 0] });
       } else if (st.id === 'lucky') {
         // prize wheel on a gold post: purple rim, cream face, alternating slices, gold hub & pointer
         sb.addCylinder(0.05, 0.07, 0.42, gold, { pos: [x, 1.48, z - 0.52], segments: 8 });
@@ -465,11 +485,15 @@ export class Carnival {
     return best;
   }
 
-  /** F pressed on a carnival prompt: ride, lucky draw or buy a snack. */
+  /** F pressed on a carnival prompt: ride, lucky draw, ring toss or buy a snack. */
   use(prompt) {
     if (!prompt) return false;
     if (prompt.kind === 'ride') return this.startRide(prompt.id);
     if (prompt.kind === 'stall' && prompt.id === 'lucky') return this._luckyDraw(prompt);
+    // 4.7: the ring-toss mini-game is driven by Game.startRingToss (fee, HUD, round lifecycle).
+    if (prompt.kind === 'stall' && prompt.id === 'rings') {
+      return typeof this.game?.startRingToss === 'function' ? this.game.startRingToss(prompt) : false;
+    }
     return this._buySnack(prompt);
   }
 
