@@ -7,7 +7,7 @@
 
 ## 1. 远程武器「弹弓」+ 手持武器模型 `[x]`
 - **武器数据（`Weapons.js`）**：`slingshot` —— 弹弓，远程 · 弹射，¥360，伤害 2，冷却 0.55 s，射程 20 m，击退 2.5，轻微麻痹 0.35 s；`ranged: true`、`projectileSpeed: 26`；`WEAPON_ORDER = ['fists','bat','slingshot','crowbar','stunRod']`；`weaponStatsText` 对远程显示「射程」。
-- **投射物纯逻辑（`src/game/Projectiles.js`）**：`slingshotShot({ x, z, y, yaw, def, groundY })`、`stepProjectile(shot, dt)`（直线 / 轻微重力可选；超射程失效）、`segmentHitsCircle(x0, z0, x1, z1, cx, cz, r)`、`updateProjectiles(list, dt)`；纯函数可单测。
+- **投射物纯逻辑（`src/game/Projectiles.js`）**：`PROJECTILE` 常量、`slingshotShot({ x, z, y, groundY, yaw, def })`、`stepShot(shot, dt)`（轻微抛物弧、dt 钳制 0.05 s、超射程停用并返回 `{ hitRange:true }`）、`segmentHitsCircle(x0, z0, x1, z1, cx, cz, r)`、`shotHits(shot, target, r = 1.0)`（swept 线段防穿透，支持 `x/z` 与 `wx/wz`）、`trimShots(list, max = 8)`；纯函数可单测。
 - **游戏接线（`Game.js`）**：`tryAttack` 对 `ranged` 武器生成投射物（冷却 / 音效 `sfxSlingshot` / 石子网格池）；`_updateShots` 每帧推进并与混混 / 路人 / 停放车 / 车流碰撞，命中混混走 `Thugs.hitByPlayer`（计入 `punchHit`、`weaponKos`、`koSlingshot` 成就）；超射程 / 命中后回收；重开 / 回首页 / 进室内清空。
 - **视觉**：`Pelican.setWeapon(id)` 在右手显示球棒 / 撬棍 / 电击棍 / 弹弓模型（徒手隐藏），`triggerPunch()` 挥击动画；新图标 `slingshot`；HUD 武器芯片与攻击按钮「弹射」；车库工具柜自动多出第 5 张武器卡。
 
@@ -41,7 +41,7 @@
 - **子代理分工（全部 DeepSeek-Flash）**：`weapons-visual-dev`（`HeldWeapons.js` + `Pelican.js` / `PelicanAnimation.js` 手持模型与挥击）、`ranged-weapons-dev`（`Weapons.js` 弹弓 + `Projectiles.js` + `icons.js` + `AudioManager.sfxSlingshot` + 单测）、`stunt-sites-dev`（`StuntChallenge.js` 三站配置 + `StuntRamps.js` 三块挑战牌 + 单测）、`meta-48-dev`（8 项新成就 + `saveData` 字段 + `SaveSystem` 槽位名称 + `GameMenus` 改名 UI / 弹弓配色 + 单测）。主会话负责 `Game.js / HUD.js / index.html / README / vite.config.js / tests/e2e/city48.spec.js / bugfix43 & city47 同步 / 探针 / 截图 / 文档 / 部署`。
 - **站点坐标**：沙滩 (294.8, 180.4) → 起点 (291.5, 182.8, π)；码头 (293.8, -34.8) → 起点 (291, -36.2, 0)；球场 (-93.4, 15.8) → 起点 (-93.4, 13.5, π/2)；均通过 `isCityWalkable` / `outerStructureBlocked` 单测。
 - **构建代码分割**：`vite.config.js` → `build.rolldownOptions.output.codeSplitting.groups: [{ name: 'three-vendor', test: /node_modules[\\/]three[\\/]/ }]`；Three.js 独立包 686.92 kB / gzip 193.04 kB，应用包 845.91 kB / gzip 282.54 kB（原 1,513.69 kB / gzip 463.03 kB 单包），无 1500 kB 警告。
-- **与计划的差异**：`stunts.test.js` 成就分类数同步为 combat 16 / stunt 9 / fun 10 / 总 92；`city47.spec.js` 三连完美额外解锁 `fun_ring_perfect`（+¥160）与武器柜 5 卡断言已同步；`bugfix43.spec.js` 坡道网格 7 → 9（三块挑战牌贴图面）；`GameMenus` 武器柜标题改为「五金工具柜 · 武器」并显示 5 张卡；套圈/武器/挑战的 4.8 新成就均已在 `Game` 中实际 notify（`koSlingshot / shieldAbsorb / ringTossPerfect3 / stuntChallengeAll`）。
+- **与计划的差异**：`STUNT_CHALLENGE.id` 由 4.7 的 `beach_stunt` 改为 `beach`（旧 id 传入 `challengeById / start` 自动回退沙滩）；`Projectiles.js` 实际导出 `stepShot / shotHits / trimShots`（见第 1 节，已同步）；`stunts.test.js` 成就分类数同步为 combat 16 / stunt 9 / fun 10 / 总 92；`city47.spec.js` 三连完美额外解锁 `fun_ring_perfect`（+¥160）与武器柜 5 卡断言已同步；`bugfix43.spec.js` 坡道网格 7 → 9（三块挑战牌贴图面）；`GameMenus` 武器柜标题改为「五金工具柜 · 武器」并显示 5 张卡；套圈/武器/挑战的 4.8 新成就均已在 `Game` 中实际 notify（`koSlingshot / shieldAbsorb / ringTossPerfect3 / stuntChallengeAll`）。
 
 ## 7. 验证结果（4.8.0）
 
