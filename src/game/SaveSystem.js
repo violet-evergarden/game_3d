@@ -1,10 +1,10 @@
 import { buildExportPayload, parseImportPayload, normalizeSlot, SAVE_VERSION } from './saveData.js';
-import { saveSettings, saveBestScore, loadStats, saveStats } from '../utils/storage.js';
+import { saveSettings, loadStats, saveStats } from '../utils/storage.js';
 
 /**
  * Pelican City Ride 4.0 — save export / import orchestration.
  *
- * Export bundles: profile (save v4) + settings + best score + lifetime stats.
+ * Export bundles: profile (save v4) + settings + lifetime stats.
  * Import validates the payload, runs the versioned migrations, applies every
  * piece to the live game (economy, settings, audio, quality, HUD…) and returns
  * a summary. Throws Error with a readable message when the payload is invalid.
@@ -21,7 +21,6 @@ export class SaveSystem {
     const payload = buildExportPayload({
       profile: g.economy.data,
       settings: g.settings,
-      best: g.score?.best ?? 0,
       stats: g.stats || loadStats(),
     });
     return payload;
@@ -35,7 +34,8 @@ export class SaveSystem {
 
   importString(text) {
     const g = this.game;
-    const { profile, settings, best, stats } = parseImportPayload(text);
+    // 4.6: legacy payloads may still carry a `best` field; it is ignored (score system retired).
+    const { profile, settings, stats } = parseImportPayload(text);
     g.economy.importProfile(profile);
     if (settings) {
       g.settings = { ...g.settings, ...settings };
@@ -44,11 +44,6 @@ export class SaveSystem {
       g.audio?.setSfxEnabled?.(g.settings.sfx);
       g._applyQuality?.(g.settings.quality);
       g._applyLeftHanded?.();
-    }
-    if (best != null) {
-      if (g.score) g.score.best = best;
-      saveBestScore(best);
-      g.hud?.setBest?.(best);
     }
     if (stats) {
       const merged = { ...loadStats(), ...stats };
@@ -91,7 +86,7 @@ export class SaveSystem {
     g.races?.reset?.();
     g.pauseMenu?.hide?.();
     g.menus?.close?.();
-    if (g.state === 'MENU') g.menu?.sync?.(g.settings, g.score?.best ?? 0);
+    if (g.state === 'MENU') g.menu?.sync?.(g.settings);
     g._syncSettingsUI?.();
     if (g.state === 'PLAYING' || g.state === 'PAUSED') g.startRun(true); // force a clean fresh run with the restored profile
   }

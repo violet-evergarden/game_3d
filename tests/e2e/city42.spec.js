@@ -40,7 +40,6 @@ test.describe('Pelican City Ride 4.2 — street stunts, city chapters, beach car
         flips: g.economy.data.stats.trickFlips,
         best: g.economy.data.stats.trickBestCombo,
         trickScore: g.economy.data.records.trickScore,
-        score: g.score.score,
         xp: g.economy.data.progression.xp,
         achFirst: g.achievements.isUnlocked('st_first'),
         achCombo: g.achievements.isUnlocked('st_combo2'),
@@ -73,7 +72,6 @@ test.describe('Pelican City Ride 4.2 — street stunts, city chapters, beach car
     expect(res.trick.flips).toBeGreaterThanOrEqual(1);
     expect(res.trick.best).toBeGreaterThanOrEqual(2);
     expect(res.trick.trickScore).toBeGreaterThan(0);
-    expect(res.trick.score).toBeGreaterThan(0);
     expect(res.trick.xp).toBeGreaterThan(0);
     expect(res.trick.achFirst).toBe(true);
     expect(res.trick.achCombo).toBe(true);
@@ -304,10 +302,10 @@ test.describe('Pelican City Ride 4.2 — street stunts, city chapters, beach car
     expect(carDone.rides).toBe(2);
     expect(carDone.ach).toBe(true);
 
-    // Snacks: cotton candy restores a heart (rejected at full hearts), popcorn grants XP
+    // Snacks: cotton candy restores 25 HP (rejected at full HP), popcorn grants XP
     await page.evaluate(() => {
       const g = window.__pelicanGame; const p = g.player;
-      p.lives = 2; p.x = 285.2; p.z = 234.2; p.groundY = 0.12;
+      p.hp = 40; p.maxHp = g.maxHp(); p.x = 285.2; p.z = 234.2; p.groundY = 0.12;
     });
     await page.waitForTimeout(350);
     expect(await page.evaluate(() => window.__pelicanGame._cityPrompt?.label || '')).toContain('棉花糖');
@@ -315,16 +313,18 @@ test.describe('Pelican City Ride 4.2 — street stunts, city chapters, beach car
     await page.waitForTimeout(250);
     const cotton = await page.evaluate(() => {
       const g = window.__pelicanGame;
-      return { lives: g.player.lives, snacks: g.economy.data.stats.carnivalSnacks, ach: g.achievements.isUnlocked('fun_snack'), coins: g.economy.coins };
+      return { hp: g.player.hp, maxHp: g.maxHp(), snacks: g.economy.data.stats.carnivalSnacks, ach: g.achievements.isUnlocked('fun_snack'), coins: g.economy.coins };
     });
-    expect(cotton.lives).toBe(3);
+    expect(cotton.hp).toBe(65);
+    expect(cotton.maxHp).toBe(100);
     expect(cotton.snacks).toBe(1);
     expect(cotton.ach).toBe(true);
     await page.waitForTimeout(350);
-    await page.keyboard.press('KeyF'); // full hearts → politely rejected, no charge
+    await page.evaluate(() => { const g = window.__pelicanGame; g.player.hp = g.maxHp(); });
+    await page.keyboard.press('KeyF'); // full HP → politely rejected, no charge
     await page.waitForTimeout(250);
-    const cottonFull = await page.evaluate(() => ({ lives: window.__pelicanGame.player.lives, coins: window.__pelicanGame.economy.coins, snacks: window.__pelicanGame.economy.data.stats.carnivalSnacks }));
-    expect(cottonFull.lives).toBe(3);
+    const cottonFull = await page.evaluate(() => ({ hp: window.__pelicanGame.player.hp, coins: window.__pelicanGame.economy.coins, snacks: window.__pelicanGame.economy.data.stats.carnivalSnacks }));
+    expect(cottonFull.hp).toBe(100);
     expect(cottonFull.coins).toBe(cotton.coins);
     expect(cottonFull.snacks).toBe(1);
 

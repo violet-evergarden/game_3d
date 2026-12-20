@@ -73,7 +73,7 @@ export const DIFFICULTY_PHASES = [
     id: 4,
     start: 180,
     name: '高速挑战',
-    hint: '全速前进，冲击最高分',
+    hint: '全速前进，探索整座城市',
     targetCars: 16,
     speedMul: 1.48,
     spawnInterval: 0.66,

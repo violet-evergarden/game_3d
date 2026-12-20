@@ -19,7 +19,6 @@ function makeGame() {
     effects: { ring() {}, burst() {}, jumpDust() {}, confetti() {} },
     cameraCtrl: { addShake() {} },
     pelican: { triggerBoost() {} },
-    score: { stunts: [], addStunt(n) { this.stunts.push(n); } },
     achievements: { events: [], notify(e, v) { this.events.push([e, v]); } },
     addXp(n) { g.xp = (g.xp || 0) + n; },
     _floaterWorld() {},
@@ -94,7 +93,6 @@ describe('street stunts (4.2)', () => {
     expect(p.stats.trickBestCombo).toBe(1);
     expect(p.records.trickScore).toBe(50);
     expect(g.xp).toBe(10);
-    expect(g.score.stunts).toEqual([50]);
     expect(g.achievements.events).toContainEqual(['stunt', 1]);
     expect(g.achievements.events).toContainEqual(['stuntSpin', 1]);
     expect(eco.saves).toBeGreaterThan(0);

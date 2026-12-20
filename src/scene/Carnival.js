@@ -543,8 +543,8 @@ export class Carnival {
     const g = this.game;
     const p = g.player;
     if (prompt.id === 'cotton') {
-      if (p.lives >= g.maxLives()) {
-        g.hud.toast({ title: '爱心已经满啦', sub: '把棉花糖留给需要的时刻吧', icon: 'heart', variant: 'banana', duration: 1700 });
+      if (p.hp >= g.maxHp()) {
+        g.hud.toast({ title: '生命值已满', sub: '把棉花糖留给需要的时刻吧', icon: 'heart', variant: 'banana', duration: 1700 });
         g.audio.sfxClick();
         return false;
       }
@@ -553,10 +553,10 @@ export class Carnival {
         g.audio.sfxClick();
         return false;
       }
-      p.lives = Math.min(g.maxLives(), p.lives + 1);
-      g.hud.setLives(p.lives, false);
+      p.hp = Math.min(g.maxHp(), p.hp + 25);
+      g.hud.setHp(p.hp, g.maxHp(), false);
       this._snack('cotton');
-      g.hud.toast({ title: '棉花糖 +1 ❤', sub: `-¥${prompt.price} · 甜甜的味道让鹈鹕恢复了元气`, icon: 'heart', variant: 'combo', duration: 2000 });
+      g.hud.toast({ title: '棉花糖 +25 HP', sub: `-¥${prompt.price} · 甜甜的味道让鹈鹕恢复了元气`, icon: 'heart', variant: 'combo', duration: 2000 });
       return true;
     }
     if (!g.economy.spend(prompt.price)) {

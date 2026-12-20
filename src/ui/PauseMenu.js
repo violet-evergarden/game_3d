@@ -8,8 +8,8 @@ export class PauseMenu {
     this.el = $('pause-screen');
     this.audio = audio;
     this.els = {
-      score: $('pause-score'),
-      laps: $('pause-laps'),
+      level: $('pause-level'),
+      coins: $('pause-coins'),
       time: $('pause-time'),
       music: $('pause-music'),
       sfx: $('pause-sfx'),
@@ -51,6 +51,7 @@ export class PauseMenu {
   }
 
   sync(settings) {
+    if (!settings) return;
     const musicOn = Boolean(settings.music);
     this.els.music.classList.toggle('on', musicOn);
     this.els.music.classList.toggle('off', !musicOn);
@@ -63,10 +64,10 @@ export class PauseMenu {
     this.els.sfx.setAttribute('aria-pressed', sfxOn ? 'true' : 'false');
   }
 
-  show({ score, laps, time, settings }) {
-    this.els.score.textContent = String(score);
-    this.els.laps.textContent = String(laps);
-    this.els.time.textContent = formatTime(time);
+  show({ level = 1, coins = 0, time = 0, settings } = {}) {
+    if (this.els.level) this.els.level.textContent = `Lv.${Math.max(1, Math.round(Number(level) || 1))}`;
+    if (this.els.coins) this.els.coins.textContent = `¥${Math.max(0, Math.round(Number(coins) || 0))}`;
+    if (this.els.time) this.els.time.textContent = formatTime(time);
     if (settings) this.sync(settings);
     this.el.classList.add('visible');
     this.el.setAttribute('aria-hidden', 'false');

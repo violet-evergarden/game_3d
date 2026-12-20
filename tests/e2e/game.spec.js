@@ -9,14 +9,15 @@ test.describe('Pelican City Ride — core gameplay (browser)', () => {
       const menuVisible = document.getElementById('menu-screen').classList.contains('visible');
       const state0 = g.state;
       g.startRun();
-      return { menuVisible, state0, state: g.state, mode: g.player.mode, life: g.player.lives, maxLives: g.maxLives() };
+      return { menuVisible, state0, state: g.state, mode: g.player.mode, hp: g.player.hp, maxHp: g.maxHp(), hasScore: Boolean(g.score) };
     });
     expect(boot.menuVisible).toBe(true);
     expect(boot.state0).toBe('MENU');
     expect(boot.state).toBe('PLAYING');
     expect(boot.mode).toBe('foot');
-    expect(boot.life).toBe(3);
-    expect(boot.maxLives).toBe(3);
+    expect(boot.hp).toBe(100);
+    expect(boot.maxHp).toBe(100);
+    expect(boot.hasScore).toBe(false);
     await expect(page.locator('#hud')).toHaveClass(/visible/);
     await expect(page.locator('#level-chip')).toBeVisible();
     expect(errors).toEqual([]);
@@ -130,17 +131,17 @@ test.describe('Pelican City Ride — core gameplay (browser)', () => {
     const res = await page.evaluate(async () => {
       const g = window.__pelicanGame; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       g.startRun(); await sleep(200);
-      g.player.lives = 1; g.player.invulnerable = 0;
+      g.player.hp = 8; g.player.invulnerable = 0;
       const hitPos = new g._v.hit.constructor(g.player.x, 1.0, g.player.z);
       g._footImpact(g.player.x - 3, g.player.z, 0, hitPos, true, 'crash');
       const dying = g.dying;
       await sleep(1600);
-      return { dying, state: g.state, overlay: document.getElementById('gameover-screen').classList.contains('visible'), lives: g.player.lives };
+      return { dying, state: g.state, overlay: document.getElementById('gameover-screen').classList.contains('visible'), hp: g.player.hp };
     });
     expect(res.dying).toBe(true);
     expect(res.state).toBe('GAME_OVER');
     expect(res.overlay).toBe(true);
-    expect(res.lives).toBeLessThanOrEqual(0);
+    expect(res.hp).toBeLessThanOrEqual(0);
     expect(errors).toEqual([]);
   });
 
@@ -223,10 +224,10 @@ test.describe('Pelican City Ride — core gameplay (browser)', () => {
       g.resumeRun(); await sleep(150);
       const resumed = g.state === 'PLAYING';
       // restart (pause menu → restart) resets the run
-      g.player.x = 40; g.player.lives = 1;
+      g.player.x = 40; g.player.hp = 10;
       g.pauseRun(); await sleep(80);
       g.restartRun(); await sleep(250);
-      const restarted = { state: g.state, mode: g.player.mode, lives: g.player.lives, x: +g.player.x.toFixed(1), elapsed: g.elapsed };
+      const restarted = { state: g.state, mode: g.player.mode, hp: g.player.hp, maxHp: g.maxHp(), x: +g.player.x.toFixed(1), elapsed: g.elapsed };
       g.goHome(); await sleep(250);
       const menu = { state: g.state, overlay: document.getElementById('menu-screen').classList.contains('visible'), hudVisible: document.getElementById('hud').classList.contains('visible') };
       return { paused, frozen, resumed, restarted, menu, t0 };
@@ -237,7 +238,8 @@ test.describe('Pelican City Ride — core gameplay (browser)', () => {
     expect(res.resumed).toBe(true);
     expect(res.restarted.state).toBe('PLAYING');
     expect(res.restarted.mode).toBe('foot');
-    expect(res.restarted.lives).toBe(3);
+    expect(res.restarted.hp).toBe(100);
+    expect(res.restarted.maxHp).toBe(100);
     expect(res.restarted.x).toBeCloseTo(20.6, 0);
     expect(res.menu.state).toBe('MENU');
     expect(res.menu.overlay).toBe(true);

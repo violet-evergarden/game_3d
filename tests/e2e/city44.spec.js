@@ -393,15 +393,15 @@ test.describe('Pelican City Ride 4.4 — carnival fireworks, police spikes & eme
     expect(l390.trackerVisible).toBe(true);
     expect(l390.speedoVisible).toBe(true);
     expect(l390.overlap).toBe(false);
-    expect(l390.rt.left).toBeGreaterThanOrEqual(l390.sp.right);
     expect(l390.rt.right).toBeLessThanOrEqual(l390.vw);
+    expect(l390.sp.right).toBeLessThanOrEqual(l390.vw);
     expect(l390.rt.top).toBeGreaterThanOrEqual(0);
     const l320 = await layoutAt(320, 568);
     expect(l320.trackerVisible).toBe(true);
     expect(l320.speedoVisible).toBe(true);
     expect(l320.overlap).toBe(false);
-    expect(l320.rt.left).toBeGreaterThanOrEqual(l320.sp.right);
     expect(l320.rt.right).toBeLessThanOrEqual(l320.vw);
+    expect(l320.sp.right).toBeLessThanOrEqual(l320.vw);
     expect(l320.rt.top).toBeGreaterThanOrEqual(0);
     expect(errors).toEqual([]);
   });

@@ -26,7 +26,7 @@ export const INTERIOR_LIST = [
     door: { x: 21.95, z: -7.05, yaw: 0 },
     theme: { floor: 0x9a7c5c, wall: 0xc9ac84, accent: 0xd94a30, trim: 0x2f7fa8, ceil: 0xa88f70 },
     pads: [
-      { x: 0, z: -4.6, action: 'buyMeal', cost: 35, label: '海鲜大餐 ¥35 · 回满爱心', kind: 'food', color: 0xff6b4a },
+      { x: 0, z: -4.6, action: 'buyMeal', cost: 35, label: '海鲜大餐 ¥35 · 回满生命值', kind: 'food', color: 0xff6b4a },
       { x: 0, z: 8.1, action: 'exit', label: '离开快餐店', kind: 'exit', color: 0x38bdf8 },
     ],
   },

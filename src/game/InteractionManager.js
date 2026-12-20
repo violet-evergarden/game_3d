@@ -302,12 +302,12 @@ export class InteractionManager {
       return false;
     }
     this.stats.sodas++;
-    const maxLives = g.maxLives ? g.maxLives() : 3;
-    if (p.lives < maxLives) {
-      p.lives = Math.min(maxLives, p.lives + 1);
-      g.hud.setLives(p.lives, false);
+    const maxHp = g.maxHp();
+    if (p.hp < maxHp) {
+      p.hp = Math.min(maxHp, p.hp + 25);
+      g.hud.setHp(p.hp, maxHp, false);
       g.audio.sfxEat();
-      g.hud.toast({ title: `咕咚咕咚～ ${v.name}！`, sub: `+1 ❤ · -¥8`, icon: 'heart', variant: 'shield', duration: 1600 });
+      g.hud.toast({ title: `咕咚咕咚～ ${v.name}！`, sub: '+25 HP · -¥8', icon: 'heart', variant: 'shield', duration: 1600 });
     } else {
       p.boostCooldown = 0;
       g.audio.sfxPowerUp('boost');

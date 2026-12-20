@@ -19,12 +19,13 @@ test.describe('Pelican City Ride — growth, bikes, collection, races, achieveme
       // unlock run + vitality through the skill API, then compare real movement & max lives
       g.progression.unlock('run');
       g.progression.unlock('vitality');
-      g.hud.setMaxLives(g.maxLives()); g.hud.setLives(g.player.lives, false);
+      g.player.hp = g.maxHp();
+      g.hud.setMaxHp(g.maxHp()); g.hud.setHp(g.player.hp, g.maxHp(), false);
       await sleep(80);
       g.keys.accel = true; await sleep(1000); g.keys.accel = false;
       out.walkSpeed = g.player.speed;
-      out.maxLives = g.maxLives();
-      out.heartsInDom = document.querySelectorAll('#hud-lives .heart').length;
+      out.maxHp = g.maxHp();
+      out.hpText = (document.getElementById('hp-text')?.textContent || '').replace(/\s+/g, ' ');
       // double jump skill end-to-end
       g.progression.grantSkillPoints(4);
       g.progression.unlock('jump');
@@ -36,10 +37,10 @@ test.describe('Pelican City Ride — growth, bikes, collection, races, achieveme
       // second wind survives a lethal hit
       g.addXp(700, 'test'); g.progression.grantSkillPoints(3);
       g.progression.unlock('secondWind');
-      g.player.lives = 1; g.player.invulnerable = 0;
+      g.player.hp = 10; g.player.invulnerable = 0;
       g._footImpact(g.player.x - 3, g.player.z, 0, new g._v.hit.constructor(g.player.x, 1, g.player.z), true, 'crash');
       await sleep(100);
-      out.survived = !g.dying && g.player.lives === 1 && g.secondWindReadyAt > g.elapsed;
+      out.survived = !g.dying && g.player.hp === 1 && g.secondWindReadyAt > g.elapsed;
       return out;
     });
     expect(res.lv1).toBeGreaterThan(res.lv0);
@@ -47,8 +48,8 @@ test.describe('Pelican City Ride — growth, bikes, collection, races, achieveme
     expect(res.baseWalkSpeed).toBeGreaterThan(4.6);
     expect(res.walkSpeed).toBeGreaterThan(res.baseWalkSpeed + 0.15);
     expect(res.walkSpeed).toBeGreaterThan(5.15);
-    expect(res.maxLives).toBe(4);
-    expect(res.heartsInDom).toBe(4);
+    expect(res.maxHp).toBe(120);
+    expect(res.hpText).toContain('120');
     expect(res.doubleJumped).toBe(true);
     expect(res.survived).toBe(true);
     expect(errors).toEqual([]);

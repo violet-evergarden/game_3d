@@ -1,4 +1,5 @@
 import { MAX_LEVEL } from './saveData.js';
+import { PLAYER_MAX_HP, VITALITY_HP_PER_LEVEL } from './constants.js';
 
 /**
  * Pelican City Ride 4.0 — character growth: XP, levels, skill points & skill tree.
@@ -24,8 +25,8 @@ export const SKILL_TREE = [
   },
   {
     id: 'vitality', branch: 'body', name: '生命值', icon: 'heart', max: 3, cost: 1,
-    desc: '每级：生命上限 +1 颗爱心（立即回复 1 颗）',
-    perLevel: '生命上限 +1 ❤', requires: [],
+    desc: '每级：生命上限 +20 HP（立即回复 20 HP）',
+    perLevel: '生命上限 +20 HP', requires: [],
   },
   {
     id: 'bike', branch: 'ride', name: '自行车操控', icon: 'bike', max: 3, cost: 1,
@@ -49,7 +50,7 @@ export const SKILL_TREE = [
   },
   {
     id: 'secondWind', branch: 'special', name: '浴火重生', icon: 'shield', max: 1, cost: 3,
-    desc: '特殊技能：每 60 秒一次，受到致命伤害时以 1 颗爱心存活并短暂无敌',
+    desc: '特殊技能：每 60 秒一次，受到致命伤害时以 1 点生命存活并短暂无敌',
     perLevel: '致命伤害免疫（60 秒冷却）', requires: [{ id: 'vitality', level: 1 }], minLevel: 4,
   },
 ];
@@ -152,7 +153,7 @@ export class Progression {
       footBoostMul: 1 + run * 0.08,
       jumpMul: 1 + jump * 0.08,
       airMul: 1 + jump * 0.04,
-      maxLives: 3 + vit,
+      maxHp: PLAYER_MAX_HP + vit * VITALITY_HP_PER_LEVEL,
       bikeTurnMul: 1 + bike * 0.07,
       bikeSpeedMul: 1 + bike * 0.05,
       bikeJumpMul: 1 + bike * 0.05,

@@ -2,11 +2,10 @@ import { hydrateIcons } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 
-/** Home screen: logo, pelican hero (3D behind), CTA buttons, best score, sound toggles. */
+/** Home screen: logo, pelican hero (3D behind), CTA buttons and sound toggles. */
 export class Menu {
   constructor({ onStart, onToggleMusic, onToggleSfx, onOpenSettings, onOpenHelp, audio }) {
     this.el = $('menu-screen');
-    this.bestEl = $('menu-best');
     this.musicBtn = $('menu-music');
     this.sfxBtn = $('menu-sfx');
     this.audio = audio;
@@ -33,7 +32,8 @@ export class Menu {
     });
   }
 
-  sync(settings, best) {
+  sync(settings) {
+    if (!settings) return;
     const musicIco = this.musicBtn.querySelector('[data-icon]');
     const sfxIco = this.sfxBtn.querySelector('[data-icon]');
     this.musicBtn.classList.toggle('off', !settings.music);
@@ -54,12 +54,10 @@ export class Menu {
     }
     // Re-hydrate changed icons
     hydrateIcons(this.el);
-    if (best !== undefined) this.bestEl.textContent = String(best);
   }
 
-  show(best, settings) {
-    if (best !== undefined) this.bestEl.textContent = String(best);
-    if (settings) this.sync(settings, best);
+  show(settings) {
+    if (settings) this.sync(settings);
     this.el.classList.add('visible');
     this.el.setAttribute('aria-hidden', 'false');
   }

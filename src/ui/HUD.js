@@ -1,8 +1,8 @@
 import { iconSvg, hydrateIcons } from './icons.js';
-import { formatTime, clamp } from '../utils/math.js';
+import { clamp } from '../utils/math.js';
 
 const $ = (id) => document.getElementById(id);
-const MAX_LIVES = 3;
+const DEFAULT_MAX_HP = 100;
 const POWERUP_META = {
   boost: { label: '冲刺', color: '#fb923c', icon: 'bolt' },
   shield: { label: '护盾', color: '#38bdf8', icon: 'shield' },
@@ -17,23 +17,38 @@ const POWERUP_TEXT = {
   banana: '香蕉皮出击！',
 };
 
+/**
+ * Pelican City Ride 4.6 — GTA-style HUD.
+ * Bottom-left: minimap + 100 HP health bar (green) + armor bar (blue).
+ * Top-right: action buttons + cash / wanted stars / time & weather.
+ * Top-left: level / XP + waypoint chip + active power-ups, trackers below.
+ * Bottom-right: speedometer (bike / car) or weapon chip (on foot) + action / punch buttons.
+ */
 export class HUD {
   constructor({ audio, isTouch = false }) {
     this.el = $('hud');
     this.audio = audio;
     this.isTouch = isTouch;
-    this.scoreEl = $('hud-score');
-    this.bestEl = $('hud-best');
-    this.livesEl = $('hud-lives');
-    this.lapsEl = $('hud-laps');
-    this.timeEl = $('hud-time');
-    this.speedEl = $('hud-speed');
-    this.speedFill = $('speed-fill');
+
+    // ---- GTA vitals: health / armor ----
+    this.hudVitals = $('hud-vitals');
+    this.vitalsEl = $('vital-bars');
+    this.vitalHp = $('vital-hp');
+    this.vitalArmor = $('vital-armor');
+    this.hpBar = $('hp-bar');
+    this.hpFill = $('hp-fill');
+    this.hpText = $('hp-text');
+    this.armorBar = $('armor-bar');
+    this.armorFill = $('armor-fill');
+    this.armorText = $('armor-text');
+    this.weaponChip = $('weapon-chip');
+    this.weaponName = $('weapon-name');
+    this.weaponKey = $('weapon-key');
+
     this.phaseNameEl = $('phase-name');
     this.phaseHintEl = $('phase-hint');
     this.phaseFill = $('phase-fill');
     this.phasePill = $('phase-pill');
-    this.lapRingFill = $('lap-ring-fill');
     this.powerStack = $('powerup-stack');
     this.toastLayer = $('toast-layer');
     // 4.4: toasts live directly under #app so they render above modal overlays (profile / shop / pause)
@@ -108,26 +123,20 @@ export class HUD {
       this.speedoArc.style.strokeDasharray = `${this._speedoLen}`;
       this.speedoArc.style.strokeDashoffset = `${this._speedoLen}`;
     }
+
     this._mode = 'foot';
     this._wanted = 0;
+    this._maxHp = DEFAULT_MAX_HP;
+    this._hp = -1;
+    this._armor = -1;
+    this._shieldOn = false;
+
     if (this.wantedEl) {
       this.wantedEl.innerHTML = Array.from({ length: 5 }, () => `<span class="w-star">${iconSvg('star')}</span>`).join('');
       this.wStars = [...this.wantedEl.querySelectorAll('.w-star')];
     } else this.wStars = [];
 
     hydrateIcons(this.el);
-
-    // Lap ring circumference (r = 17)
-    this._ringLen = 2 * Math.PI * 17;
-    if (this.lapRingFill) {
-      this.lapRingFill.style.strokeDasharray = `${this._ringLen}`;
-      this.lapRingFill.style.strokeDashoffset = `${this._ringLen}`;
-    }
-
-    // Lives (max hearts can grow with the Vitality skill via setMaxLives)
-    this.hearts = [];
-    this._maxLives = MAX_LIVES;
-    this._buildLives(MAX_LIVES);
 
     // Cache to avoid unnecessary DOM writes
     this._cache = {};
@@ -137,46 +146,111 @@ export class HUD {
     this._tipEl = this.tipEl;
   }
 
-  _buildLives(n) {
-    this.livesEl.innerHTML = '';
-    this.hearts = [];
-    for (let i = 0; i < n; i++) {
-      const span = document.createElement('span');
-      span.className = 'heart';
-      span.innerHTML = iconSvg('heart');
-      this.livesEl.appendChild(span);
-      this.hearts.push(span);
+  /* ------------------------------------------------------------------ */
+  /* GTA vitals: 100 HP health bar + armor / shield bar                   */
+  /* ------------------------------------------------------------------ */
+
+  /** Update the maximum HP (e.g. Vitality skill raises it to 120 / 140 / 160). */
+  setMaxHp(maxHp) {
+    const v = Math.max(1, Math.round(Number(maxHp) || DEFAULT_MAX_HP));
+    if (v === this._maxHp) return;
+    this._maxHp = v;
+    if (this._hp > v) this._hp = v;
+    this._renderHp();
+  }
+
+  /** Set current HP (0..maxHp). Animates the bar when taking damage / healing. */
+  setHp(hp, maxHp = this._maxHp, animate = true) {
+    const m = Math.max(1, Math.round(Number(maxHp) || this._maxHp || DEFAULT_MAX_HP));
+    const raw = Number(hp);
+    const v = Math.max(0, Math.min(m, Number.isFinite(raw) ? raw : m));
+    const prev = this._hp;
+    this._maxHp = m;
+    this._hp = v;
+    this._renderHp();
+    if (animate && prev >= 0) {
+      if (v < prev - 0.001) this._pulse(this.hpBar, 'hit');
+      else if (v > prev + 0.001) this._pulse(this.hpBar, 'heal');
     }
   }
 
-  /** 4.0: rebuild the heart row when the Vitality skill raises the max HP. */
-  setMaxLives(n) {
-    const v = Math.max(1, Math.floor(Number(n) || MAX_LIVES));
-    if (this._maxLives === v) return;
-    this._maxLives = v;
-    this._buildLives(v);
-    this._cache.lives = undefined;
+  /** Set the armor / shield pool ratio (0..1) and whether the shield power-up is active. */
+  setArmor(ratio = 0, active = false) {
+    const r = clamp(Number(ratio) || 0, 0, 1);
+    const pct = Math.round(r * 100);
+    const on = Boolean(active);
+    const c = this._cache;
+    if (c.armorPct !== pct) {
+      const prev = c.armorPct;
+      c.armorPct = pct;
+      if (this.armorFill) this.armorFill.style.width = `${pct}%`;
+      if (this.armorBar) {
+        this.armorBar.setAttribute('aria-valuenow', String(pct));
+        this.armorBar.classList.toggle('empty', pct <= 0);
+        if (prev !== undefined && pct < prev) this._pulse(this.armorBar, 'hit');
+      }
+      if (this.vitalArmor) this.vitalArmor.classList.toggle('empty', pct <= 0);
+      if (this.armorText) this.armorText.textContent = `${pct}%`;
+    }
+    if (c.shieldOn !== on) {
+      c.shieldOn = on;
+      this.armorBar?.classList.toggle('active', on);
+      this.armorBar?.classList.toggle('shielded', on);
+      this.vitalsEl?.classList.toggle('shielded', on);
+    }
+    this._armor = r;
+    this._shieldOn = on;
   }
 
-  setLives(lives, animateLoss = true) {
-    if (this._cache.lives === lives) return;
-    const prev = this._cache.lives ?? lives;
-    this._cache.lives = lives;
-    this.hearts.forEach((h, i) => {
-      const alive = i < lives;
-      h.classList.toggle('lost', !alive);
-      h.innerHTML = iconSvg(alive ? 'heart' : 'heartEmpty');
-      h.classList.remove('pop');
-      if (alive) {
-        // small pop ensures repaint
-        h.classList.add('pop');
+  _renderHp() {
+    const m = Math.max(1, this._maxHp);
+    const hp = Math.max(0, Math.min(m, this._hp < 0 ? m : this._hp));
+    const pct = Math.round((hp / m) * 100);
+    const shown = Math.ceil(hp);
+    const txt = `${shown} / ${m}`;
+    const low = hp / m <= 0.25;
+    const c = this._cache;
+    if (c.hpPct !== pct) {
+      c.hpPct = pct;
+      if (this.hpFill) this.hpFill.style.width = `${pct}%`;
+    }
+    if (this.hpBar) {
+      if (c.hpMax !== m) {
+        c.hpMax = m;
+        this.hpBar.setAttribute('aria-valuemax', String(m));
       }
-      if (animateLoss && !alive && i < prev) {
-        h.classList.remove('break');
-        void h.offsetWidth;
-        h.classList.add('break');
+      if (c.hpNow !== shown) {
+        c.hpNow = shown;
+        this.hpBar.setAttribute('aria-valuenow', String(shown));
       }
-    });
+      if (c.hpLow !== low) {
+        c.hpLow = low;
+        this.hpBar.classList.toggle('low', low);
+        this.vitalHp?.classList.toggle('low', low);
+        this.vitalsEl?.classList.toggle('low', low);
+      }
+    }
+    if (this.hpText && c.hpText !== txt) {
+      c.hpText = txt;
+      this.hpText.textContent = txt;
+    }
+  }
+
+  _pulse(el, cls) {
+    if (!el) return;
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+
+  _setWeaponVisible(visible) {
+    const v = Boolean(visible);
+    if (this._cache.weaponVisible === v) return;
+    this._cache.weaponVisible = v;
+    if (this.weaponChip) {
+      this.weaponChip.classList.toggle('visible', v);
+      this.weaponChip.setAttribute('aria-hidden', v ? 'false' : 'true');
+    }
   }
 
   _tipHtml(mode) {
@@ -220,20 +294,29 @@ export class HUD {
     this._tipTimer = setTimeout(() => this._tipEl.classList.remove('visible'), ms);
   }
 
-  /** Switch the tip text when the pelican mounts / leaves a bicycle. */
+  /** Switch the tip text and weapon chip when the pelican mounts / leaves a vehicle. */
   setMode(mode, { silent = false } = {}) {
     if (this._mode === mode) return;
     this._mode = mode;
+    this._setWeaponVisible(mode === 'foot');
     if (!silent && this.el.classList.contains('visible')) this._showTip(this._tipHtml(mode), 4200);
   }
 
-  show({ best, lives = MAX_LIVES, mode = 'foot' } = {}) {
+  show({ mode = 'foot', hp = DEFAULT_MAX_HP, maxHp = DEFAULT_MAX_HP } = {}) {
     this.el.classList.add('visible');
     this.el.setAttribute('aria-hidden', 'false');
     this._cache = {};
+    this._hp = -1;
+    this._armor = -1;
+    this._shieldOn = false;
+    this._maxHp = Math.max(1, Math.round(Number(maxHp) || DEFAULT_MAX_HP));
+    this.hpBar?.classList.remove('hit', 'heal');
+    this.armorBar?.classList.remove('hit');
+    this.setHp(hp, this._maxHp, false);
+    this.setArmor(0, false);
     this._mode = mode;
-    this.setLives(lives, false);
-    if (best !== undefined) this.setBest(best);
+    this._setWeaponVisible(mode === 'foot');
+    this.speedoEl?.classList.remove('visible', 'car');
     this._showTip(this._tipHtml(mode), 5200);
     this.setBoostState({ ready: true, cdFrac: 0, cdRemaining: 0, active: false });
   }
@@ -247,12 +330,9 @@ export class HUD {
     this._tipEl?.classList.remove('visible');
     this.actionBtn?.classList.remove('visible', 'highlight');
     this.attackBtn?.classList.remove('visible');
-  }
-
-  setBest(best) {
-    if (this._cache.best === best) return;
-    this._cache.best = best;
-    this.bestEl.textContent = String(best);
+    this.weaponChip?.classList.remove('visible');
+    this._cache.weaponVisible = false;
+    this._cache.punch = false;
   }
 
   setViewLabel(label) {
@@ -261,49 +341,26 @@ export class HUD {
 
   /**
    * Frame update with only changed DOM writes.
-   * state: { score, best, laps, lapProgress, time, speed, phaseName, phaseHint, phaseProgress,
-   *          lives, boostReady, boostCdFrac, boostCdRemaining, boostActive, powerups: [{type, remaining, duration}] }
+   * state: { hp, maxHp, armor, shieldActive, time, speed, mode, phaseName, phaseHint, phaseProgress,
+   *          boostReady, boostCdFrac, boostCdRemaining, boostActive, powerups,
+   *          coins, clock, weather, ... trackers, speedo fields, action fields }
    */
   update(state) {
     const c = this._cache;
-    if (state.score !== c.score) {
-      c.score = state.score;
-      this.scoreEl.textContent = String(state.score);
-      this.scoreEl.classList.remove('bump');
-      void this.scoreEl.offsetWidth;
-      this.scoreEl.classList.add('bump');
+    const mode = state.mode || this._mode || 'foot';
+    if (mode !== this._mode) this.setMode(mode, { silent: true });
+
+    // ---- GTA vitals ----
+    if (state.hp !== undefined) this.setHp(state.hp, state.maxHp ?? this._maxHp, true);
+    else if (state.maxHp !== undefined) this.setMaxHp(state.maxHp);
+    if (state.armor !== undefined || state.shieldActive !== undefined) {
+      this.setArmor(state.armor || 0, Boolean(state.shieldActive));
     }
-    if (state.best !== undefined && state.best !== c.best) {
-      c.best = state.best;
-      this.bestEl.textContent = String(state.best);
+    if (state.wanted !== undefined) {
+      const w = Math.max(0, Math.min(5, Math.round(state.wanted || 0)));
+      if (w !== this._wanted) this.setWanted(w, w > this._wanted);
     }
-    if (state.laps !== c.laps) {
-      c.laps = state.laps;
-      this.lapsEl.textContent = String(state.laps);
-      this.lapsEl.classList.remove('bump');
-      void this.lapsEl.offsetWidth;
-      this.lapsEl.classList.add('bump');
-    }
-    const lapP = Math.round(clamp(state.lapProgress, 0, 1) * 100) / 100;
-    if (lapP !== c.lapP) {
-      c.lapP = lapP;
-      this.lapRingFill.style.strokeDashoffset = `${this._ringLen * (1 - lapP)}`;
-    }
-    const t = formatTime(state.time);
-    if (t !== c.time) {
-      c.time = t;
-      this.timeEl.textContent = t;
-    }
-    const kmh = Math.round(state.speed * 3.6);
-    if (kmh !== c.kmh) {
-      c.kmh = kmh;
-      this.speedEl.textContent = String(kmh);
-    }
-    const speedP = Math.round(clamp(kmh / 64, 0, 1) * 50) / 50;
-    if (speedP !== c.speedP) {
-      c.speedP = speedP;
-      this.speedFill.style.width = `${speedP * 100}%`;
-    }
+
     if (state.phaseName !== c.phaseName) {
       c.phaseName = state.phaseName;
       this.phaseNameEl.textContent = state.phaseName;
@@ -320,7 +377,6 @@ export class HUD {
       c.phaseP = pp;
       this.phaseFill.style.width = `${pp}%`;
     }
-    if (state.lives !== c.lives) this.setLives(state.lives, true);
 
     this.setBoostState({
       ready: state.boostReady,
@@ -341,7 +397,6 @@ export class HUD {
     if (this._actionOverride) {
       this._applyAction(this._actionOverride.label, this._actionOverride.icon, true, false);
     } else if (this.actionBtn) {
-      const mode = state.mode || 'bike';
       const ride = mode !== 'foot';
       const service = state.service || null;
       const show = service ? true : (ride ? true : Boolean(state.canSteal));
@@ -416,7 +471,7 @@ export class HUD {
         if (c.mtTimer !== timerTxt) { c.mtTimer = timerTxt; this.mtTimer.textContent = timerTxt; this.mtTimer.classList.toggle('warn', m.timeLeft != null && m.timeLeft < 15); }
         const distTxt = m.dist != null ? `📍 ${m.dist < 100 ? Math.round(m.dist) + 'm' : (m.dist / 1000).toFixed(1) + 'km'}` : '';
         const distKey = distTxt + (m.needMode || '');
-        if (c.mtDist !== distKey) { c.mtDist = distKey; this.mtDist.textContent = distTxt + (m.needMode === 'car' && (state.mode || 'foot') !== 'car' ? ' · 需开车' : m.needMode === 'bike' && state.mode !== 'bike' ? ' · 需骑车' : ''); }
+        if (c.mtDist !== distKey) { c.mtDist = distKey; this.mtDist.textContent = distTxt + (m.needMode === 'car' && mode !== 'car' ? ' · 需开车' : m.needMode === 'bike' && mode !== 'bike' ? ' · 需骑车' : ''); }
       } else if (c.missionId !== null) {
         c.missionId = null;
         this.missionEl.classList.remove('visible');
@@ -507,14 +562,14 @@ export class HUD {
         this.jobEl.classList.remove('visible');
       }
     }
-    // ---- speedometer ----
+    // ---- speedometer (bike / car) — mutually exclusive with the foot weapon chip ----
     if (this.speedoEl) {
-      const mode = state.mode || 'foot';
       const activeSpeedo = mode === 'car' || mode === 'bike';
       if (c.speedoActive !== activeSpeedo) {
         c.speedoActive = activeSpeedo;
         this.speedoEl.classList.toggle('visible', activeSpeedo);
         this.speedoEl.classList.toggle('car', mode === 'car');
+        this.speedoEl.setAttribute('aria-hidden', activeSpeedo ? 'false' : 'true');
       }
       if (activeSpeedo) {
         const kmh = Math.round(state.speedKmh || 0);
@@ -536,9 +591,12 @@ export class HUD {
         }
       }
     }
+    // Weapon chip "徒手 / J" while on foot; hidden while riding (speedo takes its place)
+    this._setWeaponVisible(mode === 'foot');
+
     // Melee "出拳" button while walking
     if (this.attackBtn) {
-      const punch = (state.mode || 'foot') === 'foot';
+      const punch = mode === 'foot';
       if (c.punch !== punch) {
         c.punch = punch;
         this.attackBtn.classList.toggle('visible', punch);
@@ -640,11 +698,11 @@ export class HUD {
     const meta = POWERUP_META[type] || POWERUP_META.shield;
     const subMap = {
       boost: '高速冲刺，撞开挡路的汽车！',
-      shield: '可以抵挡一次碰撞',
+      shield: '获得 40 点护甲，优先吸收伤害，持续 10 秒',
       magnet: '附近的鱼儿都会被吸过来',
-      banana: '附近汽车原地打滑，不扣分！',
+      banana: '附近汽车原地打滑！',
     };
-   this.toast({ title: POWERUP_TEXT[type] || meta.label, sub: subMap[type] || '', icon: meta.icon, variant: type, duration: 2100 });
+    this.toast({ title: POWERUP_TEXT[type] || meta.label, sub: subMap[type] || '', icon: meta.icon, variant: type, duration: 2100 });
   }
 
   flashHit() {

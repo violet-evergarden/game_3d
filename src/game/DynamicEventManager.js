@@ -431,12 +431,10 @@ export class DynamicEventManager {
     return false;
   }
 
-  _reward(ev, coins, score, title, sub) {
+  // 4.6: `_score` 形参仅为兼容既有调用保留，旧积分系统已停用，奖励改由金币与经验承担。
+  _reward(ev, coins, _score, title, sub) {
     const g = this.game;
     if (coins > 0) { g.economy?.addCoins?.(coins); g.audio?.sfxCash?.(); }
-    if (score > 0) {
-      if (g.score?.addStunt) g.score.addStunt(score);
-    }
     g.lastHappyT = g.elapsed;
     g.hud?.toast?.({ title, sub, icon: 'trophy', variant: 'combo', duration: 2600 });
     ev.data.rewarded = true;
@@ -874,7 +872,6 @@ export class DynamicEventManager {
                   d.cpIdx++;
                   g.audio.sfxCollect?.('golden');
                   g.effects.ring(g._v.hit.set(cp.x, 1.6, cp.z), [0xffd447, 0xffffff], 2.2, 12);
-                  g.score.addStunt(10);
                   if (d.cpIdx >= d.checkpoints.length) {
                     self._reward(ev, 160, 60, '街头赛车冠军！', `用时 ${d.playerT.toFixed(1)} 秒冲线 · +¥160 金币`);
                     self.finish(ev, 'done');

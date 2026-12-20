@@ -65,7 +65,7 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
       g.economy.addCoins(50); // main = 750
       // dirty the current run and board the Ferris wheel
       g.player.x = 34; g.player.z = 50;
-      g.score.addStunt(123);
+      g.player.hp = 42;
       g.elapsed = 42;
       g.player.x = 293.2; g.player.z = 231.6; g.player.groundY = 0.12;
       await sleep(150);
@@ -103,7 +103,7 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
         state: g.state, coins: g.economy.coins, ride: p.ride, mode: p.mode,
         override: g.hud._actionOverride ?? null,
         x: p.x, z: p.z,
-        elapsed: g.elapsed, score: g.score.score,
+        elapsed: g.elapsed, hp: p.hp,
         overlayOpen: document.getElementById('v2-overlay').classList.contains('open'),
         actionText: document.getElementById('action-text').textContent,
       };
@@ -116,7 +116,7 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
     expect(afterRestore.x).toBeCloseTo(20.6, 1);
     expect(afterRestore.z).toBeCloseTo(26.95, 1);
     expect(afterRestore.elapsed).toBeLessThan(2);
-    expect(afterRestore.score).toBe(0);
+    expect(afterRestore.hp).toBe(100); // fresh run restores full HP
     expect(afterRestore.overlayOpen).toBe(false);
     expect(afterRestore.actionText).not.toContain('离开');
 
@@ -125,8 +125,8 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
       const g = window.__pelicanGame;
       const obj = g.saveSystem.exportObject();
       obj.profile.coins = 999;
-      obj.profile.progression.skills.vitality = 2; // max lives 3 + 2 = 5
-      g.score.addStunt(77);
+      obj.profile.progression.skills.vitality = 2; // maxHp 100 + 2*20 = 140
+      g.player.hp = 55;
       g.elapsed = 30;
       g.player.x = 10; g.player.z = 10;
       return JSON.stringify(obj);
@@ -141,18 +141,17 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
     const afterImport = await page.evaluate(() => {
       const g = window.__pelicanGame; const p = g.player;
       return {
-        coins: g.economy.coins, x: p.x, z: p.z, elapsed: g.elapsed, score: g.score.score,
-        hearts: document.querySelectorAll('#hud-lives .heart').length,
-        maxLives: g.maxLives(), state: g.state,
+        coins: g.economy.coins, x: p.x, z: p.z, elapsed: g.elapsed, hp: p.hp,
+        maxHp: g.maxHp(), hpText: document.getElementById('hp-text')?.textContent || '', state: g.state,
       };
     });
     expect(afterImport.coins).toBe(999);
     expect(afterImport.x).toBeCloseTo(20.6, 1);
     expect(afterImport.z).toBeCloseTo(26.95, 1);
     expect(afterImport.elapsed).toBeLessThan(2);
-    expect(afterImport.score).toBe(0);
-    expect(afterImport.maxLives).toBe(5);
-    expect(afterImport.hearts).toBe(5);
+    expect(afterImport.hp).toBe(140);
+    expect(afterImport.maxHp).toBe(140);
+    expect(afterImport.hpText.replace(/\s+/g, ' ')).toContain('140');
     expect(afterImport.state).toBe('PLAYING');
     expect(errors).toEqual([]);
   });
@@ -291,15 +290,14 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
       g.startRun(true); await sleep(200);
       const sizeBefore = g.player.visited.size;
       const xpBefore = g.economy.data.progression.xp;
-      const discBefore = g.score.discoverCount;
       g.player.x = 0; g.player.z = 0; g.player.groundY = 0;
       await sleep(350);
-      return { sizeBefore, sizeAfter: g.player.visited.size, xpBefore, xpAfter: g.economy.data.progression.xp, discBefore, discAfter: g.score.discoverCount };
+      return { sizeBefore, sizeAfter: g.player.visited.size, xpBefore, xpAfter: g.economy.data.progression.xp, noScore: typeof g.score === 'undefined' };
     });
     expect(again.sizeBefore).toBeGreaterThanOrEqual(1);
     expect(again.sizeAfter).toBe(again.sizeBefore);
     expect(again.xpAfter).toBe(again.xpBefore);
-    expect(again.discAfter).toBe(again.discBefore);
+    expect(again.noScore).toBe(true); // 4.6: legacy score system removed
     expect(errors).toEqual([]);
   });
 
@@ -467,10 +465,11 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
 
       // 5) vending machine heals up to the vitality-raised maximum
       g.progression.data.skills.vitality = 1;
-      g.player.lives = 3;
+      g.player.maxHp = g.maxHp();
+      g.player.hp = 80;
       const v = g.interactions.vendings[0];
       g.interactions._useVending(v); await sleep(100);
-      out.vending = { lives: g.player.lives, max: g.maxLives() };
+      out.vending = { hp: g.player.hp, maxHp: g.maxHp() };
       g.progression.data.skills.vitality = 0;
 
       // 6) small fish increments stats.fish (collectibles / fish book stat)
@@ -510,7 +509,7 @@ test.describe('Pelican City Ride 4.3 — regression fixes (bail lock, forced res
     expect(res.bailMission.active).toBe(false);
     expect(res.bailMission.record).toBeFalsy();
     expect(res.bailMission.coinsDelta).toBeLessThan(0); // only the bail fine was paid, no +520 mission reward
-    expect(res.vending).toEqual({ lives: 4, max: 4 });
+    expect(res.vending).toEqual({ hp: 105, maxHp: 120 });
     expect(res.fish.found).toBe(true);
     expect(res.fish.after).toBe(res.fish.before + 1);
     expect(res.lights.base.n).toBe(4);

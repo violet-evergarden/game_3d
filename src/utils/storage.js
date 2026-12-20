@@ -1,4 +1,3 @@
-const BEST_KEY = 'pelican_roundabout_best_v1';
 const SETTINGS_KEY = 'pelican_roundabout_settings_v1';
 const STATS_KEY = 'pelican_roundabout_stats_v1';
 
@@ -25,16 +24,6 @@ export const DEFAULT_SETTINGS = {
   quality: 'auto', // 'auto' | 'low' | 'medium' | 'high' | 'ultra'
   leftHanded: false,
 };
-
-export function loadBestScore() {
-  const raw = safeGet(BEST_KEY);
-  const n = raw == null ? 0 : parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
-export function saveBestScore(score) {
-  safeSet(BEST_KEY, String(Math.max(0, Math.floor(score))));
-}
 
 export function loadSettings() {
   const raw = safeGet(SETTINGS_KEY);

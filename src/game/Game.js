@@ -22,7 +22,6 @@ import { Pelican } from '../characters/Pelican.js';
 import { GameState } from './GameState.js';
 import { GameLoop } from './GameLoop.js';
 import { DifficultySystem } from './DifficultySystem.js';
-import { ScoreSystem, CITY_COMPLETE_BONUS } from './ScoreSystem.js';
 import { SpawnSystem } from './SpawnSystem.js';
 import { CollisionSystem } from './CollisionSystem.js';
 import { AudioManager } from '../audio/AudioManager.js';
@@ -40,12 +39,14 @@ import {
   BOOST_SPEED,
   BOOST_DURATION,
   BOOST_COOLDOWN,
-  MAX_LIVES,
+  PLAYER_MAX_HP,
+  SHIELD_MAX,
+  SHIELD_DURATION,
+  DAMAGE,
   INVULNERABLE_TIME,
   JUMP_VELOCITY,
   JUMP_GRAVITY,
   JUMP_AIR_SPEED,
-  JUMP_STUNT_BONUS,
   FISH_TYPES,
   PELICAN_SCALE,
 } from './constants.js';
@@ -70,11 +71,12 @@ import { JobsManager } from './JobsManager.js';
 import { StuntManager, TRICK } from './Stunts.js';
 import { ChaptersManager } from './Chapters.js';
 import { WaypointSystem, radarRangeForMode } from './WaypointSystem.js';
+import { applyDamage, grantShield, secondWindRevive, tickHealth } from './Health.js';
 import { SaveSystem } from './SaveSystem.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
 import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
 import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
-import { loadSettings, saveSettings, saveBestScore, loadStats, saveStats } from '../utils/storage.js';
+import { loadSettings, saveSettings, loadStats, saveStats } from '../utils/storage.js';
 
 const $ = (id) => document.getElementById(id);
 const MENU_SPEED = 5.2;
@@ -83,7 +85,6 @@ const FOOT_WALK_SPEED = 5.0;
 const FOOT_BACK_SPEED = 2.7;
 const FOOT_BOOST_SPEED = 9.0;
 const FOOT_JUMP_VELOCITY = 5.1;
-const SHIELD_DURATION = 10;
 const MAGNET_DURATION = 8;
 
 export class Game {
@@ -126,7 +127,7 @@ export class Game {
 
     // ---------- Gameplay systems ----------
     this.difficulty = new DifficultySystem();
-    this.score = new ScoreSystem();
+    this._runStats = { fish: 0, discoveries: 0 };
     this.economy = new Economy();
     this.progression = new Progression(this.economy);
     this.spawn = new SpawnSystem(this.sm.scene, this.difficulty, {});
@@ -221,7 +222,6 @@ export class Game {
     this.modals = new Modals({
       settings: this.settings,
       onChange: (s, key) => this._onSettingsChange(s, key),
-      onResetRecord: () => this._onResetRecord(),
       audio: this.audio,
     });
     this.menu = new Menu({
@@ -265,7 +265,7 @@ export class Game {
       this.sm.scene.remove(warm.group);
       prewarmCarPrototypes();
     } catch { /* non-fatal */ }
-    this.menu.sync(this.settings, this.score.best);
+    this.menu.sync(this.settings);
     this._applyLeftHanded();
 
     this._listeners = this._listeners || [];
@@ -410,7 +410,7 @@ export class Game {
       x: FOOT_SPAWN.x, z: FOOT_SPAWN.z, yaw: FOOT_SPAWN.yaw,
       mode: 'foot', groundY: 0.2,
       speed: 0, steerInput: 0, steerVis: 0, accelVisual: 0.2,
-      lives: MAX_LIVES, invulnerable: 0, shieldT: 0, magnetT: 0, boostT: 0, boostCooldown: 0,
+      hp: PLAYER_MAX_HP, maxHp: PLAYER_MAX_HP, shieldHp: 0, shieldT: 0, invulnerable: 0, magnetT: 0, boostT: 0, boostCooldown: 0,
       jumpY: 0, jumpVel: 0, grounded: true, boosting: false, sitting: null,
       visited: new Set(), curbCooldown: 0, seenRing: false,
       knockVx: 0, knockVz: 0, currentBike: null, actionCooldown: 0, attackCooldown: 0,
@@ -454,10 +454,9 @@ export class Game {
 
   _syncSettingsUI() {
     if (this.modals) this.modals.settings = this.settings; // keep the modal bound to the latest settings object
-    this.menu.sync(this.settings, this.score.best);
+    this.menu.sync(this.settings);
     this.pauseMenu.sync(this.settings);
     this.modals.sync();
-    this.hud.setBest(this.score.best);
   }
 
   _toggleMusic() {
@@ -486,25 +485,10 @@ export class Game {
     this._syncSettingsUI();
   }
 
-  _onResetRecord() {
-    this.score.best = 0;
-    saveBestScore(0);
-    this._syncSettingsUI();
-    this.hud.setBest(0);
-    this.menu.sync(this.settings, 0);
-  }
-
   _openModal(name) {
     if (this.state === GameState.PLAYING) this.pauseRun(true);
     this.audio.unlock();
     this.modals.open(name);
-  }
-
-  _saveBestIfNeeded() {
-    if (this.score.score > this.score.best) {
-      this.score.best = this.score.score;
-      saveBestScore(this.score.best);
-    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -599,7 +583,7 @@ export class Game {
     this.pauseMenu.hide();
     this.gameOverUI.hide();
     this.modals.close(true);
-    this.menu.show(this.score.best, this.settings);
+    this.menu.show(this.settings);
     hydrateIcons(this.app);
     if (!initial) this._syncSettingsUI();
   }
@@ -626,8 +610,10 @@ export class Game {
     p.steerInput = 0;
     p.steerVis = 0;
     p.accelVisual = 0.1;
-    p.lives = this.maxLives();
+    p.maxHp = this.maxHp();
+    p.hp = p.maxHp;
     p.invulnerable = 1.0;
+    p.shieldHp = 0;
     p.shieldT = 0;
     p.magnetT = 0;
     p.boostT = 0;
@@ -684,7 +670,7 @@ export class Game {
     this._carHitCd.clear();
 
     this.difficulty.reset();
-    this.score.reset();
+    this._runStats = { fish: 0, discoveries: 0 };
     this.events.reset();
     this.races.reset();
     this.jobs.reset();
@@ -710,8 +696,9 @@ export class Game {
     this.gameOverUI.hide();
     this.modals.close(true);
     this.hud.clearTransient();
-    this.hud.setMaxLives(this.maxLives());
-    this.hud.show({ best: this.score.best, lives: this.maxLives(), mode: 'foot' });
+    this.hud.setMaxHp(this.maxHp());
+    this.hud.setHp(p.hp, this.maxHp(), false);
+    this.hud.show({ mode: 'foot', hp: p.hp, maxHp: this.maxHp() });
     this.hud.setViewLabel('追尾');
     this.cameraCtrl.setOverhead(false);
     this.cameraCtrl.resetChase(this._viewState(0, 0), true);
@@ -724,7 +711,6 @@ export class Game {
   }
 
   restartRun() {
-    if (this.state === GameState.PAUSED) this._saveBestIfNeeded();
     this.hud.clearTransient();
     this.startRun();
   }
@@ -739,8 +725,8 @@ export class Game {
     this.audio.setSiren(false, 0);
     this.audio.setScene('PAUSED');
     this.pauseMenu.show({
-      score: this.score.score,
-      laps: this.score.discoverCount,
+      level: this.progression.level,
+      coins: this.economy.coins,
       time: this.elapsed,
       settings: this.settings,
     });
@@ -757,7 +743,6 @@ export class Game {
   }
 
   goHome() {
-    if (this.state === GameState.PAUSED || this.state === GameState.GAME_OVER) this._saveBestIfNeeded();
     this.modals.close(true);
     this._enterMenu(false);
   }
@@ -786,9 +771,55 @@ export class Game {
   /** Current custom waypoint ({ x, z } or null) — owned by WaypointSystem. */
   get waypoint() { return this._waypoints?.target || null; }
 
-  /** Maximum hearts: base 3 + Vitality skill levels. */
-  maxLives() {
-    return Math.max(MAX_LIVES, this.progression?.mods().maxLives || MAX_LIVES);
+  /** Maximum HP: base 100 + Vitality skill (+20 per level, up to 160). */
+  maxHp() {
+    return Math.max(PLAYER_MAX_HP, this.progression?.mods().maxHp || PLAYER_MAX_HP);
+  }
+
+  /**
+   * 4.6 GTA-style damage: shield pool (40) absorbs first, overflow hits HP; invulnerability
+   * frames are respected; lethal damage triggers Second Wind once (1 HP + invulnerability)
+   * or starts the dying sequence. Returns the pure applyDamage result (with `applied`).
+   */
+  _damagePlayer(amount, { cause = this.lastHitCause, floater = '', toastSub = '' } = {}) {
+    const p = this.player;
+    if (!p || this.dying) return { applied: false, absorbed: 0, hpLoss: 0, hp: p?.hp || 0, shieldHp: p?.shieldHp || 0, shieldBroken: false, died: p?.hp <= 0 };
+    const res = applyDamage(p, amount, { ignoreInvulnerable: false });
+    if (!res.applied) return res;
+    const hpPos = this._v.hit.set(p.x, (p.groundY || 0) + 1.2, p.z);
+    if (res.absorbed > 0) {
+      p.shieldHp = res.shieldHp;
+      p.invulnerable = Math.max(p.invulnerable || 0, 0.8);
+      if (res.shieldBroken) {
+        p.shieldT = 0;
+        p.invulnerable = Math.max(p.invulnerable, 1.4);
+        this.pelican?.triggerBlock?.();
+        this.effects?.shieldBreak?.(hpPos);
+        this.audio?.sfxShieldBlock?.();
+        this.cameraCtrl?.addShake?.(0.45);
+        this.hud.toast({ title: '护盾破碎！', sub: res.hpLoss > 0 ? `护盾吸收 ${Math.round(res.absorbed)} 伤害后碎裂 · 剩余 HP ${Math.ceil(res.hp)}` : `护甲耗尽 · 剩余 HP ${Math.ceil(res.hp)}`, icon: 'shield', variant: 'warn', duration: 2000 });
+      } else {
+        this.hud.toast({ title: `护盾吸收 ${Math.round(res.absorbed)} 点伤害`, sub: `剩余护甲 ${Math.ceil(res.shieldHp)} / ${SHIELD_MAX}${res.hpLoss > 0 ? ` · HP ${Math.ceil(res.hp)} / ${this.maxHp()}` : ''}`, icon: 'shield', variant: 'shield', duration: 1500 });
+      }
+    }
+    if (res.hpLoss > 0) {
+      p.hp = res.hp;
+      p.invulnerable = INVULNERABLE_TIME;
+      this.pelican?.triggerHit?.();
+      this.hud.flashHit?.();
+      this.effects?.hurtFlash?.(this._v.hit.set(p.x, (p.groundY || 0) + 1.3, p.z));
+      this.hud.setHp(p.hp, this.maxHp(), true);
+      this.lastHitCause = cause;
+      this._floaterWorld?.({ text: `-${Math.round(res.hpLoss)} HP`, sub: floater || toastSub || '', variant: 'danger', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.5, p.z), lift: 1.4 });
+    }
+    if (res.died) {
+      if (!this._trySecondWind()) this._beginDying();
+      return res;
+    }
+    if (res.hpLoss > 0 && p.hp <= this.maxHp() * 0.25) {
+      this.hud.toast({ title: '生命值告急！', sub: `仅剩 ${Math.ceil(p.hp)} HP——去售货机 / 小吃摊回血，或远离危险`, icon: 'heart', variant: 'banana', duration: 2200 });
+    }
+    return res;
   }
 
   /** Award XP (from pickups, missions, races, chests, achievements…). Returns amount granted. */
@@ -827,19 +858,21 @@ export class Game {
     return resolveBikeStats(type, this.progression.mods(), this.economy.data.bikes.upgrades?.[type]);
   }
 
-  /** Second Wind special skill: survive one lethal hit every 60 seconds. */
+  /** Second Wind special skill: survive one lethal hit at 1 HP every 60 seconds. */
   _trySecondWind() {
     const gm = this.progression.mods();
     if (!gm.secondWind) return false;
     if (this.elapsed < (this.secondWindReadyAt || 0)) return false;
     const p = this.player;
-    p.lives = 1;
-    p.invulnerable = Math.max(p.invulnerable || 0, 3.2);
-    p.shieldT = Math.max(p.shieldT || 0, 1.2);
+    if ((p.hp || 0) > 0) return false;
+    const revive = secondWindRevive(p) || { hp: 1, invulnerable: 3.2 };
+    p.hp = revive.hp;
+    p.invulnerable = Math.max(p.invulnerable || 0, revive.invulnerable);
+    p.maxHp = this.maxHp();
     this.secondWindReadyAt = this.elapsed + 60;
-    this.hud.setLives(p.lives, false);
+    this.hud.setHp(p.hp, p.maxHp, false);
     this.hud.flashHit?.();
-    this.hud.toast({ title: '浴火重生！', sub: '特殊技能触发：以 1 颗爱心撑住 · 60 秒后可再次触发', icon: 'shield', variant: 'shield', duration: 2800 });
+    this.hud.toast({ title: '浴火重生！', sub: '特殊技能触发：以 1 HP 撑住 · 60 秒后可再次触发', icon: 'shield', variant: 'shield', duration: 2800 });
     this.audio.sfxPowerUp?.('shield');
     this.cameraCtrl.addShake(0.45);
     this.effects.ring(this._v.hit.set(p.x, (p.groundY || 0) + 1.1, p.z), [0xc084fc, 0xffe066, 0xffffff], 3.2, 20);
@@ -1079,14 +1112,13 @@ export class Game {
     this.audio.setSiren(false, 0);
     this.audio.setScene('GAME_OVER');
 
-    const isRecord = this.score.commit();
     this.stats.games += 1;
-    this.stats.totalFish += this.score.fishCount;
-    this.stats.totalDiscover = (this.stats.totalDiscover || 0) + this.score.discoverCount;
+    this.stats.totalFish += this._runStats?.fish || 0;
+    this.stats.totalDiscover = (this.stats.totalDiscover || 0) + (this._runStats?.discoveries || 0);
     saveStats(this.stats);
 
     // Police bust: if the pelican can afford bail, offer the jail / bail dialog instead.
-    if (this.lastHitCause === 'police' && !isRecord) {
+    if (this.lastHitCause === 'police') {
       const fine = Math.min(600, 120 + 80 * Math.max(1, this.wantedStars));
       if (this.economy.canAfford(fine)) {
         this.hud.hide();
@@ -1098,13 +1130,11 @@ export class Game {
     }
     this.hud.hide();
     this.gameOverUI.show({
-      score: this.score.score,
-      fishCount: this.score.fishCount,
-      lapCount: this.score.discoverCount,
-      best: this.score.best,
-      isRecord,
       time: this.elapsed,
       reason: this.lastHitCause,
+      level: this.progression.level,
+      coins: this.economy.coins,
+      kills: this.economy.data.stats.ko || 0,
     });
     this.audio.sfxGameOver();
     this._syncSettingsUI();
@@ -1375,14 +1405,16 @@ export class Game {
       if (p.boostT === 0) this.hud.toast({ title: '冲刺结束', sub: foot ? '继续探索这座城市吧' : '继续在城市里自由骑行吧', icon: 'check', variant: 'combo', duration: 1300 });
     }
     p.boosting = p.boostT > 0;
-    if (p.invulnerable > 0) p.invulnerable = Math.max(0, p.invulnerable - dt);
+    {
+      const hTick = tickHealth(p, dt);
+      p.invulnerable = hTick.invulnerable;
+      p.shieldT = hTick.shieldT;
+      p.shieldHp = hTick.shieldHp;
+      if (hTick.shieldExpired) this.hud.toast({ title: '护盾消失', sub: '护甲已耗尽，注意躲避车辆', icon: 'shield', variant: 'combo', duration: 1400 });
+    }
     if (p.curbCooldown > 0) p.curbCooldown = Math.max(0, p.curbCooldown - dt);
     if (p.actionCooldown > 0) p.actionCooldown = Math.max(0, p.actionCooldown - dt);
     if (p.attackCooldown > 0) p.attackCooldown = Math.max(0, p.attackCooldown - dt);
-    if (p.shieldT > 0) {
-      p.shieldT = Math.max(0, p.shieldT - dt);
-      if (p.shieldT === 0) this.hud.toast({ title: '护盾消失', sub: '注意躲避车辆', icon: 'shield', variant: 'combo', duration: 1400 });
-    }
     if (p.magnetT > 0) p.magnetT = Math.max(0, p.magnetT - dt);
 
     // ---------- Jump physics ----------
@@ -1698,16 +1730,15 @@ export class Game {
     const curSpd = ev ? Math.abs(ev.speed) : Math.abs(p.speed);
     const xpInfo = xpProgress(this.progression.level, this.progression.xp);
     this.hud.update({
-      score: this.score.score,
-      best: Math.max(this.score.best, this.score.score),
-      laps: p.visited.size,
-      lapProgress: p.visited.size / DISCOVERY_SPOTS.length,
       time: this.elapsed,
       speed: inCar && this.vehicle ? Math.abs(this.vehicle.speed) : Math.abs(p.speed),
       phaseName: d.phase.name,
       phaseHint: d.phase.hint,
       phaseProgress: d.progress,
-      lives: p.lives,
+      hp: p.hp,
+      maxHp: this.maxHp(),
+      armor: (p.shieldHp || 0) / SHIELD_MAX,
+      shieldActive: p.shieldT > 0,
       boostReady: p.boostT <= 0 && p.boostCooldown <= 0,
       boostCdFrac: cdFracReady,
       boostCdRemaining: p.boostCooldown,
@@ -2048,18 +2079,20 @@ export class Game {
       case 'exit':
         this._exitInterior();
         return;
-      case 'buySnack':
-        if (p.lives >= this.maxLives()) { this.hud.toast({ title: '爱心已经满满的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+      case 'buySnack': {
+        const mhp = this.maxHp();
+        if (p.hp >= mhp) { this.hud.toast({ title: '生命值已经满满的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
         if (!pay()) return;
-        p.lives = Math.min(this.maxLives(), p.lives + 1);
-        this.hud.setLives(p.lives, false);
+        p.hp = Math.min(mhp, p.hp + 25);
+        this.hud.setHp(p.hp, mhp, false);
         this.audio.sfxEat();
-        this.hud.toast({ title: '鱼干便当真香！', sub: `+1 ❤ · -¥${cost}`, icon: 'heart', variant: 'shield', duration: 1700 });
+        this.hud.toast({ title: '鱼干便当真香！', sub: `+25 HP · -¥${cost}`, icon: 'heart', variant: 'shield', duration: 1700 });
         return;
+      }
       case 'luckySnack': {
         if (!pay()) return;
         const pick = ['shield', 'magnet', 'boost'][Math.floor(Math.random() * 3)];
-        if (pick === 'shield') p.shieldT = SHIELD_DURATION;
+        if (pick === 'shield') { const sh = grantShield(p); p.shieldT = sh.shieldT; p.shieldHp = sh.shieldHp; }
         else if (pick === 'magnet') p.magnetT = MAGNET_DURATION;
         else this.tryBoost(true);
         this.audio.sfxPowerUp(pick);
@@ -2067,22 +2100,26 @@ export class Game {
         this.hud.toast({ title: '幸运鱼干！', sub: `随机道具：${pick === 'shield' ? '护盾' : pick === 'magnet' ? '磁铁' : '冲刺'} · -¥${cost}`, icon: 'sparkles', variant: 'combo', duration: 1700 });
         return;
       }
-      case 'buyMeal':
-        if (p.lives >= this.maxLives()) { this.hud.toast({ title: '已经吃得饱饱的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+      case 'buyMeal': {
+        const mhp = this.maxHp();
+        if (p.hp >= mhp) { this.hud.toast({ title: '已经吃得饱饱的啦', icon: 'heart', variant: 'info', duration: 1300 }); return; }
         if (!pay()) return;
-        p.lives = this.maxLives();
-        this.hud.setLives(p.lives, false);
+        p.hp = mhp;
+        this.hud.setHp(p.hp, mhp, false);
         this.audio.sfxEat();
-        this.hud.toast({ title: '海鲜大餐！', sub: `爱心回满 · -¥${cost}`, icon: 'heart', variant: 'combo', duration: 1900 });
+        this.hud.toast({ title: '海鲜大餐！', sub: `生命值回满 · -¥${cost}`, icon: 'heart', variant: 'combo', duration: 1900 });
         return;
-      case 'rest':
-        if (p.lives >= this.maxLives()) { this.hud.toast({ title: '精神满满，不用休息', icon: 'heart', variant: 'info', duration: 1300 }); return; }
+      }
+      case 'rest': {
+        const mhp = this.maxHp();
+        if (p.hp >= mhp) { this.hud.toast({ title: '精神满满，不用休息', icon: 'heart', variant: 'info', duration: 1300 }); return; }
         if (!pay()) return;
-        p.lives = Math.min(this.maxLives(), p.lives + 1);
-        this.hud.setLives(p.lives, false);
+        p.hp = Math.min(mhp, p.hp + 30);
+        this.hud.setHp(p.hp, mhp, false);
         this.audio.sfxClick();
-        this.hud.toast({ title: '在沙发上打了个盹', sub: `+1 ❤ · -¥${cost}`, icon: 'heart', variant: 'shield', duration: 1600 });
+        this.hud.toast({ title: '在沙发上打了个盹', sub: `+30 HP · -¥${cost}`, icon: 'heart', variant: 'shield', duration: 1600 });
         return;
+      }
       case 'openOutfits':
         this.audio.sfxButton();
         this.menus.openOutfits();
@@ -2179,10 +2216,12 @@ export class Game {
     p.grounded = true;
     p.knockVx = 0;
     p.knockVz = 0;
-    p.lives = this.maxLives();
+    p.maxHp = this.maxHp();
+    p.hp = p.maxHp;
     p.invulnerable = 2.6;
     p.boosting = false;
     p.boostT = 0;
+    p.shieldHp = 0;
     p.shieldT = 0;
     this.pelican.setOnFoot(true);
     this.pelican.root.scale.setScalar(PELICAN_SCALE);
@@ -2191,9 +2230,10 @@ export class Game {
     this.pelican.root.rotation.y = p.yaw;
     this.state = GameState.PLAYING;
     this._setAppState(GameState.PLAYING);
-    this.hud.show({ best: this.score.best, lives: this.maxLives(), mode: 'foot' });
+    this.hud.setMaxHp(this.maxHp());
+    this.hud.setHp(p.hp, p.maxHp, false);
+    this.hud.show({ mode: 'foot', hp: p.hp, maxHp: p.maxHp });
     this.hud.setWanted(0);
-    this.hud.setLives(this.maxLives(), false);
     this.hud.clearTransient();
     this._resetInputs();
     this.cameraCtrl.resetChase(this._viewState(0, 0), true);
@@ -2876,21 +2916,7 @@ export class Game {
     p.knockVx = (ax / al) * 8;
     p.knockVz = (az / al) * 8;
     this.lastHitCause = 'vehicle';
-    if (p.shieldT > 0) {
-      p.shieldT = 0;
-      p.invulnerable = 1.6;
-      this.pelican.triggerBlock();
-      this.audio.sfxShieldBlock();
-      this.hud.toast({ title: '护盾挡住了爆炸！', sub: '替你挡下了致命气浪', icon: 'shield', variant: 'shield', duration: 1900 });
-    } else {
-      p.lives -= 1;
-      p.invulnerable = INVULNERABLE_TIME;
-      this.pelican.triggerHit();
-      this.hud.setLives(p.lives);
-      this._floaterWorld({ text: '爱心 -1', sub: '汽车爆炸！', variant: 'danger', world: new THREE.Vector3(ex, 1.2, ez), lift: 1.6 });
-      if (p.lives <= 0 && !this._trySecondWind()) { this._beginDying(); return; }
-      if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '远离冒烟和起火的车辆', icon: 'heart', variant: 'banana', duration: 2200 });
-    }
+    this._damagePlayer(DAMAGE.explosion, { cause: 'vehicle', floater: '汽车爆炸！' });
     this.hud.setMode('foot');
   }
 
@@ -2919,9 +2945,8 @@ export class Game {
       this.audio.sfxPunch(true);
       this.cameraCtrl.addShake(0.22);
       this.effects.burst(this._v.hit.set(thug.x, 1.15, thug.z), { count: 8, colors: [0xffe066, 0xffffff, 0xff8a5c], speed: [2, 4.5], up: 3, size: [0.14, 0.28], life: [0.25, 0.45], gravity: 6, radius: 0.3 });
-      this._floaterWorld({ text: res.ko ? 'KO! +30' : '砰！', sub: res.ko ? '混混被击倒' : '', variant: res.ko ? 'golden' : 'score', world: new THREE.Vector3(thug.x, 1.5, thug.z), lift: 1.0 });
+      this._floaterWorld({ text: res.ko ? 'KO!' : '砰！', sub: res.ko ? '混混被击倒 · +12 EXP' : '', variant: res.ko ? 'golden' : 'score', world: new THREE.Vector3(thug.x, 1.5, thug.z), lift: 1.0 });
       if (res.ko) {
-        this.score.addStunt(30);
         this.audio.sfxStunt();
         this.audio.sfxHorn(0.2, false, 0, true);
         this.pedestrians.alarm(thug.x, thug.z, 9);
@@ -3090,21 +3115,7 @@ export class Game {
     if (this.dying || p.mode !== 'foot') return;
     const hitPos = new THREE.Vector3(p.x, (p.groundY || 0) + 1.1, p.z);
     this.audio.sfxPunch(true);
-    if (p.shieldT > 0) {
-      p.shieldT = 0;
-      p.invulnerable = 1.4;
-      this.pelican.triggerBlock();
-      this.effects.shieldBreak(hitPos);
-      this.audio.sfxShieldBlock();
-      this.cameraCtrl.addShake(0.45);
-      thug.state = 'stagger';
-      thug.stateT = 0.5;
-      this.hud.toast({ title: '护盾挡住了！', sub: '替你挡下了一拳', icon: 'shield', variant: 'shield', duration: 1800 });
-      return;
-    }
     if (p.invulnerable > 0) return;
-    p.lives -= 1;
-    p.invulnerable = INVULNERABLE_TIME;
     p.boostT = 0;
     p.boosting = false;
     p.speed = 0;
@@ -3113,17 +3124,16 @@ export class Game {
     p.jumpY = 0.02;
     p.grounded = false;
     p.jumpVel = 3.0;
-    this.pelican.triggerHit();
-    this.cameraCtrl.addShake(0.85);
     this.effects.burst(hitPos, { count: 10, colors: [0xffffff, 0xffd23f, 0xff8a5c], speed: [2, 4.5], up: 3.2, size: [0.16, 0.3], life: [0.3, 0.5], gravity: 7, radius: 0.3 });
     this.audio.sfxCrash();
-    this.hud.flashHit();
-    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
-    this.hud.setLives(p.lives);
     this.lastHitCause = 'thug';
-    this._floaterWorld({ text: '爱心 -1', sub: '被混混打了一拳！', variant: 'danger', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.5, p.z), lift: 1.4 });
-    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
-    else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '看准混混蓄力时按 J 反击！', icon: 'heart', variant: 'banana', duration: 2200 });
+    const res = this._damagePlayer(DAMAGE.thug, { cause: 'thug', floater: '被混混打了一拳！' });
+    if (res.applied) this.cameraCtrl.addShake(0.85);
+    if (res.absorbed > 0 && res.hpLoss === 0) {
+      // the shield soaked the punch: the brawler recoils instead
+      thug.state = 'stagger';
+      thug.stateT = 0.5;
+    }
   }
 
   /** A police cruiser makes contact with the player (on foot, bike or in a car). */
@@ -3153,16 +3163,6 @@ export class Game {
       return;
     }
     if (p.sitting) this.interactions?.standUp(true);
-    if (p.shieldT > 0) {
-      p.shieldT = 0;
-      p.invulnerable = 1.6;
-      this.pelican.triggerBlock();
-      this.effects.shieldBreak(hitPos);
-      this.audio.sfxShieldBlock();
-      this.cameraCtrl.addShake(0.45);
-      this.hud.toast({ title: '护盾挡住了警车！', sub: '替你挡下了一次撞击', icon: 'shield', variant: 'shield', duration: 1900 });
-      return;
-    }
     if (p.invulnerable > 0) return;
     let kx = p.x - cop.x;
     let kz = p.z - cop.z;
@@ -3174,8 +3174,6 @@ export class Game {
     let ax = kx * 0.6 + hx * 0.8;
     let az = kz * 0.6 + hz * 0.8;
     const al = Math.hypot(ax, az) || 1;
-    p.lives -= 1;
-    p.invulnerable = INVULNERABLE_TIME;
     p.boostT = 0;
     p.boosting = false;
     p.knockVx = (ax / al) * 10.5;
@@ -3185,16 +3183,10 @@ export class Game {
     p.jumpVel = 3.4;
     if (p.mode === 'bike') p.speed *= 0.3;
     else p.speed = 0;
-    this.pelican.triggerHit();
-    this.cameraCtrl.addShake(1.05);
     this.effects.crash(hitPos);
-    this.hud.flashHit();
-    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
-    this.hud.setLives(p.lives);
     this.lastHitCause = 'police';
-    this._floaterWorld({ text: '爱心 -1', sub: '被警车撞到了！', variant: 'danger', world: new THREE.Vector3(p.x, (p.groundY || 0) + 1.4, p.z), lift: 1.4 });
-    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
-    else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '快甩掉警车，找个地方躲一躲', icon: 'heart', variant: 'banana', duration: 2200 });
+    const res = this._damagePlayer(DAMAGE.police, { cause: 'police', floater: '被警车撞到了！' });
+    if (res.applied) this.cameraCtrl.addShake(1.05);
   }
 
   /** The player rams a police cruiser with their car — assaulting an officer! */
@@ -3233,7 +3225,7 @@ export class Game {
       const dz = p.z - it.z;
       if (dx * dx + dz * dz > it.r * it.r) continue;
       p.visited.add(i);
-      const bonus = this.score.addDiscover(20);
+      if (this._runStats) this._runStats.discoveries += 1;
       this.missions?.notify('discover', 1);
       this.economy.data.stats.visits = this.economy.data.stats.visits || {};
       this.economy.data.stats.visits[i] = true;
@@ -3243,10 +3235,12 @@ export class Game {
       this.effects.ring(wp, [0xffe066, 0x7be8ff, 0xffffff], 2.2, 12);
       this.effects.burst(wp, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.2], up: 3.2, size: [0.16, 0.3], life: [0.4, 0.65], gravity: 5, radius: 0.5 });
       this.audio.sfxStunt();
-      this._floaterWorld({ text: it.ring ? `环城入口 +${bonus}` : `新路口 +${bonus}`, sub: `${p.visited.size} / ${DISCOVERY_SPOTS.length}`, variant: 'bonus', world: wp, lift: 1.6 });
+      this._floaterWorld({ text: it.ring ? '环城入口' : '新路口', sub: `${p.visited.size} / ${DISCOVERY_SPOTS.length} · +6 EXP`, variant: 'bonus', world: wp, lift: 1.6 });
       if (p.visited.size === DISCOVERY_SPOTS.length) {
-        const full = this.score.addStunt(CITY_COMPLETE_BONUS);
-        this.hud.toast({ title: '全城路口探索完成！', sub: `额外奖励 +${full} 分，继续自由骑行吧`, icon: 'flag', variant: 'record', duration: 3000 });
+        // 4.6: no more score — completing the whole map pays coins + XP instead
+        this.economy.addCoins(150);
+        this.addXp(60, 'explore');
+        this.hud.toast({ title: '全城路口探索完成！', sub: '额外奖励 +¥150 · +60 EXP，继续自由骑行吧', icon: 'flag', variant: 'record', duration: 3000 });
         this.effects.lapBurst(wp);
         this.audio.sfxLap();
       }
@@ -3266,26 +3260,27 @@ export class Game {
     for (const fish of collected) {
       fish.beginCollect();
       const def = FISH_TYPES[fish.type] || FISH_TYPES.small;
-      const pts = this.score.addFish(fish.type);
+      const xpGain = fish.type === 'small' ? 4 : fish.type === 'golden' ? 14 : 40;
       const stFish = this.economy.data.stats;
       if (fish.type === 'golden') stFish.goldenFish = (stFish.goldenFish || 0) + 1;
       else if (fish.type === 'special') stFish.specialFish = (stFish.specialFish || 0) + 1;
       else stFish.fish = (stFish.fish || 0) + 1; // 4.3: small fish count feeds the fish book / collectibles progress
       this.economy.bump('fish', 1);
+      if (this._runStats) this._runStats.fish += 1;
       this.missions?.notify('fish', 1);
       this.achievements?.notify('fish', 1);
       if (fish.type === 'golden') this.achievements?.notify('goldenFish', 1);
       if (fish.type === 'special') this.achievements?.notify('specialFish', 1);
-      this.addXp(fish.type === 'small' ? 4 : fish.type === 'golden' ? 14 : 40, 'fish');
+      this.addXp(xpGain, 'fish');
       const pos = new THREE.Vector3(fish.x, fish.y || 1, fish.z);
       this.effects.collectFish(pos, fish.type);
       this.audio.sfxCollect(fish.type);
       this.pelican.triggerChomp(def.color, fish.type !== 'small');
-      const variant = fish.type === 'golden' ? 'golden' : fish.type === 'special' ? 'special' : 'score';
-      const sub = fish.type === 'golden' ? '金鱼' : fish.type === 'special' ? '鱼王！' : '';
-      this._floaterWorld({ text: `+${pts}`, sub, variant, world: pos, lift: 0.5 });
+      const variant = fish.type === 'golden' ? 'golden' : fish.type === 'special' ? 'special' : 'bonus';
+      const sub = fish.type === 'golden' ? '金鱼 · 图鉴 +1' : fish.type === 'special' ? '鱼王！ · 图鉴 +1' : '图鉴 +1';
+      this._floaterWorld({ text: `+${xpGain} EXP`, sub, variant, world: pos, lift: 0.5 });
       if (fish.type === 'special') {
-        this.hud.toast({ title: '鱼王！+100 分', sub: '这可是城市里最稀有的美味', icon: 'fish', variant: 'special', duration: 2200 });
+        this.hud.toast({ title: '鱼王！+40 EXP', sub: '这可是城市里最稀有的美味 · 已录入图鉴', icon: 'fish', variant: 'special', duration: 2200 });
         this.effects.ring(pos, [0xff6fb0, 0xffe066, 0x5eead4], 3.0, 20);
       } else if (fish.type === 'golden') {
         this.effects.coinBurst(pos);
@@ -3313,7 +3308,7 @@ export class Game {
     this.audio.sfxPowerUp(type);
     this.hud.powerUpToast(type);
     this._floaterWorld({ text: { shield: '护盾！', magnet: '磁铁！', boost: '冲刺！', banana: '香蕉皮！' }[type], variant: 'bonus', world: pos, lift: 0.7 });
-    if (type === 'shield') p.shieldT = SHIELD_DURATION;
+    if (type === 'shield') { const sh = grantShield(p); p.shieldT = sh.shieldT; p.shieldHp = sh.shieldHp; }
     else if (type === 'magnet') p.magnetT = MAGNET_DURATION;
     else if (type === 'boost') this.tryBoost(true);
     else if (type === 'banana') {
@@ -3343,7 +3338,6 @@ export class Game {
   _awardFlyOver(key, hitPos) {
     if (this._jumpOver.has(key)) return;
     this._jumpOver.add(key);
-    const bonus = this.score.addStunt(JUMP_STUNT_BONUS);
     this.missions?.notify('flyover', 1);
     this.achievements?.notify('flyover', 1);
     this.economy.bump('flyovers', 1);
@@ -3351,7 +3345,7 @@ export class Game {
     this.effects.burst(hitPos, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.6], up: 3.4, size: [0.16, 0.32], life: [0.4, 0.65], gravity: 5, radius: 0.45 });
     this.effects.ring(hitPos, [0xffe066, 0xffffff], 1.7, 8);
     this.audio.sfxStunt();
-    this._floaterWorld({ text: `飞跃 +${bonus}`, sub: '漂亮的一跳！', variant: 'golden', world: hitPos, lift: 1.5 });
+    this._floaterWorld({ text: '飞跃！', sub: '+8 EXP · 漂亮的一跳', variant: 'golden', world: hitPos, lift: 1.5 });
   }
 
   _handleCarCollision(car) {
@@ -3381,52 +3375,24 @@ export class Game {
       this._awardFlyOver(`car-${car.id}`, new THREE.Vector3(cp.x, 0.9, cp.z));
       return;
     }
-    if (p.shieldT > 0) {
-      p.shieldT = 0;
-      p.invulnerable = 1.4;
-      car.skid(dir);
-      this.pelican.triggerBlock();
-      this.effects.shieldBreak(new THREE.Vector3(cp.x, 0.9, cp.z));
-      this.audio.sfxShieldBlock();
-      this.cameraCtrl.addShake(0.5);
-      this.hud.toast({ title: '护盾挡住了！', sub: '替你挡下了一次碰撞', icon: 'shield', variant: 'shield', duration: 1900 });
-      this._floaterWorld({ text: '护盾抵挡！', variant: 'bonus', world: new THREE.Vector3(cp.x, 0.9, cp.z), lift: 1.2 });
-      return;
-    }
-    p.lives -= 1;
-    p.invulnerable = INVULNERABLE_TIME;
+    if (p.invulnerable > 0) return;
+    const res = this._damagePlayer(heavy ? DAMAGE.carHeavy : DAMAGE.carHit, { cause: 'crash', floater: heavy ? '小心大公交！' : '撞到汽车啦！' });
+    if (!res.applied) return;
     p.boostT = 0;
     p.boosting = false;
     p.speed *= 0.4;
     car.skid(dir);
-    this.pelican.triggerHit();
     this.cameraCtrl.addShake(1.05);
     this.effects.crash(hitPos);
     this.audio.sfxHorn(heavy ? 0.36 : 0.24, heavy, 0, true);
     this.audio.sfxCrash();
-    this.hud.flashHit();
-    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
-    this.hud.setLives(p.lives);
-    this._floaterWorld({ text: '爱心 -1', sub: heavy ? '小心大公交！' : '撞到汽车啦！', variant: 'danger', world: new THREE.Vector3(cp.x, 0.9, cp.z), lift: 1.4 });
-    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
-    else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '稳住车把，注意躲避车辆', icon: 'heart', variant: 'banana', duration: 2200 });
   }
 
-  /** Being hit while on foot: shield check, knock-back impulse, pop into the air, lose a heart. */
+  /** Being hit while on foot: shield pool / HP damage, knock-back impulse, pop into the air. */
   _footImpact(srcX, srcZ, srcYaw, hitPos, heavy, cause = 'crash') {
     const p = this.player;
     if (p.sitting) this.interactions?.standUp(true);
-    if (p.shieldT > 0) {
-      p.shieldT = 0;
-      p.invulnerable = 1.6;
-      this.pelican.triggerBlock();
-      this.effects.shieldBreak(hitPos);
-      this.audio.sfxShieldBlock();
-      this.cameraCtrl.addShake(0.45);
-      this.hud.toast({ title: '护盾挡住了！', sub: '替你挡下了一次撞击', icon: 'shield', variant: 'shield', duration: 1900 });
-      this._floaterWorld({ text: '护盾抵挡！', variant: 'bonus', world: hitPos, lift: 1.2 });
-      return;
-    }
+    if (p.invulnerable > 0) return;
     let kx = p.x - srcX;
     let kz = p.z - srcZ;
     const kl = Math.hypot(kx, kz) || 1;
@@ -3442,79 +3408,33 @@ export class Game {
     p.jumpY = 0.02;
     p.grounded = false;
     p.jumpVel = 3.6;
-    p.lives -= 1;
-    p.invulnerable = INVULNERABLE_TIME;
     p.boostT = 0;
     p.boosting = false;
     p.speed = 0;
-    this.pelican.triggerHit();
+    this.lastHitCause = cause;
     this.cameraCtrl.addShake(1.05);
     this.effects.crash(hitPos);
     this.audio.sfxHorn(heavy ? 0.36 : 0.26, heavy, 0, true);
     this.audio.sfxCrash();
-    this.hud.flashHit();
-    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
-    this.hud.setLives(p.lives);
-    this.lastHitCause = cause;
-    this._floaterWorld({ text: '爱心 -1', sub: '被撞飞啦！', variant: 'danger', world: hitPos, lift: 1.4 });
-    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
-    else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '走路也要小心来往车辆', icon: 'heart', variant: 'banana', duration: 2200 });
+    this._damagePlayer(heavy ? DAMAGE.carHeavy : DAMAGE.carHit, { cause, floater: '被撞飞啦！' });
   }
 
   _handleHazardCollision(ob) {
     const p = this.player;
     const op = ob.group.position;
     const hitPos = new THREE.Vector3(op.x, 0.8, op.z);
-
-    if (p.mode === 'foot') {
-      const ox = ob.gx, oz = ob.gz, oyaw = ob.gyaw;
-      this.spawn.consumeHazard(ob);
-      this._footImpact(ox, oz, oyaw, hitPos, true);
-      return;
-    }
-
-    if (p.boosting) {
-      this.spawn.consumeHazard(ob);
-      this.effects.crash(hitPos);
-      this.effects.confetti(hitPos, [0xffd447, 0xff9a3c, 0xffffff]);
-      this.audio.sfxHorn(0.15, true, 0, true);
-      this.cameraCtrl.addShake(0.3);
-      this._floaterWorld({ text: '撞飞路障！', variant: 'golden', world: hitPos, lift: 1.2 });
-      return;
-    }
-    if (this._isAirborneOver(ob)) {
-      this._awardFlyOver(`ob-${ob.id}`, hitPos);
-      return;
-    }
-    if (p.shieldT > 0) {
-      p.shieldT = 0;
-      p.invulnerable = 1.4;
-      this.spawn.consumeHazard(ob);
-      this.pelican.triggerBlock();
-      this.effects.shieldBreak(hitPos);
-      this.audio.sfxShieldBlock();
-      this.cameraCtrl.addShake(0.45);
-      this.hud.toast({ title: '护盾挡住了路障！', sub: '替你挡下了一次碰撞', icon: 'shield', variant: 'shield', duration: 1900 });
-      return;
-    }
-    p.lives -= 1;
-    p.invulnerable = INVULNERABLE_TIME;
+    if (p.invulnerable > 0) return;
+    const res = this._damagePlayer(DAMAGE.hazard, { cause: 'crash', floater: '撞到施工路障车啦！' });
+    if (!res.applied) return;
     p.boostT = 0;
     p.boosting = false;
     p.speed *= 0.45;
     this.spawn.consumeHazard(ob);
-    this.pelican.triggerHit();
     this.cameraCtrl.addShake(1.0);
     this.effects.crash(hitPos);
     this.effects.burst(hitPos, { count: 14, colors: [0xff7a1a, 0xffd23f, 0xffffff], speed: [3, 7], up: 4.5, size: [0.2, 0.4] });
     this.audio.sfxHazardHit();
     this.audio.sfxCrash();
-    this.hud.flashHit();
-    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
-    this.hud.setLives(p.lives);
-    this._floaterWorld({ text: '爱心 -1', sub: '撞到施工路障车啦！', variant: 'danger', world: hitPos, lift: 1.4 });
-    if (p.lives <= 0 && !this._trySecondWind()) this._beginDying();
-    else if (p.lives === 1) this.hud.toast({ title: '只剩最后一颗爱心啦！', sub: '稳住车把，注意躲避路障', icon: 'heart', variant: 'banana', duration: 2200 });
   }
 
   /** Track a DOM listener so destroy() can remove every one of them (audit: no listener leaks). */

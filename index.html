@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.5：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.5 新增自行车改装（轻量车架 / 抓地轮胎 / 特技避震前叉各 3 级）、海滨嘉年华幸运抽奖摊位（¥5 加权奖池）、乘坐摩天轮 / 旋转木马时城市继续运转与夜间烟花观赏成就、通关后日谈「传奇挑战」与头衔「港城传奇」；并包含多存档槽位与轮换备份、夜间烟花秀、警察钉刺带与应急信号优先、街头特技与飞坡、城市章节、出租车 / 快递职业、感应式红绿灯、自适应音乐、技能树、收集图鉴、10 种自行车、6 类竞速、76 项成就与版本化存档。" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.6：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.6 将角色生命值改为 GTA 式 100 HP（伤害数值化、40 点护盾吸收池、Second Wind、低血量告警、消耗品回血），按 GTA 布局重做 HUD（左下小地图 + 绿色生命条 / 蓝色护甲条，右上金钱 / 通缉 / 时间天气，右下武器 / 速度表）与 WASTED / BUSTED 结算卡片，并移除旧的道路积分与最高分体系；同时包含多存档槽位与轮换备份、海滨嘉年华烟花与幸运抽奖、警察钉刺带与应急信号优先、自行车改装、街头特技与飞坡、城市章节与传奇挑战、出租车 / 快递职业、感应式红绿灯、自适应音乐、技能树、收集图鉴、10 种自行车、6 类竞速、76 项成就与版本化存档。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -74,13 +74,6 @@
           </div>
 
           <div class="menu-meta">
-            <div class="best-banner">
-              <span class="best-ico" data-icon="trophy"></span>
-              <div>
-                <small>历史最高分</small>
-                <strong id="menu-best">0</strong>
-              </div>
-            </div>
             <div class="menu-chips">
               <span class="chip desktop-chip"><b>W</b><b>A</b><b>S</b><b>D</b> 移动</span>
               <span class="chip desktop-chip"><b>F</b> 抢车 / 下车</span>
@@ -105,24 +98,11 @@
       <section id="hud" class="hud" aria-label="游戏状态" aria-hidden="true">
         <div class="hud-top">
           <div class="hud-left">
-            <div class="hud-card score-card">
-              <div class="score-badge"><span data-icon="fish"></span></div>
-              <div class="score-main">
-                <div class="hud-label">分数</div>
-                <div id="hud-score" class="score-value">0</div>
-              </div>
-              <div class="score-side">
-                <div class="best-inline"><span data-icon="trophy"></span><span>最高</span><b id="hud-best">0</b></div>
-                <div class="lives" id="hud-lives" aria-label="剩余生命"></div>
-              </div>
-            </div>
-            <div class="powerup-stack" id="powerup-stack"></div>
-            <div class="coin-row" id="coin-row">
-              <span class="coin-chip" id="coin-chip" title="金币"><span class="coin-ico"></span><b id="hud-coins">500</b></span>
-              <span class="env-chip" id="env-chip" title="时间与天气"><span class="env-ico" id="env-ico">☀</span><span id="env-time">09:00</span><span class="env-dot">·</span><span id="env-label">晴天</span></span>
+            <div class="hud-left-row">
               <span class="level-chip" id="level-chip" title="角色等级与经验值"><span class="lv-badge" id="level-num">Lv.1</span><span class="xp-bar"><i id="xp-fill"></i></span><small id="xp-text">0/70</small></span>
               <button type="button" class="wp-chip" id="wp-chip" hidden title="点击清除导航点（点击雷达设置导航点）"><span data-icon="flag"></span><b id="wp-dist">0m</b><i>✕</i></button>
             </div>
+            <div class="powerup-stack" id="powerup-stack"></div>
           </div>
 
           <div class="hud-center">
@@ -154,28 +134,14 @@
                 <span data-icon="pause"></span>
               </button>
             </div>
-            <div class="stat-strip">
-              <div class="stat-chip lap-chip">
-                <svg class="lap-ring" viewBox="0 0 44 44" aria-hidden="true">
-                  <circle cx="22" cy="22" r="17" class="lap-track"></circle>
-                  <circle cx="22" cy="22" r="17" class="lap-fill" id="lap-ring-fill"></circle>
-                </svg>
-                <div class="stat-body"><span class="hud-label">路口</span><b id="hud-laps">0</b></div>
-              </div>
-              <div class="stat-chip">
-                <span class="stat-ico" data-icon="clock"></span>
-                <div class="stat-body"><span class="hud-label">用时</span><b id="hud-time">00:00</b></div>
-              </div>
-              <div class="stat-chip speed-chip">
-                <span class="stat-ico" data-icon="gauge"></span>
-                <div class="stat-body"><span class="hud-label">速度</span><b><span id="hud-speed">31</span><small>km/h</small></b></div>
-                <div class="speed-bar"><span id="speed-fill"></span></div>
-              </div>
+            <div class="hud-status" id="hud-status">
+              <span class="coin-chip" id="coin-chip" title="金币"><span class="coin-sym" aria-hidden="true">¥</span><b id="hud-coins">500</b></span>
+              <div class="wanted" id="wanted" aria-label="通缉等级" aria-hidden="true"></div>
+              <span class="env-chip" id="env-chip" title="时间与天气"><span class="env-ico" id="env-ico">☀</span><span id="env-time">09:00</span><span class="env-dot">·</span><span id="env-label">晴天</span></span>
             </div>
           </div>
         </div>
 
-        <div class="wanted" id="wanted" aria-label="通缉等级" aria-hidden="true"></div>
         <div class="mission-tracker" id="mission-tracker" aria-live="polite">
           <div class="mt-head"><span class="mt-cat" id="mt-cat">主线</span><b id="mt-title">任务标题</b><span class="mt-reward" id="mt-reward">+¥0</span></div>
           <div class="mt-step" id="mt-step">任务目标</div>
@@ -199,6 +165,27 @@
           <div class="eb-text"><b id="eb-title">城市事件</b><small id="eb-hint">…</small></div>
           <span class="eb-meta" id="eb-meta">0m · 0s</span>
         </div>
+        <div class="hud-vitals" id="hud-vitals">
+          <div class="radar" id="radar-wrap" aria-hidden="true">
+            <canvas id="radar" width="300" height="300"></canvas>
+          </div>
+          <div class="vital-bars" id="vital-bars" aria-label="生命值与护甲">
+            <div class="vital-row vital-hp" id="vital-hp">
+              <span class="vital-ico hp" data-icon="heart"></span>
+              <div class="vital-main">
+                <div class="vital-line"><span class="vital-label">生命</span><b id="hp-text">100 / 100</b></div>
+                <div class="vital-track hp-track" id="hp-bar" role="progressbar" aria-label="生命值" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="hp-fill"></i></div>
+              </div>
+            </div>
+            <div class="vital-row vital-armor empty" id="vital-armor">
+              <span class="vital-ico armor" data-icon="shield"></span>
+              <div class="vital-main">
+                <div class="vital-line"><span class="vital-label">护甲</span><b id="armor-text">0%</b></div>
+                <div class="vital-track armor-track empty" id="armor-bar" role="progressbar" aria-label="护甲" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="armor-fill"></i></div>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="speedo" id="speedo" aria-hidden="true">
           <svg viewBox="0 0 120 120" class="speedo-svg">
             <circle cx="60" cy="60" r="50" class="sp-track"></circle>
@@ -207,8 +194,10 @@
           <div class="speedo-mid"><b id="speedo-val">0</b><small>km/h</small><span id="speedo-name">自行车</span></div>
           <div class="speedo-bars"><div class="sp-bar fuel" id="speedo-fuel-bar"><span id="speedo-fuel"></span></div><div class="sp-bar hp"><span id="speedo-hp"></span></div></div>
         </div>
-        <div class="radar" id="radar-wrap" aria-hidden="true">
-          <canvas id="radar" width="300" height="300"></canvas>
+        <div class="weapon-chip" id="weapon-chip" aria-hidden="true">
+          <span class="weapon-ico" id="weapon-ico" data-icon="fist"></span>
+          <div class="weapon-body"><b id="weapon-name">徒手</b><small>近战 · 出拳</small></div>
+          <span class="weapon-key" id="weapon-key">J</span>
         </div>
         <button class="action-btn" id="btn-action" type="button" aria-label="抢自行车">
           <span class="action-ico" id="action-ico" data-icon="bike"></span>
@@ -216,9 +205,9 @@
           <span class="action-key" id="action-key">F</span>
         </button>
         <button class="attack-btn" id="btn-attack" type="button" aria-label="出拳">
-          <span class="attack-ico" data-icon="fist"></span>
-          <span class="attack-text">出拳</span>
-          <span class="action-key">J</span>
+          <span class="attack-ico" id="attack-ico" data-icon="fist"></span>
+          <span class="attack-text" id="attack-text">出拳</span>
+          <span class="action-key" id="attack-key">J</span>
         </button>
         <div class="hud-toast-layer" id="toast-layer" aria-live="polite"></div>
         <div class="floater-layer" id="floater-layer" aria-hidden="true"></div>
@@ -275,8 +264,8 @@
             </div>
           </div>
           <div class="pause-stats">
-            <div><small>当前分数</small><b id="pause-score">0</b></div>
-            <div><small>发现路口</small><b id="pause-laps">0</b></div>
+            <div><small>角色等级</small><b id="pause-level">Lv.1</b></div>
+            <div><small>金币</small><b id="pause-coins">¥0</b></div>
             <div><small>已用时间</small><b id="pause-time">00:00</b></div>
           </div>
           <div class="pause-actions">
@@ -316,26 +305,20 @@
 
       <!-- ============================== GAME OVER ============================== -->
       <div id="gameover-screen" class="overlay gameover-overlay" role="dialog" aria-modal="true" aria-labelledby="go-title" aria-hidden="true">
-        <div class="modal-card gameover-card" id="gameover-card">
-          <div class="record-burst" id="record-burst" aria-hidden="true"></div>
-          <div class="card-ribbon" id="go-ribbon">骑行结束</div>
+        <div class="modal-card gameover-card is-wasted" id="gameover-card">
+          <div class="card-ribbon" id="go-ribbon">WASTED</div>
           <div class="go-head">
-            <div class="go-badge" id="go-badge" data-icon="medal"></div>
+            <div class="go-badge" id="go-badge" data-icon="heartEmpty"></div>
             <div>
-              <h2 id="go-title">哎呀，撞车啦！</h2>
-              <p id="go-subtitle">没关系，鹈鹕已经准备好再出发啦！</p>
+              <h2 id="go-title">鹈鹕倒下了</h2>
+              <p id="go-subtitle">撞得太狠啦……下次注意躲开车辆与路障！</p>
             </div>
           </div>
-          <div class="go-score-box">
-            <small>本次得分</small>
-            <div class="go-score"><span id="go-score">0</span><em>分</em></div>
-            <div class="new-record" id="go-record"><span data-icon="sparkles"></span> 新纪录诞生！ <span data-icon="sparkles"></span></div>
-          </div>
           <div class="go-stats">
-            <div class="go-stat"><span class="go-stat-ico fish"><span data-icon="fish"></span></span><small>收集鱼数量</small><b id="go-fish">0</b></div>
-            <div class="go-stat"><span class="go-stat-ico flag"><span data-icon="flag"></span></span><small>发现路口</small><b id="go-laps">0</b></div>
-            <div class="go-stat"><span class="go-stat-ico trophy"><span data-icon="trophy"></span></span><small>历史最高分</small><b id="go-best">0</b></div>
             <div class="go-stat"><span class="go-stat-ico clock"><span data-icon="clock"></span></span><small>坚持时间</small><b id="go-time">00:00</b></div>
+            <div class="go-stat"><span class="go-stat-ico star"><span data-icon="star"></span></span><small>角色等级</small><b id="go-level">Lv.1</b></div>
+            <div class="go-stat"><span class="go-stat-ico coin"><span data-icon="coin"></span></span><small>金币</small><b id="go-coins">¥0</b></div>
+            <div class="go-stat"><span class="go-stat-ico fist"><span data-icon="fist"></span></span><small>击倒</small><b id="go-kills">0</b></div>
           </div>
           <div class="go-actions">
             <button id="btn-retry" class="btn btn-primary btn-lg" type="button">
@@ -381,8 +364,7 @@
             </div>
           </div>
           <div class="settings-foot">
-            <button class="btn btn-cream btn-sm" id="btn-reset-record" type="button">清除最高分记录</button>
-            <span>最高分与设置只保存在本机浏览器中</span>
+            <span>设置只保存在本机浏览器中</span>
           </div>
         </div>
       </div>
@@ -401,32 +383,32 @@
               <ul class="key-list">
                 <li><span><kbd>W</kbd><kbd>↑</kbd> / <kbd>S</kbd><kbd>↓</kbd></span><em>步行时前进 / 后退，骑车或开车时加速 / 刹车、倒车</em></li>
                 <li><span><kbd>A</kbd><kbd>←</kbd> / <kbd>D</kbd><kbd>→</kbd></span><em>按住向左 / 向右转向（步行、骑车与开车通用）；<b>骑车腾空时</b>按住可做 360° 转体特技</em></li>
-                <li><span><kbd>空格</kbd></span><em>跳跃 / 开车时鸣笛；骑车腾空时按住 <kbd>S</kbd> 后空翻，落地结算分数与经验；沙滩 / 码头 / 球场的飞坡可弹射起飞</em></li>
+                <li><span><kbd>空格</kbd></span><em>跳跃 / 开车时鸣笛；骑车腾空时按住 <kbd>S</kbd> 后空翻，落地结算经验与连击；沙滩 / 码头 / 球场的飞坡可弹射起飞</em></li>
                 <li><span><kbd>F</kbd></span><em>靠近自行车 / 路边的汽车 / 来往车辆时<b>抢车</b>；骑车或开车时<b>下车</b>（车会停在原地，随时能再抢回来）</em></li>
-                <li><span><kbd>J</kbd></span><em>步行时<b>出拳</b>：可以教训街头混混（KO +30 分），也可以……欺负路人或砸车（会涨通缉）</em></li>
-                <li><span><kbd class="wide">空格</kbd></span><em>骑车时跳跃飞越车辆（+20 分）；步行时小跳；开车时<b>鸣笛</b></em></li>
+                <li><span><kbd>J</kbd></span><em>步行时<b>出拳</b>：可以教训街头混混（三拳 KO，+12 EXP），也可以……欺负路人或砸车（会涨通缉）</em></li>
+                <li><span><kbd class="wide">空格</kbd></span><em>骑车时跳跃飞越车辆（+8 EXP）；步行时小跳；开车时<b>鸣笛</b></em></li>
                 <li><span><kbd class="wide">Shift</kbd> / <kbd>E</kbd></span><em>冲刺：步行时飞奔，骑车时高速冲刺撞开汽车与路障（有冷却）</em></li>
                 <li><span><kbd>C</kbd> / <kbd>Esc</kbd></span><em>切换俯视视角 / 暂停</em></li>
                 <li class="touch-line"><span><span class="inline-ico" data-icon="touch"></span></span><em>手机：按住左右按钮转向、加减速；靠近车时点「抢车」，骑/开车时点「下车」；步行时点红色「出拳」；点跳跃 / 冲刺，也可左右滑动快速转向</em></li>
               </ul>
             </div>
             <div class="help-block">
-              <h3><span data-icon="fish"></span> 得分规则</h3>
+              <h3><span data-icon="heart"></span> 生命值与护甲</h3>
               <div class="score-rules">
-                <div class="rule fish-small"><span class="rule-ico" data-icon="fish"></span><div><b>小鱼</b><small>道路上最常见的美味</small></div><em>+10</em></div>
-                <div class="rule fish-gold"><span class="rule-ico" data-icon="fish"></span><div><b>金鱼</b><small>闪闪发光，别错过</small></div><em>+30</em></div>
-                <div class="rule fish-special"><span class="rule-ico" data-icon="fish"></span><div><b>鱼王</b><small>戴着皇冠的稀有鱼</small></div><em>+100</em></div>
-                <div class="rule fish-lap"><span class="rule-ico" data-icon="flag"></span><div><b>发现新路口</b><small>每到一个新的十字路口</small></div><em>+20</em></div>
-                <div class="rule fish-city"><span class="rule-ico" data-icon="trophy"></span><div><b>走遍全城</b><small>走遍 49 个十字路口 + 4 个环城入口</small></div><em>+200</em></div>
-                <div class="rule fish-jump"><span class="rule-ico" data-icon="jump"></span><div><b>飞跃车辆</b><small>跳过汽车或路障车，每次奖励</small></div><em>+20</em></div>
-                <div class="rule fish-ko"><span class="rule-ico" data-icon="fist"></span><div><b>击倒混混</b><small>街头球场等地的混混，三拳 KO</small></div><em>+30</em></div>
+                <div class="rule rule-hp"><span class="rule-ico" data-icon="heart"></span><div><b>100 点生命值</b><small>左下角小地图旁的血条；HP 归零即 WASTED</small></div><em>100 HP</em></div>
+                <div class="rule rule-armor"><span class="rule-ico" data-icon="shield"></span><div><b>护甲 / 护盾</b><small>拾取护盾获得 40 点护甲，优先吸收伤害，持续 10 秒</small></div><em>40</em></div>
+                <div class="rule rule-crash"><span class="rule-ico" data-icon="car"></span><div><b>撞车 / 撞路障</b><small>按撞击力度扣除生命值，随后短暂无敌</small></div><em>-8~35</em></div>
+                <div class="rule rule-blast"><span class="rule-ico" data-icon="bolt"></span><div><b>汽车爆炸</b><small>被爆炸气浪波及会受到高额伤害</small></div><em>-35~60</em></div>
+                <div class="rule rule-fight"><span class="rule-ico" data-icon="fist"></span><div><b>混混 / 警察</b><small>被混混或警车击中会扣除生命值</small></div><em>-10~15</em></div>
+                <div class="rule rule-heal"><span class="rule-ico" data-icon="heart"></span><div><b>回复生命</b><small>售货机饮料 / 小吃摊 / 棉花糖回复生命，海鲜大餐回满</small></div><em>+25</em></div>
+                <div class="rule rule-wind"><span class="rule-ico" data-icon="shield"></span><div><b>浴火重生</b><small>技能触发时以 1 HP 撑住并短暂无敌（60 秒冷却）</small></div><em>1 HP</em></div>
               </div>
             </div>
             <div class="help-block">
               <h3><span data-icon="sparkles"></span> 特殊道具</h3>
               <div class="powerup-rules">
                 <div><span class="pu-ico boost" data-icon="bolt"></span><p><b>冲刺</b>短时间高速前进，还能撞开汽车</p></div>
-                <div><span class="pu-ico shield" data-icon="shield"></span><p><b>护盾</b>抵挡一次碰撞，持续 10 秒</p></div>
+                <div><span class="pu-ico shield" data-icon="shield"></span><p><b>护盾</b>获得 40 点护甲，优先吸收伤害，持续 10 秒</p></div>
                 <div><span class="pu-ico magnet" data-icon="magnet"></span><p><b>磁铁</b>把附近的鱼儿吸过来</p></div>
                 <div><span class="pu-ico banana" data-icon="banana"></span><p><b>香蕉皮</b>让附近的汽车原地打滑</p></div>
               </div>
@@ -434,16 +416,17 @@
             <div class="help-block tips-block">
               <h3><span data-icon="info"></span> 骑行小贴士</h3>
               <ul class="tips-list">
-                <li>你有 <b>3 颗爱心</b>，撞到汽车或路障会掉一颗。</li>
+                <li>你有 <b>100 点生命值</b>：左下角小地图旁的绿色血条就是你的 HP，受到车辆、爆炸、混混与警察的数值伤害；归零就会被淘汰。血条旁的蓝色护甲条会先替你吸收伤害。</li>
                 <li>每局一开始鹈鹕都是<b>步行</b>出门：走到停放的自行车旁按 <b>F</b>（手机点「抢车」）就能抢到一辆自行车；骑车时按 <b>F</b> 可以下车。</li>
-                <li>步行或在路上时被汽车撞到会掉一颗爱心并被撞飞一段距离；骑车时按 <b>空格</b> 可以连人带车腾空跃起：能跳过轿车、出租车、跑车与施工路障车，但跳不过公交车和快递车。</li>
+                <li>步行或在路上时被汽车撞到会按撞击力度扣除生命值并被撞飞一段距离；骑车时按 <b>空格</b> 可以连人带车腾空跃起：能跳过轿车、出租车、跑车与施工路障车，但跳不过公交车和快递车。</li>
                 <li>难度会随时间升级：车流变多、车速加快，120 秒后出现移动的施工路障车。</li>
                 <li>城市街道四通八达：前面的路被车流挡住时，可以拐进旁边的街道绕行，也可以出城骑上环城大道甩开车流。</li>
-                <li>每到一个新的十字路口或环城入口得 <b>+20 分</b>，走遍全部 53 个路口还有 <b>+200 分</b> 额外奖励，按 <b>C</b> 俯视可以看清整座城市。</li>
+                <li>每到一个新的十字路口或环城入口 <b>+6 EXP</b> 并记入探索进度；走遍全部 53 个路口奖励 <b>¥150 与 60 EXP</b>，按 <b>C</b> 俯视可以看清整座城市。</li>
+                <li>道路上的<b>小鱼 / 金鱼 / 鱼王</b>是<b>图鉴收集物</b>，收集后只提供少量经验并点亮图鉴。</li>
                 <li>左下角的<b>小地图雷达</b>会随朝向旋转：<b>黄点</b>是可抢的自行车，<b>红点</b>是来往车辆，<b>蓝点</b>是警车，橙点是街头混混。</li>
                 <li><b>开车</b>：靠近路边停放的汽车或来往车辆按 <b>F</b> 抢车，<code>W</code> 加速、<code>S</code> 刹车/倒车、<code>A</code>/<code>D</code> 转向、<code>空格</code> 鸣笛、<code>F</code> 下车；车有耐久度，撞多了会冒烟甚至爆炸！</li>
-                <li><b>犯罪与通缉</b>：抢汽车、殴打路人、砸车、撞人、袭警和街头斗殴都会提升<b>通缉星级（★–★★★★★）</b>——警车会鸣着警笛沿街道追捕并撞你。躲开警车、7 秒不再犯案，通缉会慢慢消退。</li>
-                <li><b>斗殴</b>：街头球场（西区）、工地（东区）和停车场有混混出没，走近会被追打；看准他们抬手蓄力时按 <b>J</b> 出拳，三拳把他打趴下（+30 分），但斗殴也会涨一点通缉。</li>
+                <li><b>犯罪与通缉</b>：抢汽车、殴打路人、砸车、撞人、袭警和街头斗殴都会提升<b>通缉星级（★–★★★★★）</b>——右上角显示金色通缉星，警车会鸣着警笛沿街道追捕并撞你。躲开警车、7 秒不再犯案，通缉会慢慢消退。</li>
+                <li><b>斗殴</b>：街头球场（西区）、工地（东区）和停车场有混混出没，走近会被追打；看准他们抬手蓄力时按 <b>J</b> 出拳，三拳把他打趴下（+12 EXP），但斗殴也会涨一点通缉。</li>
                 <li>城市已经扩建为 <b>7×7 街道网格（49 个十字路口 + 4 个环城入口）</b>：外圈新开了电玩城、火锅店、健身房、奶茶铺、烘焙坊、拉面馆，还有<b>警察局</b>、<b>街头球场</b>和<b>施工工地</b>。</li>
                 <li>沿着中央的南北 / 东西大道一直骑出城，就能驶入<b>环城大道</b>——三车道单向的环城环岛，可以绕着整座城市骑一圈！</li>
                 <li>冲刺有冷却时间，留到最拥挤的时候用最划算！</li>

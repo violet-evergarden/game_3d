@@ -30,7 +30,27 @@ export const PLAYER_BRAKE = 8.5;
 export const BOOST_SPEED = 17.5;
 export const BOOST_DURATION = 2.8;
 export const BOOST_COOLDOWN = 7.0;
-export const MAX_LIVES = 3;
+/** GTA-style health model (4.6): 100 HP base, +20 max HP per Vitality skill level. */
+export const PLAYER_MAX_HP = 100;
+export const VITALITY_HP_PER_LEVEL = 20;
+/** Shield power-up: a 40-point pool that absorbs damage first and expires after 10 s. */
+export const SHIELD_MAX = 40;
+export const SHIELD_DURATION = 10;
+/**
+ * Numeric HP damage table per hit source (tuned within 8–60 HP).
+ * carHit: low-speed car / bike collision; carHeavy: bus or delivery van;
+ * carVehicle: player in a vehicle bumps traffic; explosion: vehicle blast;
+ * thug: brawler punch; police: police cruiser contact; hazard: roadwork cart.
+ */
+export const DAMAGE = {
+  carHit: 18,
+  carHeavy: 28,
+  carVehicle: 12,
+  explosion: 45,
+  thug: 12,
+  police: 15,
+  hazard: 20,
+};
 export const INVULNERABLE_TIME = 1.8;
 export const LANE_CHANGE_TIME = 0.34; // seconds for a full lane jump
 export const PELICAN_SCALE = 1.15;
@@ -39,7 +59,6 @@ export const PELICAN_SCALE = 1.15;
 export const JUMP_VELOCITY = 9.4;
 export const JUMP_GRAVITY = 14.4;
 export const JUMP_AIR_SPEED = 12.4; // forward surge while airborne makes hopping over cars feel snappy
-export const JUMP_STUNT_BONUS = 20;
 
 export const FISH_TYPES = {
   small: { score: 10, label: '小鱼', color: '#38bdf8' },

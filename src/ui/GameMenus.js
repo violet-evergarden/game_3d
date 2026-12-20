@@ -416,7 +416,7 @@ export class GameMenus {
       <div class="pf-hero-main">
         <b>经验值 ${Math.floor(prog.xp)} / ${xp.need || 'MAX'} ${prog.level >= prog.maxLevel ? '· 已满级' : ''}</b>
         <div class="pf-xpbar"><span style="width:${Math.round(xp.frac * 100)}%"></span></div>
-        <small>生命上限 ${mods.maxLives} ❤ · 步行速度 ×${mods.runSpeedMul.toFixed(2)} · 自行车操控 ×${mods.bikeTurnMul.toFixed(2)} · 汽车极速 ×${mods.driveTopMul.toFixed(2)} · 跳跃 ×${mods.jumpMul.toFixed(2)}${g.economy.data.chapters?.title ? ` · 头衔「${esc(g.economy.data.chapters.title)}」` : ''}</small>
+        <small>生命上限 ${mods.maxHp} HP · 步行速度 ×${mods.runSpeedMul.toFixed(2)} · 自行车操控 ×${mods.bikeTurnMul.toFixed(2)} · 汽车极速 ×${mods.driveTopMul.toFixed(2)} · 跳跃 ×${mods.jumpMul.toFixed(2)}${g.economy.data.chapters?.title ? ` · 头衔「${esc(g.economy.data.chapters.title)}」` : ''}</small>
       </div>
       <div class="pf-sp">技能点 ${prog.skillPoints}</div>
     </div>`;
@@ -482,7 +482,7 @@ export class GameMenus {
         <div class="pf-ch-goals">${ch.progress.goals.map(goalRow).join('')}</div>
         <div class="pf-ch-foot"><span class="pf-ch-title-rw">头衔「${esc(cdef.titleReward)}」</span><span class="pf-reward">${rewardText(cdef.reward)}</span></div>
       </div>`;
-    return hero + `<div class="pf-chapters">${cards}${challengeCard}</div><p class="pf-note">💡 章节目标与角色档案同步保存；按顺序完成 6 章后获得头衔「港城传说」，全部通关后解锁挑战周目「${esc(cdef.title)}」——达成后获得头衔「${esc(cdef.titleReward)}」与丰厚奖励。特技玩法：骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算分数与经验。</p>`;
+    return hero + `<div class="pf-chapters">${cards}${challengeCard}</div><p class="pf-note">💡 章节目标与角色档案同步保存；按顺序完成 6 章后获得头衔「港城传说」，全部通关后解锁挑战周目「${esc(cdef.title)}」——达成后获得头衔「${esc(cdef.titleReward)}」与丰厚奖励。特技玩法：骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算特技连击与经验。</p>`;
   }
 
   _profileCollectionHtml() {
@@ -678,7 +678,7 @@ export class GameMenus {
       <div class="pf-sec"><h4>存档槽位</h4><span class="pf-count">当前：槽位 ${eco.slot} / ${SLOT_COUNT}</span></div>
       <div class="pf-slots">${slotCards}</div>
       <div class="pf-hero"><div class="pf-hero-main"><b>本地存档 v${SAVE_VERSION} ${eco.storageOk ? '· 正常' : '· localStorage 不可用（仅本次会话有效）'}</b>
-        <small>存档包含：等级 / 经验 / 技能、金币、车辆与自行车、任务与比赛记录、收集图鉴、成就、章节头衔、服装、设置、最高分${mig}</small></div></div>
+        <small>存档包含：等级 / 经验 / 技能、金币、车辆与自行车、任务与比赛记录、收集图鉴、成就、章节头衔、服装、设置${mig}</small></div></div>
       <div class="pf-sec"><h4>自动备份</h4><span class="pf-count">${bak ? '可恢复' : older.length ? '仅旧备份' : '暂无'}</span></div>
       <div class="pf-hero"><div class="pf-hero-main"><b>${bakTxt}</b>
         <small>每个槽位最多保留 3 份自动备份（最新 → 旧）；每次启动游戏或导入 / 重置存档前会自动保存一份快照，主存档损坏时会按新 → 旧依次尝试回退。</small></div></div>
@@ -700,7 +700,7 @@ export class GameMenus {
         <label class="v2-btn sm ghost" style="cursor:pointer">选择存档文件…<input type="file" id="pf-import-file" accept="application/json,.json" style="display:none" /></label>
       </div>
       <p class="pf-msg" id="pf-save-msg" role="status" hidden></p>
-      <p class="pf-note">⚠️ 导入会覆盖当前槽位（槽位 ${eco.slot}）的角色档案、设置与最高分（导入前建议先导出一份备份）。旧版 pelican_roundabout_profile_v2 存档仅会在槽位 1 首次启动时自动升级到 v${SAVE_VERSION}。</p>`;
+      <p class="pf-note">⚠️ 导入会覆盖当前槽位（槽位 ${eco.slot}）的角色档案与设置（导入前建议先导出一份备份）。旧版 pelican_roundabout_profile_v2 存档仅会在槽位 1 首次启动时自动升级到 v${SAVE_VERSION}。</p>`;
   }
 
   /** Inline status / error line inside the save tab (stays visible even when opened over the pause screen). */
@@ -726,9 +726,9 @@ export class GameMenus {
       g.audio.sfxPowerUp?.('boost');
       g.audio.sfxCash?.();
       g.hud.toast({ title: `技能解锁：${def.name} Lv.${res.level}`, sub: def.perLevel, icon: def.icon, variant: 'combo', duration: 2600 });
-      if (id === 'vitality') g.player.lives = Math.min(g.maxLives(), g.player.lives + 1);
-      g.hud.setMaxLives(g.maxLives());
-      g.hud.setLives(g.player.lives, false);
+      if (id === 'vitality') g.player.hp = Math.min(g.maxHp(), (g.player.hp || 0) + 20);
+      g.hud.setMaxHp(g.maxHp());
+      g.hud.setHp(g.player.hp, g.maxHp(), false);
       g.lastHappyT = g.elapsed;
       this.openProfile('growth');
     } else if (act === 'job-start') {
@@ -828,7 +828,7 @@ export class GameMenus {
   openBail({ fine = 150, stars = 1 } = {}) {
     const g = this.game;
     const can = g.economy.canAfford(fine);
-    this._show('bail', '被警察拘留了！', `通缉 ★${stars} 的鹈鹕被带进了警察局——交保释金可以立刻恢复自由（已花费的分数不受影响）。`, `
+    this._show('bail', '被警察拘留了！', `通缉 ★${stars} 的鹈鹕被带进了警察局——交保释金可以立刻恢复自由（保释金会从金币中扣除）。`, `
       <div class="bail-box">
         <div class="bail-emoji">🚓</div>
         <p>保释金：<b>${fmt(fine)}</b> · 当前金币：<b>${fmt(g.economy.coins)}</b></p>

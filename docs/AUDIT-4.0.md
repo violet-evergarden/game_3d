@@ -575,3 +575,45 @@ flowchart TD
 | 组合极端（200 NPC + 106 车 + 4 警车 + 479 粒子 + 6 灯） | 44.3 | 22.6 | 31.0 | 313 | 1.38 M | 1.32 | 1.37（max 2.1） |
 
 - 说明：本轮复测 `sm.render` CPU 提交 26–27 ms（4.3 为 21.7 ms、4.4 为 23–26 ms），FPS 绝对值受机器热 / 负载影响波动；模拟层（行人 ~1.3–1.6 ms、`_updatePlaying` ~1.1–1.8 ms）与 draw call / 三角面维持既有水平，新特性（改装查表、抽奖即开即用、乘坐时城市更新）未引入可测回归。全部场景 `ERRORS none`。
+
+---
+
+## 4.6 增补（GTA 风格 100 HP、HUD 改版与移除旧道路积分）
+
+> 用户 4.5 上线后提出：「去除旧的道路拿积分的设定 增加人物血量到一百 和 gta 的设定一样 血量 布局也参考 gta」。主会话负责 `Game.js` 核心重构、测试迁移与验证；3 名 DeepSeek-Flash 子代理并行完成健康纯逻辑（health-system-dev）、非 Game 模块积分/爱心清理（score-cleanup-dev）与 GTA HUD/界面改版（gta-hud-dev）。完整清单见 `docs/TODO-4.6.md`（已标记 COMPLETED）。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **84**（删除 `src/game/ScoreSystem.js`，新增 `src/game/Health.js`）、内部依赖边 **254**、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- `Game.js` 由约 3546 行降至 **3467 行**（`_damagePlayer` 统一伤害入口后多处重复扣血代码合并）。
+- 主要改动：`constants.js`（`PLAYER_MAX_HP=100 / VITALITY_HP_PER_LEVEL=20 / SHIELD_MAX=40 / DAMAGE` 表，移除 `MAX_LIVES`）、`Health.js`（新，纯函数 `applyDamage / healHp / grantShield / tickHealth / secondWindRevive / armorRatio / maxHpFor`）、`Progression.js`（`mods().maxHp` 取代 `maxLives`，活力技能每级 +20 HP）、`Game.js`（100 HP 伤害 / 护盾 / 回血 / Second Wind / 新 HUD 状态 / 移除 `this.score` 全部调用）、`HUD.js / GameOver.js / PauseMenu.js / Menu.js / Modals.js / index.html / main.css`（GTA HUD 与界面改版）、`GameMenus.js / InteractionManager.js / Carnival.js / SaveSystem.js / storage.js / DynamicEventManager.js / Stunts.js / Interiors.js / DifficultySystem.js`（旧积分与爱心清理、回血改 HP）；测试 `tests/unit/health.test.js`（新）、`tests/e2e/city46.spec.js`（新）与 5 个既有 e2e 迁移。
+
+### 4.6 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 移除旧「道路拿积分」 | 道路鱼群改为无分值图鉴收集物（图鉴 / `stats.fish` / 少量 EXP，不再加分）；路口发现取消 +20 分与全城 200 分（改为 +6 EXP；全城探索额外 +¥150 / +60 EXP）；特技 / 飞跃 / KO 改为 EXP 与连击提示；删除 `ScoreSystem.js`、`storage.js` 最高分读写、HUD 分数牌 / 最高分 / 发现路口环、Game Over 分数 / 最高分 / 新纪录、暂停分数、主菜单最高分横幅、设置「清除最高分」按钮；`SaveSystem` 导入导出不再读写最高分（旧存档 `best` 字段自动忽略） |
+| 100 HP 健康模型 | 3 颗爱心 → **100 HP**（生命值技能每级 +20，上限 160）；`_damagePlayer` 统一入口：车撞 18 / 重车 28 / 爆炸 45 / 混混 12 / 警车 15 / 施工路障 20；1.8 s 无敌帧；**护盾 40 点吸收池**（先吸收后溢出、耗尽破碎、10 s 过期）；Second Wind 致命伤害保留 1 HP + 3.2 s 无敌（60 s 冷却）；低血量（≤25%）告警与 HUD 红色闪烁；保释 / 重开满血；售货机 +25 HP、棉花糖 +25 HP、室内小吃 +25 HP、大餐回满、沙发 +30 HP；无自动回血 |
+| GTA 风格 HUD | 左下：圆形小地图 + **生命条（绿）+ 护甲条（蓝）**（`#hud-vitals` / `#vital-bars` / `#hp-fill` / `#hp-text` / `#armor-fill` / `#armor-text`）；右上：金钱 `¥`、通缉星级、时间天气（`#hud-status`）；左上：等级 / 经验 + 导航点 + 增益（任务 / 比赛 / 职业追踪仍左侧）；右下：步行「徒手 J」武器芯片 `#weapon-chip` 与骑车 / 驾车速度表 `#speedo` 互斥；深色半透明 GTA 式样式 + 四档响应式布局（桌面 / 平板 / 390×844 / 320×568 / 568×320 横屏）；暂停面板改为等级 / 金币 / 用时；Game Over 改为 WASTED / BUSTED 卡片（坚持时间 / 等级 / 金币 / 击倒）；帮助文案与规则同步 |
+| 清理 | `Stunts.js` / `DynamicEventManager.js` 移除 score 调用；`Interiors` / `Stunts` / `DifficultySystem` 文案更新；`Modals` 移除最高分重置逻辑 |
+
+### 4.6 验证
+
+- **Vitest 单元测试**：18 文件 **175 用例全部通过**（`health.test.js` 22 用例覆盖伤害 / 护盾溢出与破碎 / 无敌帧 / 治疗上限 / 护盾过期 / Second Wind / 护甲比例；`progression.test.js` 更新为 `maxHp` 100→120→160）。
+- **Playwright 端到端**：9 文件 **46 用例全部通过**。新增 `city46.spec.js` 4 用例：GTA HUD 结构与武器 / 速度表切换 + 无旧 score/best/lives DOM + 暂停统计；100 HP 伤害 28→72、无敌帧、护盾 30/40→10、25 破盾溢出 15→57、活力 +20 + 售货机 +25、Second Wind 1 HP + 低血量样式、死亡 → WASTED 卡片字段；无道路积分（鱼只加图鉴 / 记录 / EXP、路口 +EXP + visits、特技 +stunts + EXP、HUD 无「分数 / 最高」）；桌面 1280×800 与 390×844 / 320×568 / 568×320 布局无溢出、雷达 / 生命条 / 武器 / 触控区零重叠。既有 `game / growth / city42 / bugfix43` 断言同步迁移为 HP；`city44` 竖屏断言放宽为「不重叠 + 不越界」。
+- **构建**：`pnpm build` 通过（JS 1,479.51 kB / gzip 458.19 kB、CSS 115.17 kB / gzip 22.99 kB）；子路径构建（`GITHUB_ACTIONS=true GITHUB_REPOSITORY=pelican-test/pelican-roundabout`）通过，前缀 `/pelican-roundabout/` 正确。
+- **浏览器探针 / 截图**：桌面、低血量 + 护盾、WASTED 结算、390×844 移动端截图均无 console error / pageerror；新增 `visual-hud-gta.jpg`、`visual-hud-gta-shield.jpg`、`visual-hud-lowhp.jpg`、`visual-hud-mobile.jpg`、`visual-wasted.jpg`。
+
+### 4.6 压力复测（`tests/tools/stress.mjs`，最终 4.6 构建，headless Chromium 1440×900，high 档）
+
+| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 39.6 | 25.3 | 27.5 | 425 | 1.56 M | 0.99 | 0.78（max 2.9） |
+| 100 辆车（105 车） | 40.9 | 24.4 | 27.3 | 458 | 1.69 M | 1.18 | 1.32（max 4.1） |
+| 200 个 NPC | 39.2 | 25.5 | 27.8 | 414 | 1.69 M | 1.10 | 0.78（max 2.8） |
+| 500 动态对象（Instanced） | 42.1 | 23.7 | 27.2 | 435 | 1.61 M | — | — |
+| 5 星通缉 5 警车 | 37.6 | 26.6 | 42.4 | 409 | 1.61 M | — | — |
+| 480 粒子持续 | 33.9 | 29.5 | 56.8 | 388 | 1.60 M | — | — |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 476 粒子 + 6 灯） | 47.7 | 21.0 | 31.2 | 321 | 1.41 M | 1.94 | 1.97（max 4.2） |
+
+- 结论：本轮 `sm.render` CPU 提交回到 ~21.9 ms（基线），draw call / 三角面与 4.5 持平（略降）；新的 HUD 更新（生命 / 护甲条缓存）与 `Health` 纯函数、`_damagePlayer` 未引入可测开销；全部场景 `ERRORS none`。

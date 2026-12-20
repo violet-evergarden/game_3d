@@ -100,7 +100,6 @@ export class StuntManager {
     st.trickBestCombo = Math.max(num(st.trickBestCombo), res.tricks);
     this.records.trickScore = num(this.records.trickScore) + res.points;
     this.eco.save();
-    g.score?.addStunt(res.points);
     g.achievements?.notify('stunt', res.tricks);
     if (res.spins) g.achievements?.notify('stuntSpin', res.spins);
     if (res.flips) g.achievements?.notify('stuntFlip', res.flips);
@@ -113,9 +112,9 @@ export class StuntManager {
     g.effects?.burst?.(pos, { count: 8 + res.tricks * 5, colors: [0xffe066, 0xff9a3c, 0xffffff], speed: [1.6, 4], up: 3.4, size: [0.12, 0.28], life: [0.35, 0.7], gravity: 5, radius: 0.5 });
     g.cameraCtrl?.addShake?.(0.12 + 0.05 * res.tricks);
     g.lastHappyT = g.elapsed;
-    g._floaterWorld?.({ text: res.label, sub: `+${res.points} 分 · +${res.xp} EXP`, variant: 'bonus', world: g._v.hit.set(p.x, gy + 1.9, p.z), lift: 1.5 });
+    g._floaterWorld?.({ text: res.label, sub: `+${res.xp} EXP${res.tricks >= 2 ? ` · 连击 ×${res.tricks}` : ''}`, variant: 'bonus', world: g._v.hit.set(p.x, gy + 1.9, p.z), lift: 1.5 });
     if (res.tricks >= 2) {
-      g.hud?.toast({ title: `特技连击 ×${res.tricks}！`, sub: `${res.label} · +${res.points} 分`, icon: 'bolt', variant: 'combo', duration: 1900 });
+      g.hud?.toast({ title: `特技连击 ×${res.tricks}！`, sub: `${res.label} · +${res.xp} EXP`, icon: 'bolt', variant: 'combo', duration: 1900 });
     }
     return res;
   }
@@ -167,6 +166,6 @@ export class StuntManager {
   hintOnce() {
     if (this._tipShown) return;
     this._tipShown = true;
-    this.game.hud?.toast({ title: '特技提示', sub: '骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算分数与经验；沙滩 / 码头 / 球场的飞坡能跳得更高', icon: 'bolt', variant: 'info', duration: 3200 });
+    this.game.hud?.toast({ title: '特技提示', sub: '骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算经验与连击；沙滩 / 码头 / 球场的飞坡能跳得更高', icon: 'bolt', variant: 'info', duration: 3200 });
   }
 }

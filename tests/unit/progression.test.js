@@ -72,13 +72,32 @@ describe('Progression', () => {
     p.unlock('vitality');
     expect(p.unlock('secondWind').ok).toBe(true);
     expect(p.mods().secondWind).toBe(true);
-    // vitality raises max lives
-    expect(p.mods().maxLives).toBe(4);
+    // vitality raises max HP: +20 HP per level (100 base → 120 at Lv.1)
+    expect(p.mods().maxHp).toBe(120);
+    expect(p.mods().maxLives).toBeUndefined();
     // run to lv3 / maxed
     p.unlock('run'); p.unlock('run');
     expect(p.skillLevel('run')).toBe(3);
     expect(p.unlockRequirement('run')).toBe('已满级');
     expect(eco.saves).toBeGreaterThanOrEqual(5);
+  });
+
+  it('vitality skill grants +20 max HP per level (100 → 160 HP at Lv.3)', () => {
+    const eco = makeEco();
+    const p = new Progression(eco);
+    expect(p.mods().maxHp).toBe(100);
+    p.grantSkillPoints(5);
+    expect(p.unlock('vitality').ok).toBe(true);
+    expect(p.mods().maxHp).toBe(120);
+    p.unlock('vitality');
+    p.unlock('vitality');
+    expect(p.skillLevel('vitality')).toBe(3);
+    expect(p.mods().maxHp).toBe(160);
+    expect(p.unlock('vitality').ok).toBe(false); // max level 3
+    // skill copy references HP rather than hearts
+    expect(SKILL_BY_ID.vitality.desc).toContain('+20 HP');
+    expect(SKILL_BY_ID.vitality.perLevel).toBe('生命上限 +20 HP');
+    expect(SKILL_BY_ID.secondWind.desc).toContain('1 点生命');
   });
 
   it('every skill in the tree has valid metadata', () => {
