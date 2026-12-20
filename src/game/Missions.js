@@ -333,6 +333,9 @@ export class MissionSystem {
     else this.game.effects.confetti?.(fxPos);
   }
 
+  /** Public failure hook (e.g. being arrested by the police cancels the active mission). */
+  fail(reason) { this._fail(reason); }
+
   _fail(reason) {
     const rt = this.active;
     if (!rt) return;

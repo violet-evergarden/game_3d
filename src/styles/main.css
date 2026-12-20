@@ -70,6 +70,7 @@ button:focus-visible {
   position: fixed;
   inset: 0;
   overflow: hidden;
+  overflow: clip; /* 4.3: never let focus/scrollIntoView scroll the whole stage (fixed children would shift) */
   isolation: isolate;
 }
 
@@ -4449,3 +4450,22 @@ kbd.wide {
 .wp-chip b { color: #fff; }
 .wp-chip i { font-style: normal; opacity: 0.6; font-size: 10px; margin-left: 2px; }
 .job-tracker .mt-cat { background: var(--rt-color, #facc15); }
+
+/* ====================== 4.3 save inline message & compact landscape pause ====================== */
+.pf-msg { margin: 6px 0 0; font-size: 11.5px; font-weight: 800; color: #a7f3c0; line-height: 1.45; }
+.pf-msg.err { color: #ffb4a8; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .overlay { align-items: flex-start; padding: 22px 14px 10px; }
+  .pause-card { padding-top: 22px; padding-bottom: 10px; }
+  .pause-head { margin-bottom: 5px; }
+  .card-mascot { width: 34px; height: 34px; }
+  .pause-head h2 { font-size: 18px; }
+  .pause-stats { padding: 4px 4px; margin-bottom: 6px; }
+  .pause-stats b { font-size: 15px; }
+  .pause-actions { gap: 5px; margin-bottom: 6px; }
+  .pause-actions .btn-primary { height: 38px; font-size: 15px; }
+  .pause-row { gap: 6px; }
+  .pause-row .btn { height: 32px; font-size: 12.5px; border-width: 2px; }
+  .pause-sound { padding-top: 6px; gap: 5px; }
+  .sound-toggle { height: 28px; font-size: 11px; }
+}

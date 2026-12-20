@@ -82,6 +82,43 @@ export class DynamicEventManager {
     this.autoSpawn = true;
     this.stats = { spawned: 0, completed: 0, expired: 0, byType: {} };
     this._mats = null;
+    // 4.3: pooled point lights permanently in the scene (intensity 0 when idle) so festival / fire
+    // events never add or remove lights — the scene light count stays constant (no shader recompiles).
+    this._lightPool = [];
+    this._lightBusy = [];
+    for (let i = 0; i < 2; i++) {
+      const l = new THREE.PointLight(0xffffff, 0, 22, 1.5);
+      l.position.set(0, -200, 0);
+      game.sm.scene.add(l);
+      this._lightPool.push(l);
+      this._lightBusy.push(false);
+    }
+  }
+
+  /** Borrow a pooled event point light (returns null if both are in use). */
+  _acquireLight(color, intensity, distance, decay, x, y, z) {
+    for (let i = 0; i < this._lightPool.length; i++) {
+      if (this._lightBusy[i]) continue;
+      const l = this._lightPool[i];
+      this._lightBusy[i] = true;
+      l.color.set(color);
+      l.intensity = intensity;
+      l.distance = distance;
+      l.decay = decay;
+      l.position.set(x, y, z);
+      return l;
+    }
+    return null;
+  }
+
+  /** Return a pooled event light (kept in the scene at intensity 0). */
+  _releaseLight(light) {
+    if (!light) return;
+    const i = this._lightPool.indexOf(light);
+    if (i < 0) return;
+    light.intensity = 0;
+    light.position.set(0, -200, 0);
+    this._lightBusy[i] = false;
   }
 
   reset() {
@@ -461,9 +498,7 @@ export class DynamicEventManager {
           const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05, toneMapped: false, color: new THREE.Color(1.2, 1.2, 1.2), side: THREE.DoubleSide }));
           sign.position.set(0, 3.7, -5.35);
           grp.add(sign);
-          const light = new THREE.PointLight(0xffd08a, 6, 22, 1.5);
-          light.position.set(0, 3.2, -2.0);
-          grp.add(light);
+          const light = self._acquireLight(0xffd08a, 6, 22, 1.5, spot.x, gy + 3.2, spot.z - 2.0);
           self._addMesh(grp);
           ev.data = { group: grp, light, t: 0, fun: 0, joined: false, confettiT: 0, rewardT: 0 };
           g.npcSchedule?.setFestival(spot.x, spot.z, 9, true);
@@ -500,8 +535,9 @@ export class DynamicEventManager {
         },
         cleanup(ev) {
           const d = ev.data || {};
+          self._releaseLight(d.light);
+          d.light = null;
           self._removeMesh(d.group);
-          d.group?.traverse?.((o) => { if (o.isLight) o.dispose?.(); });
           self.game.npcSchedule?.setFestival(0, 0, 0, false);
         },
       },
@@ -523,9 +559,7 @@ export class DynamicEventManager {
           b.addCylinder(0.38, 0.38, 1.0, mat(0x3f4a5c), { pos: [-1.0, 0.5, 0.3], segments: 10 });
           b.addBox(0.22, 0.7, 0.22, mat(0x1f2530), { pos: [0.3, 1.2, 0.2] });
           grp.add(b.build({ castShadow: true, receiveShadow: false, name: 'FireWreck' }));
-          const light = new THREE.PointLight(0xff7a1a, 9, 20, 1.6);
-          light.position.set(0, 1.6, 0);
-          grp.add(light);
+          const light = self._acquireLight(0xff7a1a, 9, 20, 1.6, spot.x, gy + 1.6, spot.z);
           self._addMesh(grp);
           const obstacle = g.traffic.registerObstacle(spot.laneX, spot.laneZ, 3.0, 30, { edge: spot.edge, s: spot.s, kind: 'fire' });
           const d = { group: grp, light, obstacle, state: 'burning', smokeT: 0, t: 0, units: [], extinguish: 0 };
@@ -537,14 +571,14 @@ export class DynamicEventManager {
             onScene: (u, step) => {
               const d = ev.data;
               d.extinguish = Math.min(1, d.extinguish + step / 3.2);
-              d.light.intensity = 9 * (1 - d.extinguish) + 1.2;
+              if (d.light) d.light.intensity = 9 * (1 - d.extinguish) + 1.2;
               if (ev.near) {
                 const fx = Math.sin(u.car.yaw), fz = Math.cos(u.car.yaw);
                 g.effects.burst(g._v.hit.set(u.car.x + fx * (u.car.halfLength + 1.2), 1.2, u.car.z + fz * (u.car.halfLength + 1.2)), { count: 2, colors: [0x7be8ff, 0xffffff, 0xbfeaff], speed: [1.5, 3], up: 1.2, size: [0.12, 0.22], life: [0.3, 0.5], gravity: 5, radius: 0.3 });
               }
             },
             onDone: () => {
-              d.light.intensity = 0;
+              if (d.light) d.light.intensity = 0;
               self.finish(ev, 'done');
               g.hud.toast({ title: '火已扑灭！', sub: '消防车收拾水带准备归队', icon: 'check', variant: 'combo', duration: 2000 });
             },
@@ -570,10 +604,12 @@ export class DynamicEventManager {
             for (let i = 0; i < 2; i++) g.effects.flame(g._v.hit.set(ev.x + (Math.random() - 0.5) * 0.9, gy + 0.7 + Math.random() * 0.4, ev.z + (Math.random() - 0.5) * 0.8));
             if (Math.random() < 0.6) g.effects.smoke(g._v.hit.set(ev.x, gy + 1.6, ev.z), 0x374151, 0.6);
           }
-          d.light.intensity = 8 + Math.sin(d.t * 17) * 2;
+          if (d.light) d.light.intensity = 8 + Math.sin(d.t * 17) * 2;
         },
         cleanup(ev) {
           const d = ev.data || {};
+          self._releaseLight(d.light);
+          d.light = null;
           self._removeMesh(d.group);
           if (d.obstacle) self.game.traffic.clearObstacle(d.obstacle);
         },

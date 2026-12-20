@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { GeometryBatch } from '../utils/three.js';
 import { makeRoundedSignTexture } from '../scene/textures.js';
 import { groundHeightAt, isCityWalkable } from './walkArea.js';
-import { MAX_LIVES } from './constants.js';
 
 /**
  * Pelican City 3.0 — InteractionManager
@@ -303,8 +302,9 @@ export class InteractionManager {
       return false;
     }
     this.stats.sodas++;
-    if (p.lives < MAX_LIVES) {
-      p.lives = Math.min(MAX_LIVES, p.lives + 1);
+    const maxLives = g.maxLives ? g.maxLives() : 3;
+    if (p.lives < maxLives) {
+      p.lives = Math.min(maxLives, p.lives + 1);
       g.hud.setLives(p.lives, false);
       g.audio.sfxEat();
       g.hud.toast({ title: `咕咚咕咚～ ${v.name}！`, sub: `+1 ❤ · -¥8`, icon: 'heart', variant: 'shield', duration: 1600 });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GeometryBatch } from '../utils/three.js';
+import { GeometryBatch, mergeStaticMeshes } from '../utils/three.js';
 
 /**
  * Pelican City Ride 4.2 — 海滨嘉年华 (beach carnival).
@@ -35,7 +35,7 @@ export class Carnival {
     this.wheelAngle = 0.35;
     this.wheelSpeed = 0.24; // rad/s → one revolution ≈ 26 s
     this.carouselAngle = 0;
-    this.gondolas = [];
+    this.gondolaCount = CARNIVAL.ferris.count;
     this.rider = null; // { id, t, dur, gondola, exit }
     this._build();
   }
@@ -139,29 +139,55 @@ export class Carnival {
     this.wheelGroup.position.set(f.x, f.hubY, f.z);
     this.group.add(this.wheelGroup);
 
-    // gondolas (open-air cabins that hang upright from the rim)
+    // gondolas (open-air cabins hanging upright from the rim) share one geometry per material
+    // bucket and are drawn as InstancedMeshes: 10 cabins × 4 materials (40 meshes) → 8 draw calls.
     const gColors = [red, yellow, teal, pink, blue];
-    for (let k = 0; k < N; k++) {
-      const col = gColors[k % gColors.length];
-      const gb = new GeometryBatch();
-      gb.addBeam(V(0, 0, 0), V(0, -1.05, 0), 0.06, frame);
+    const gf = new GeometryBatch();
+    const gw = new GeometryBatch();
+    const gc = new GeometryBatch();
+    const gcols = gColors.map(() => new GeometryBatch());
+    gf.addBeam(V(0, 0, 0), V(0, -1.05, 0), 0.06, frame);
+    for (const [cx, cz] of [[-0.68, -0.58], [-0.68, 0.58], [0.68, -0.58], [0.68, 0.58]]) {
+      gf.addBox(0.08, 1.15, 0.08, frame, { pos: [cx, -1.8, cz] });
+    }
+    gw.addBox(1.5, 0.1, 1.3, wood, { pos: [0, -2.4, 0] });
+    gw.addBox(0.34, 0.08, 1.14, wood, { pos: [0.46, -1.98, 0] });
+    gc.addBox(0.08, 0.34, 1.3, cream, { pos: [-0.71, -2.2, 0] });
+    gColors.forEach((col, ci) => {
+      const gb = gcols[ci];
       gb.addBox(1.5, 0.1, 1.3, col, { pos: [0, -1.12, 0] });
       gb.add(new THREE.ConeGeometry(1.05, 0.42, 4), col, { pos: [0, -0.86, 0], rot: [0, Math.PI / 4, 0] });
-      // floor + low walls + corner posts
-      gb.addBox(1.5, 0.1, 1.3, wood, { pos: [0, -2.4, 0] });
       gb.addBox(1.5, 0.34, 0.08, col, { pos: [0, -2.2, 0.61] });
       gb.addBox(1.5, 0.34, 0.08, col, { pos: [0, -2.2, -0.61] });
       gb.addBox(0.08, 0.9, 1.3, col, { pos: [0.71, -1.88, 0] });
-      gb.addBox(0.08, 0.34, 1.3, cream, { pos: [-0.71, -2.2, 0] });
-      for (const [cx, cz] of [[-0.68, -0.58], [-0.68, 0.58], [0.68, -0.58], [0.68, 0.58]]) {
-        gb.addBox(0.08, 1.15, 0.08, frame, { pos: [cx, -1.8, cz] });
-      }
-      // bench + cushion
-      gb.addBox(0.34, 0.08, 1.14, wood, { pos: [0.46, -1.98, 0] });
       gb.addBox(0.08, 0.42, 1.14, col, { pos: [0.64, -1.7, 0] });
-      const gd = gb.build({ castShadow: true, receiveShadow: false, name: `Gondola_${k}` });
-      this.gondolas.push(gd);
-      this.group.add(gd);
+    });
+    const batchGeo = (b) => b.build({ castShadow: false, receiveShadow: false, name: 'gondolaPart' }).children[0].geometry;
+    this._gondolaMeshes = [];
+    this._gondolaCount = N;
+    this._gondolaM = Array.from({ length: N }, () => new THREE.Matrix4());
+    this._gondolaP = new THREE.Vector3();
+    this._gondolaQ = new THREE.Quaternion();
+    this._gondolaE = new THREE.Euler();
+    this._gondolaS = new THREE.Vector3(1, 1, 1);
+    const mkGondolaInstances = (geo, mat, slots) => {
+      const im = new THREE.InstancedMesh(geo, mat, slots.length);
+      im.name = 'Gondolas';
+      im.castShadow = true;
+      im.receiveShadow = false;
+      im.frustumCulled = false; // cabins circle a 15 m wheel — skip stale bounding-sphere culling
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.group.add(im);
+      this._gondolaMeshes.push({ mesh: im, slots });
+    };
+    const allSlots = Array.from({ length: N }, (_, k) => k);
+    mkGondolaInstances(batchGeo(gf), frame, allSlots);
+    mkGondolaInstances(batchGeo(gw), wood, allSlots);
+    mkGondolaInstances(batchGeo(gc), cream, allSlots);
+    for (let ci = 0; ci < gColors.length; ci++) {
+      const slots = [];
+      for (let k = ci; k < N; k += gColors.length) slots.push(k);
+      mkGondolaInstances(batchGeo(gcols[ci]), gColors[ci], slots);
     }
 
     /* ------------------------------- Carousel ------------------------------- */
@@ -298,9 +324,13 @@ export class Carnival {
     // slanted side pennants on the ferris legs for a bit of extra colour
     const fb = new GeometryBatch();
     for (const sz of [1.2, 2.4, 3.4]) {
-      fb.addBox(0.05, 0.36, 0.7, flagCols[sz % flagCols.length], { pos: [f.x - 3.02, 2.4 + sz * 0.5, f.z - 4.4 + sz * 0.9] });
+      fb.addBox(0.05, 0.36, 0.7, flagCols[Math.floor(sz) % flagCols.length], { pos: [f.x - 3.02, 2.4 + sz * 0.5, f.z - 4.4 + sz * 0.9] });
     }
     this.group.add(fb.build({ castShadow: false, receiveShadow: false, name: 'CarnivalFlags' }));
+
+    // 4.3: collapse all static carnival props into one mesh per material (wheel & carousel stay animated,
+    // gondolas are InstancedMeshes so they are skipped automatically).
+    mergeStaticMeshes(this.group, { exclude: new Set([this.wheelGroup, this.carouselRot]), name: 'CarnivalStatic' });
 
     this._updateGondolas(0);
   }
@@ -324,18 +354,24 @@ export class Carnival {
 
   _updateGondolas(time) {
     const f = CARNIVAL.ferris;
-    const n = this.gondolas.length;
+    const n = this._gondolaCount || CARNIVAL.ferris.count;
+    if (!this._gondolaMeshes) return;
     const step = TAU / n;
     for (let i = 0; i < n; i++) {
       const th = this.wheelAngle + i * step;
-      const gd = this.gondolas[i];
-      gd.position.set(f.x, f.hubY + Math.cos(th) * f.radius, f.z + Math.sin(th) * f.radius);
-      gd.rotation.z = Math.sin((time || 0) * 1.5 + i) * 0.035; // gentle sway
+      this._gondolaP.set(f.x, f.hubY + Math.cos(th) * f.radius, f.z + Math.sin(th) * f.radius);
+      this._gondolaE.set(0, 0, Math.sin((time || 0) * 1.5 + i) * 0.035); // gentle sway
+      this._gondolaQ.setFromEuler(this._gondolaE);
+      this._gondolaM[i].compose(this._gondolaP, this._gondolaQ, this._gondolaS);
+    }
+    for (const { mesh, slots } of this._gondolaMeshes) {
+      for (let si = 0; si < slots.length; si++) mesh.setMatrixAt(si, this._gondolaM[slots[si]]);
+      mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
   _nearestBottomGondola() {
-    const n = this.gondolas.length;
+    const n = this._gondolaCount || CARNIVAL.ferris.count;
     const step = TAU / n;
     let bestK = 0;
     let bestD = Infinity;
@@ -457,7 +493,7 @@ export class Carnival {
     const f = CARNIVAL.ferris;
     const c = CARNIVAL.carousel;
     if (ride.id === 'ferris') {
-      const n = this.gondolas.length;
+      const n = this._gondolaCount || CARNIVAL.ferris.count;
       const step = TAU / n;
       const th = this.wheelAngle + ride.gondola * step;
       const rimY = f.hubY + Math.cos(th) * f.radius;

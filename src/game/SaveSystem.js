@@ -79,7 +79,7 @@ export class SaveSystem {
     g.menus?.close?.();
     if (g.state === 'MENU') g.menu?.sync?.(g.settings, g.score?.best ?? 0);
     g._syncSettingsUI?.();
-    if (g.state === 'PLAYING' || g.state === 'PAUSED') g.startRun(); // clean fresh run with the restored profile
+    if (g.state === 'PLAYING' || g.state === 'PAUSED') g.startRun(true); // force a clean fresh run with the restored profile
   }
 
   /** Trigger a browser download of the save file. Returns the generated filename. */

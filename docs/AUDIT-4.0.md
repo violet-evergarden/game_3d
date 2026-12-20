@@ -407,3 +407,73 @@ flowchart TD
 | 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 46.8 | 21.4 ms | 28.7 ms | 308 | 1.40 M | `_updatePlaying` 1.48 ms（max 2.7） |
 
 - 结论：4.2 新增的章节轮询（0.4 s 一次，纯对象读取，均摊 <0.01 ms）、特技 / 坡道检测（O(3)）、嘉年华更新（旋转矩阵 + 灯光强度）与自动备份（仅存档时）未造成可测的每帧回归；常驻代价主要是嘉年华 + 坡道带来的约 13 个 draw call。所有场景 `ERRORS none`。headless FPS 绝对值较 4.1 波动属机器 / 渲染提交噪声（`sm.render` 仍占约 20 ms）。
+
+---
+
+## 4.3 增补（Bug 狩猎与性能优化）
+
+> 由主会话 + 3 名 DeepSeek-Flash 审查员（core-bug-hunter / perf-optimizer / ux-bug-hunter）分头审计，所有发现均经源码核实后修复并补回归测试。完整清单见 `docs/TODO-4.3.md`。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **81**、内部依赖边 **242**、循环依赖 **0**、自环 **0**、无法解析导入 **0**（`InteractionManager` 移除多余的 `MAX_LIVES` 导入）。
+- 新增测试文件：`tests/e2e/bugfix43.spec.js`（7 用例）；`tests/unit/saveData.test.js` 增补旧档迁移 / 归一化用例。
+- 无新增模块；`Game.js` 仍约 3590 行（架构拆分继续留在 4.4 候选）。
+
+### 4.3 修复清单（按严重度）
+
+| # | 严重度 | 问题 | 位置 | 修复 |
+| --- | --- | --- | --- | --- |
+| 1 | 高 | 章节主线实际无法推进：`records.bikeDist / driveDist / airTime`（及 `walkDist`）只有定义与读取，运行时从未写入 → 第 1 章「骑行 50 米」恒为 0 | `game/Game.js` `_updateGrowth` | 每 0.3 s 结算累加并持久化（与 `bestSpeed` 合并保存） |
+| 2 | 高 | 路口发现写入 `stats.visited`，章节 / 成就读取 `stats.visits` → 第 2 章「发现 8 个路口」永不可完成、`exp_cross10/53` 失真；且每局重复发奖 | `game/Game.js`、`game/saveData.js`、`game/Achievements.js` | 统一写 `stats.visits` 数字键；`normalizeProfile` 折叠旧 `stats.visited` 并校验数值字段；`startRun` 恢复已发现路口到 `p.visited`；成就只统计数字键 |
+| 3 | 高 | 保释弹窗可被 Esc / P / Enter / ✕ / 遮罩关闭 → `GAME_OVER` 无界面软锁（触屏只能刷新） | `ui/GameMenus.js`、`game/Game.js` | 保释态隐藏关闭按钮并忽略遮罩 / 关闭 / Esc / P / Enter，只能通过明确按钮选择 |
+| 4 | 高 | 游玩中导入 / 恢复备份时 `startRun()` 被 PLAYING 守卫吞掉，旧局状态残留 | `game/SaveSystem.js`、`game/Game.js` | `startRun(force = false)`；导入 / 恢复统一 `startRun(true)`（含 PAUSED 入口） |
+| 5 | 高 | 汽车赛 / 自行车赛直接覆盖玩家当前载具（旧车 `parked` 永久 `taken` 冻结、旧单车丢失） | `game/RaceManager.js` | 未保留自有载具时先 `_exitCar / _dismountBike` 再发借用载具 |
+| 6 | 高 | `PoliceSystem.reset` 边遍历边 `splice`，2 辆以上警车 / 路障漏清理 | `game/PoliceSystem.js` | 遍历数组副本 |
+| 7 | 中高 | 被逮捕保释后逃脱类任务（`escape`）因通缉归零自动完成并发放 +¥520 | `game/Game.js` `_bailOut`、`game/Missions.js` | 保释时 `missions.fail(...)` 明确失败（新增公开 `fail()`） |
+| 8 | 中 | 设置弹窗持有过期 `settings` 引用，菜单 / 暂停页音频开关被静默回滚 | `game/Game.js` `_syncSettingsUI` | 同步 `modals.settings = this.settings` |
+| 9 | 中 | 嘉年华乘坐期间冲刺 / 出拳泄漏（高空命中地面目标、冲刺计时冻结、出拳按钮可见） | `game/Game.js`、`ui/HUD.js` | `tryBoost` / `tryAttack` 加 `p.ride` 守卫；`HUD.setPunchVisible(false)` 乘坐隐藏、下船恢复 |
+| 10 | 中 | 档案面板全局 keydown 不忽略输入框 / 修饰键（存档文本框输入 `k/m` 关面板） | `ui/GameMenus.js` | 输入焦点与 Ctrl/Cmd/Alt 忽略 |
+| 11 | 中 | 暂停 / 回首页 / Game Over 引擎循环声不停 | `game/Game.js` | 三处补 `setEngine(false, ...)` |
+| 12 | 中 | 档案面板动态字符串（`chapters.title` 等）未转义即拼入 `innerHTML`；导出 JSON 原样进 `<textarea>` | `ui/GameMenus.js` | 新增 `esc()`；textarea 内容转义后 `.value` 仍为原始 JSON；未知车型兜底 |
+| 13 | 中 | 导入失败先关面板且 toast 被暂停层遮挡；暂停中从档案开始比赛 / 接单必失败 | `ui/GameMenus.js` | 内联 `#pf-save-msg` 报错且面板不关闭；开始比赛 / 接单前 `resumeRun()` |
+| 14 | 中 | 骑行雷达点击反算量程 46 m vs 绘制 58 m（偏差约 21%） | `game/Game.js`、`ui/Radar.js` | 统一 `_radarRange(mode)`：步行 46 / 骑行 58 / 驾车 80 |
+| 15 | 中 | 回首页未清 `p.inside` / `interiors.leave()`，室内与外泄灯光残留 | `game/Game.js` `_enterMenu` | 清空并离开室内 |
+| 16 | 中 | 售货机回血按基础 3 心截断，无视生命值技能 | `game/InteractionManager.js` | 使用 `g.maxLives()` |
+| 17 | 中低 | 小鱼只写 `records.fish`，`stats.fish` 恒为 0（图鉴 / 收集进度漏算） | `game/Game.js` `_collectPickups` | 小鱼累加 `stats.fish` |
+| 18 | 中低 | 火灾事件池化灯为空时 `d.light.intensity` 解引用 | `game/DynamicEventManager.js` | 三处补 `if (d.light)` |
+| 19 | 低 | 4.2 嘉年华侧旗 `flagCols[小数 % len]` 恒 `undefined`（三面旗全白） | `scene/Carnival.js` | `Math.floor(sz) % len` |
+| 20 | 低 | 矮横屏（568×320）暂停菜单溢出；焦点滚动 `#app` 导致全部固定子元素偏移 -12% | `styles/main.css`、`game/Game.js` | 紧凑横屏规则 + 遮罩顶部对齐；`#app { overflow: clip }` + scroll 复位兜底 |
+
+### 4.3 性能优化
+
+| 优化 | 位置 | 结果 |
+| --- | --- | --- |
+| 行人车辆检测改 8 m 数值分桶（>12 车） | `scene/Pedestrians.js` | 100 车场景 O(NPC×105) → 2×2 格查表 |
+| 行人分离力 / 搭话从 O(N²) 全表扫描改为 4 m NPC 空间网格 3×3 邻格 | `scene/Pedestrians.js` | 200 NPC 时每帧约省 2×28k 次迭代 |
+| 隐藏 / 载客 NPC 零矩阵只写一次；移除无主 `_last/_commit` 分配 | `scene/Pedestrians.js` | 夜间 ~90 隐藏 NPC 不再每帧重写 10+ 矩阵 |
+| `TrafficManager._pedBuckets` 数值键 | `game/TrafficManager.js` | 去掉每帧 ~200 次模板字符串分配 |
+| 室内共享 2 盏点光（进入定位 / 离开归零）+ 事件 2 盏池化点光（festival / fire 借用归还） | `scene/Interiors.js`、`game/DynamicEventManager.js` | 场景点光恒为 4 盏，进出室内 / 节日 / 火灾不再触发全场景着色器重编译 |
+| 摩天轮 10 吊舱 → 8 个 InstancedMesh（3 通用材质 + 5 颜色各 2 实例），复用临时矩阵 | `scene/Carnival.js` | 40 Mesh（+40 阴影）→ 8 实例化绘制 |
+| 坡道 3×6 → 6 Mesh；嘉年华静态设施按材质合并（排除转轮 / 木马 / 吊舱） | `scene/StuntRamps.js`、`scene/Carnival.js` | 嘉年华组 44 静态 Mesh + 8 实例化吊舱；坡道 6 Mesh |
+
+### 4.3 验证
+
+- **Vitest 单元测试**：12 文件 **73 用例全部通过**（`saveData.test.js` 新增旧 `stats.visited` 折叠 + 数值字段归一化用例）。
+- **Playwright 端到端**：6 文件 **34 用例全部通过**。新增 `tests/e2e/bugfix43.spec.js` 7 用例：保释弹窗不可关闭；游玩中导入 / 恢复强制重开 + 骑乘取消 + 文本框输入 `k/m`；设置对象同步 + 乘坐输入拦截 / 按钮恢复；真实按住 W 骑行 / 经过路口 → `records.bikeDist`、`stats.visits` 落盘与章节进度、新局恢复不重复发奖；HTML 注入转义 / 导出 JSON 可解析 / 内联导入报错 / 暂停开赛恢复 / 骑行雷达量程 / 568×320 横屏布局；汽车赛泊旧车 + 自行车赛放回旧车 + `police.reset` 清空 + 保释失败任务 + 售货机上限 + 小鱼统计 + 点光恒 4 并复用释放 + 吊舱 8 实例 / 坡道 6 Mesh；引擎循环声停止。既有 `growth.spec.js` 非法导入断言同步为面板内联错误。
+- **浏览器探针**：室内灯位 / 强度、festival / fire 池化灯借还、隐藏行人矩阵归零、摩天轮吊舱实例矩阵（8 组，count 10/10/10/2×5）与改装后截图目视一致，全程无 console error / pageerror。
+- **构建**：`pnpm build` 通过（JS 1,445.81 kB / gzip 445.95 kB、CSS 89.67 kB / gzip 18.42 kB、index.html 32.07 kB / gzip 8.88 kB）；子路径构建（`GITHUB_ACTIONS=true GITHUB_REPOSITORY=pelican-test/pelican-roundabout`）通过，前缀 `/pelican-roundabout/` 正确。
+
+### 4.3 压力复测（`tests/tools/stress.mjs`，最终 4.3 构建，headless Chromium 1440×900，high 档）
+
+| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 39.6 | 25.3 | 28.9 | 427 | 1.58 M | **0.95**（4.2: 2.94，−68%） | **0.77**（max 3.4；4.2: 0.92） |
+| 100 辆车（105 车） | 35.6 | 28.1 | 31.3 | 461 | 1.70 M | **1.30**（4.2: 3.91，−67%） | **1.49**（max 4.8；4.2: 1.76） |
+| 200 个 NPC | 37.6 | 26.6 | 29.9 | 414 | 1.69 M | **1.31**（4.2: 3.41，−62%） | 0.89（max 3.3） |
+| 500 动态对象（Instanced） | 37.0 | 27.0 | 29.5 | 441 | 1.63 M | — | — |
+| 5 星通缉 4 警车 | 35.0 | 28.6 | 59.3 | 402 | 1.61 M | — | — |
+| 480 粒子持续 | 33.8 | 29.6 | 32.0 | 395 | 1.62 M | — | — |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 47.5 | 21.0 | 28.4 | 317 | 1.39 M | **1.15**（4.2: 3.13，−63%） | **1.23**（max 3.0；4.2: 1.48） |
+
+- 结论：行人模拟由最大 JS 热区降为一般量级（200 NPC 从 3.41 ms 降至 1.31 ms），`_updatePlaying` 基线 0.77 ms；渲染提交（`sm.render` ~17–23 ms）仍为首要瓶颈。点光池化消除了室内 / 事件切换时的着色器重编译卡顿（4 盏常驻点光对三角面 / FPS 无可测影响）。全部场景 `ERRORS none`。

@@ -13,6 +13,8 @@ import { iconSvg } from './icons.js';
 
 const fmt = (n) => `¥${Math.floor(n)}`;
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+/** Escape dynamic strings before interpolating them into innerHTML. */
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
  * 2.0 modal UI: mission board, outfit boutique, garage/car shop/upgrades,
@@ -26,6 +28,16 @@ export class GameMenus {
     this._arcadeRaf = 0;
     this._arcadeState = null;
     this._onKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      const typing = Boolean(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
+      if (typing && e.code !== 'Escape') return;
+      if (e.code === 'Escape' && this.kind === 'bail') {
+        // The bail dialog must be answered explicitly (pay / retry / home); never let Esc dismiss it.
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (this.kind === 'arcade' && (e.code === 'Space' || e.code === 'Enter')) {
         e.preventDefault();
         e.stopPropagation();
@@ -59,8 +71,11 @@ export class GameMenus {
     this.subEl = el.querySelector('#v2-sub');
     this.coinsEl = el.querySelector('#v2-coins');
     this.bodyEl = el.querySelector('#v2-body');
-    el.addEventListener('click', (e) => { if (e.target === el) this.close(); });
-    el.querySelector('.v2-close').addEventListener('click', () => this.close());
+    el.addEventListener('click', (e) => { if (e.target === el && this.kind !== 'bail') this.close(); });
+    el.querySelector('.v2-close').addEventListener('click', () => {
+      if (this.kind === 'bail') { this.game.audio?.sfxClick?.(); return; }
+      this.close();
+    });
   }
 
   _show(kind, title, sub, html) {
@@ -72,6 +87,8 @@ export class GameMenus {
     this.bodyEl.innerHTML = html;
     this.root.classList.add('open');
     this.root.dataset.kind = kind;
+    const closeBtn = this.root.querySelector('.v2-close');
+    if (closeBtn) closeBtn.style.visibility = kind === 'bail' ? 'hidden' : '';
   }
 
   close() {
@@ -164,7 +181,7 @@ export class GameMenus {
     const eco = g.economy;
     const owned = eco.data.owned || [];
     const ownedHtml = owned.length ? owned.map((rec) => {
-      const st = VEHICLE_STATS[rec.type] || {};
+      const st = VEHICLE_STATS[rec.type] || VEHICLE_STATS.sedan || { max: 14 };
       const up = rec.upgrades || {};
       const maxHp = eco.ownedMaxHp(rec);
       const upRow = Object.entries(UPGRADES).map(([key, def]) => {
@@ -174,7 +191,7 @@ export class GameMenus {
         return `<div class="g-up"><span>${def.name} <span class="g-pips">${pips}</span></span>${cost == null ? '<em>已满级</em>' : `<button class="v2-btn sm ${eco.canAfford(cost) ? '' : 'off'}" data-g="up" data-id="${rec.id}" data-key="${key}">${fmt(cost)}</button>`}</div>`;
       }).join('');
       return `<div class="g-card">
-        <div class="g-top"><b>${CAR_LABELS[rec.type] || rec.type}</b><span>极速 ${Math.round(st.max * 1.15 * 3.6)} km/h · 耐久 ${maxHp}</span></div>
+        <div class="g-top"><b>${esc(CAR_LABELS[rec.type] || '未知车型')}</b><span>极速 ${Math.round(st.max * 1.15 * 3.6)} km/h · 耐久 ${maxHp}</span></div>
         <div class="g-ups">${upRow}</div>
         <button class="v2-btn g-take" data-g="take" data-id="${rec.id}">取出驾驶</button>
       </div>`;
@@ -373,7 +390,7 @@ export class GameMenus {
       <div class="pf-hero-main">
         <b>经验值 ${Math.floor(prog.xp)} / ${xp.need || 'MAX'} ${prog.level >= prog.maxLevel ? '· 已满级' : ''}</b>
         <div class="pf-xpbar"><span style="width:${Math.round(xp.frac * 100)}%"></span></div>
-        <small>生命上限 ${mods.maxLives} ❤ · 步行速度 ×${mods.runSpeedMul.toFixed(2)} · 自行车操控 ×${mods.bikeTurnMul.toFixed(2)} · 汽车极速 ×${mods.driveTopMul.toFixed(2)} · 跳跃 ×${mods.jumpMul.toFixed(2)}${g.economy.data.chapters?.title ? ` · 头衔「${g.economy.data.chapters.title}」` : ''}</small>
+        <small>生命上限 ${mods.maxLives} ❤ · 步行速度 ×${mods.runSpeedMul.toFixed(2)} · 自行车操控 ×${mods.bikeTurnMul.toFixed(2)} · 汽车极速 ×${mods.driveTopMul.toFixed(2)} · 跳跃 ×${mods.jumpMul.toFixed(2)}${g.economy.data.chapters?.title ? ` · 头衔「${esc(g.economy.data.chapters.title)}」` : ''}</small>
       </div>
       <div class="pf-sp">技能点 ${prog.skillPoints}</div>
     </div>`;
@@ -408,7 +425,7 @@ export class GameMenus {
       <div class="pf-lv">${st.doneCount}/${st.total}</div>
       <div class="pf-hero-main">
         <b>${st.allDone ? '全部章节完成！' : `当前章节：第 ${st.currentIndex + 1} 章 · ${st.current.title}`}</b>
-        <small>${st.title ? `当前头衔「${st.title}」 · ` : ''}章节按顺序自动完成：目标达成后立即发放金币、经验与头衔奖励</small>
+        <small>${st.title ? `当前头衔「${esc(st.title)}」 · ` : ''}章节按顺序自动完成：目标达成后立即发放金币、经验与头衔奖励</small>
       </div>
     </div>`;
     const cards = st.list.map((it, i) => {
@@ -588,7 +605,7 @@ export class GameMenus {
         <button class="v2-btn sm warn ${bak ? '' : 'off'}" data-pf-act="save-restore-backup" ${bak ? '' : 'disabled'}>恢复备份</button>
       </div>
       <div class="pf-sec"><h4>导出存档</h4><span class="pf-count">${exportStr.length} 字符</span></div>
-      <textarea class="pf-textarea" id="pf-export-text" readonly>${exportStr}</textarea>
+      <textarea class="pf-textarea" id="pf-export-text" readonly>${esc(exportStr)}</textarea>
       <div class="pf-save-row">
         <button class="v2-btn sm" data-pf-act="save-download">下载存档文件</button>
         <button class="v2-btn sm ghost" data-pf-act="save-copy">复制到剪贴板</button>
@@ -599,7 +616,17 @@ export class GameMenus {
         <button class="v2-btn sm" data-pf-act="save-import">导入存档</button>
         <label class="v2-btn sm ghost" style="cursor:pointer">选择存档文件…<input type="file" id="pf-import-file" accept="application/json,.json" style="display:none" /></label>
       </div>
+      <p class="pf-msg" id="pf-save-msg" role="status" hidden></p>
       <p class="pf-note">⚠️ 导入会覆盖当前角色档案、设置与最高分（导入前建议先导出一份备份）。旧版 pelican_roundabout_profile_v2 存档会在首次启动时自动升级到 v${SAVE_VERSION}。</p>`;
+  }
+
+  /** Inline status / error line inside the save tab (stays visible even when opened over the pause screen). */
+  _profileMsg(text, error = false) {
+    const el = this.bodyEl?.querySelector('#pf-save-msg');
+    if (!el) return;
+    el.hidden = !text;
+    el.textContent = text || '';
+    el.classList.toggle('err', Boolean(error));
   }
 
   _profileAction(act, id, btn) {
@@ -621,6 +648,7 @@ export class GameMenus {
       g.lastHappyT = g.elapsed;
       this.openProfile('growth');
     } else if (act === 'job-start') {
+      if (g.state === 'PAUSED') g.resumeRun(); // starting work from the pause menu resumes the run first
       this.close();
       const res = g.jobs.start(id);
       if (!res.ok) g.hud.toast({ title: '无法开始工作', sub: res.reason || '', icon: 'info', variant: 'banana', duration: 2000 });
@@ -628,6 +656,7 @@ export class GameMenus {
       g.jobs.abandon();
       this.openProfile('jobs');
     } else if (act === 'race-start') {
+      if (g.state === 'PAUSED') g.resumeRun(); // starting a race from the pause menu resumes the run first
       this.close();
       const res = g.races.start(id);
       if (!res.ok) g.hud.toast({ title: '无法开始比赛', sub: res.reason || '', icon: 'info', variant: 'banana', duration: 1800 });
@@ -645,32 +674,31 @@ export class GameMenus {
       else if (ta) { ta.select(); document.execCommand?.('copy'); done(); }
     } else if (act === 'save-backup-now') {
       const ok = g.economy.backupNow();
-      g.hud.toast(ok
-        ? { title: '已备份当前存档', sub: '主存档损坏或误操作时可在「存档」页恢复', icon: 'check', variant: 'combo', duration: 2000 }
-        : { title: '备份失败', sub: 'localStorage 不可用，请检查浏览器隐私设置', icon: 'info', variant: 'banana', duration: 2200 });
       g.audio.sfxClick();
       this.openProfile('save');
+      this._profileMsg(ok ? '已备份当前存档：主存档损坏或误操作时可在本页恢复' : '备份失败：localStorage 不可用，请检查浏览器隐私设置', !ok);
+      if (ok) g.hud.toast({ title: '已备份当前存档', sub: '主存档损坏或误操作时可在「存档」页恢复', icon: 'check', variant: 'combo', duration: 2000 });
     } else if (act === 'save-restore-backup') {
-      this.close();
+      // keep the panel open on failure so the error is readable even above the pause screen
       try {
         g.saveSystem.restoreBackup();
         g.hud.toast({ title: '已恢复自动备份！', sub: `当前档案 Lv.${g.progression.level} · ¥${g.economy.coins}`, icon: 'check', variant: 'golden', duration: 2800 });
         g.audio.sfxMissionComplete?.();
       } catch (err) {
-        g.hud.toast({ title: '恢复备份失败', sub: err?.message || '没有可用的自动备份', icon: 'close', variant: 'wanted', duration: 2400 });
+        this._profileMsg(`恢复备份失败：${err?.message || '没有可用的自动备份'}`, true);
         g.audio.sfxClick();
       }
     } else if (act === 'save-import') {
       const ta = this.bodyEl.querySelector('#pf-import-text');
       const text = (ta?.value || '').trim();
-      if (!text) { g.hud.toast({ title: '没有可导入的内容', sub: '请先粘贴存档 JSON 或选择存档文件', icon: 'info', variant: 'banana', duration: 1800 }); return; }
-      this.close();
+      if (!text) { this._profileMsg('没有可导入的内容：请先粘贴存档 JSON 或选择存档文件', true); g.audio.sfxClick(); return; }
       try {
+        // importString validates first; on success it refreshes live systems and closes the panel
         g.saveSystem.importString(text);
         g.hud.toast({ title: '存档导入成功！', sub: `已恢复 Lv.${g.progression.level} 的鹈鹕档案 · v${SAVE_VERSION}`, icon: 'check', variant: 'golden', duration: 2800 });
         g.audio.sfxMissionComplete?.();
       } catch (err) {
-        g.hud.toast({ title: '存档导入失败', sub: err?.message || '存档格式不正确', icon: 'close', variant: 'wanted', duration: 2800 });
+        this._profileMsg(`存档导入失败：${err?.message || '存档格式不正确'}`, true);
         g.audio.sfxClick();
       }
     }

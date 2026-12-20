@@ -37,7 +37,7 @@ export class Radar {
     if (!ctx) return;
     const S = this.S;
     const R = S / 2;
-    const range = state.range || (state.mode === 'foot' ? 46 : 58);
+    const range = state.range || (state.mode === 'foot' ? 46 : state.mode === 'car' ? 80 : 58);
     const scale = (R - 8) / range;
     const px = state.x;
     const pz = state.z;

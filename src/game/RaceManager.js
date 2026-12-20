@@ -178,13 +178,13 @@ export class RaceManager {
     g.jobs?.abandon?.(true, 'race');
     this.abandon(true);
 
-    // 1. leave any ride that is not allowed for this race
+    // 1. leave any ride that is not used by this race (park the old car / drop the old bike properly)
     if (p.inside) g._exitInterior?.();
     if (p.sitting) g.interactions?.standUp(true);
-    if (p.mode === 'car' && g.vehicle && def.req === 'bike') g._exitCar?.({ silent: true });
-    if (p.mode === 'bike' && p.currentBike && def.req === 'car') g._dismountBike?.({ silent: true });
     const keepOwnCar = def.req === 'any' && p.mode === 'car' && Boolean(g.vehicle);
     const keepOwnBike = def.req === 'any' && p.mode === 'bike' && Boolean(p.currentBike);
+    if (p.mode === 'car' && g.vehicle && !keepOwnCar) g._exitCar?.({ silent: true });
+    if (p.mode === 'bike' && p.currentBike && !keepOwnBike) g._dismountBike?.({ silent: true });
 
     // 2. place the player on the start line with the right vehicle
     const start = def.start;

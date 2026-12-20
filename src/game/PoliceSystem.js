@@ -46,12 +46,13 @@ export class PoliceSystem {
   }
 
   reset() {
-    for (const c of this.cars) this._retire(c);
+    // iterate copies: _retire / _removeBlockade splice the live arrays
+    for (const c of [...this.cars]) this._retire(c);
     this.cars.length = 0;
     this.spawnTimer = 0;
     this.nearest = Infinity;
     this.searching = false;
-    for (const b of this.blockades) this._removeBlockade(b);
+    for (const b of [...this.blockades]) this._removeBlockade(b);
     this.blockades.length = 0;
     this.blockadeTimer = 0;
     this.patrolTarget = this.patrolTarget || 2;

@@ -116,4 +116,21 @@ describe('saveData', () => {
     expect(() => parseImportPayload(JSON.stringify({ hello: 1 }))).toThrow(/格式/);
     expect(() => parseImportPayload(JSON.stringify({ game: 'other-game', profile: { coins: 1 } }))).toThrow(/不是 Pelican City Ride/);
   });
+
+  it('4.3: folds legacy stats.visited into stats.visits and coerces numeric fields', () => {
+    const legacy = normalizeProfile({
+      coins: 100,
+      stats: { visited: { 2: true, 9: true, bad: true }, visits: { park: true }, fish: '7', stunts: 'nope' },
+      records: { bikeDist: '12.5', driveDist: null, raceBest: 'abc', trickScore: {} },
+    });
+    expect(legacy.stats.visits).toMatchObject({ 2: true, 9: true, park: true });
+    expect(legacy.stats.visited).toBeUndefined();
+    expect('bad' in legacy.stats.visits).toBe(false);
+    expect(legacy.stats.fish).toBe(7);
+    expect(legacy.stats.stunts).toBe(0);
+    expect(legacy.records.bikeDist).toBe(12.5);
+    expect(legacy.records.driveDist).toBe(0);
+    expect(legacy.records.raceBest).toBeNull();
+    expect(legacy.records.trickScore).toBe(0);
+  });
 });

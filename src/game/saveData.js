@@ -16,6 +16,17 @@ export const MAX_LEVEL = 30;
 export const EXPORT_SIGNATURE = 'pelican-city-ride-save';
 
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const STAT_NUMERIC = [
+  'earned', 'spent', 'fish', 'goldenFish', 'specialFish', 'chests', 'souvenirs',
+  'racesRun', 'racesWon', 'missionCount', 'taxiFares', 'taxiEarned', 'deliveries',
+  'deliveryEarned', 'bestCombo', 'stunts', 'trickSpins', 'trickFlips', 'trickBestCombo',
+  'carnivalRides', 'carnivalSnacks',
+];
+const RECORD_NUMERIC = [
+  'driftBest', 'totalEarned', 'ko', 'deliveries', 'arrests', 'bailPaid', 'bestSpeed',
+  'driftTotal', 'flyovers', 'escapes', 'punches', 'walkDist', 'bikeDist', 'driveDist',
+  'airTime', 'bikeJumps', 'trickScore',
+];
 const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
 const int = (v, fallback = 0, min = -Infinity) => Math.max(min, Math.floor(num(v, fallback)));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -119,9 +130,20 @@ export function normalizeProfile(input) {
   out._nextOwnedId = Math.max(int(p._nextOwnedId, 1, 1), ...out.owned.map((o) => o.id + 1));
   out.missions = isObj(p.missions) ? clone(p.missions) : {};
   out.records = { ...defaultRecords(), ...(isObj(p.records) ? p.records : {}) };
+  for (const k of RECORD_NUMERIC) out.records[k] = num(out.records[k], 0);
+  if (out.records.raceBest != null) out.records.raceBest = Number.isFinite(Number(out.records.raceBest)) ? Number(out.records.raceBest) : null;
   out.stats = { ...defaultStats(), ...(isObj(p.stats) ? p.stats : {}) };
+  for (const k of STAT_NUMERIC) out.stats[k] = num(out.stats[k], 0);
   if (!isObj(out.stats.raceWins)) out.stats.raceWins = {};
   if (!isObj(out.stats.visits)) out.stats.visits = {};
+  // 4.3: crossroads were stored under the legacy `stats.visited` key; fold them into `stats.visits`
+  // (numeric keys) so chapter / achievement exploration counters share one source of truth.
+  if (isObj(out.stats.visited)) {
+    for (const [k, v] of Object.entries(out.stats.visited)) {
+      if (v && /^\d+$/.test(k) && !out.stats.visits[k]) out.stats.visits[k] = true;
+    }
+  }
+  delete out.stats.visited;
   // progression
   const pr = isObj(p.progression) ? p.progression : {};
   out.progression = {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GeometryBatch } from '../utils/three.js';
+import { GeometryBatch, mergeStaticMeshes } from '../utils/three.js';
 import { STUNT_RAMPS } from '../game/Stunts.js';
 import { groundHeightAt } from '../game/walkArea.js';
 
@@ -63,6 +63,8 @@ export class StuntRamps {
       g.rotation.y = r.yaw;
       this.group.add(g);
     }
+    // 4.3: all three ramps share the same six materials → collapse 18 meshes into 6
+    mergeStaticMeshes(this.group, { name: 'StuntRampsMerged' });
     scene.add(this.group);
   }
 

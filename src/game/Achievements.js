@@ -201,7 +201,8 @@ export class AchievementsManager {
     this.notify('spent', s.spent || 0);
     this.notify('ownedCars', new Set((eco.data.owned || []).map((o) => o.type)).size);
     this.notify('ownedBikes', (eco.data.bikes?.owned || []).length);
-    const visited = Object.keys(s.visits || {}).length;
+    const sv = s.visits || {};
+    const visited = Object.keys(sv).filter((k) => /^\d+$/.test(k) && sv[k]).length; // crossroads only (landmark keys excluded)
     this.notify('visited', visited);
     const kinds = ['park', 'court', 'cinema', 'police', 'arcade', 'beach', 'pier', 'lighthouse', 'tunnel', 'harbor']
       .filter((k) => s.visits?.[k]).length;

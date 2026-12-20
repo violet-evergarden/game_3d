@@ -100,6 +100,13 @@ export class Interiors {
     scene.add(this.roomsGroup);
     for (const def of INTERIOR_LIST) this._buildRoom(def);
     this.roomsGroup.visible = false;
+    // 4.3: two permanent interior point lights (intensity 0 when outside) live on the scene,
+    // so entering / leaving a shop never changes the scene light count (no shader recompiles).
+    this.roomLights = [
+      new THREE.PointLight(0xffe2b0, 0, 28, 1.5),
+      new THREE.PointLight(0xffffff, 0, 24, 1.6),
+    ];
+    for (const l of this.roomLights) { l.position.set(0, -200, 0); scene.add(l); }
   }
 
   originOf(def) {
@@ -354,13 +361,6 @@ export class Interiors {
 
     const mesh = b.build({ castShadow: false, receiveShadow: false, name: `${def.id}Room` });
     g.add(mesh);
-    // interior lights (one warm point per room)
-    const pl = new THREE.PointLight(th.accent === 0x7b5cff ? 0x9b7bff : 0xffe2b0, 7.5, 28, 1.5);
-    pl.position.set(0, 3.2, 0);
-    g.add(pl);
-    const pl2 = new THREE.PointLight(0xffffff, 3.6, 24, 1.6);
-    pl2.position.set(0, 3.1, 5);
-    g.add(pl2);
     // floating label sign above pads (plane sprites)
     for (const p of def.pads) {
       const tex = makeRoundedSignTexture({ text: p.label, bg: '#142235', fg: '#ffffff', border: '#' + new THREE.Color(p.color).getHexString(), w: 512, h: 96 });
@@ -397,12 +397,26 @@ export class Interiors {
     this.roomsGroup.visible = true;
     for (const [rid, g] of this.rooms) g.visible = rid === id;
     const { x: ox, z: oz } = this.originOf(def);
+    // move the two shared interior lights into this room
+    const th = def.theme || {};
+    const [l1, l2] = this.roomLights || [];
+    if (l1) {
+      l1.color.set(th.accent === 0x7b5cff ? 0x9b7bff : 0xffe2b0);
+      l1.intensity = 7.5; l1.distance = 28; l1.decay = 1.5;
+      l1.position.set(ox, INTERIOR_Y + 3.2, oz);
+    }
+    if (l2) {
+      l2.color.set(0xffffff);
+      l2.intensity = 3.6; l2.distance = 24; l2.decay = 1.6;
+      l2.position.set(ox, INTERIOR_Y + 3.1, oz + 5);
+    }
     return { x: ox, z: oz + 3.2, yaw: Math.PI, y: INTERIOR_Y };
   }
 
   leave() {
     this.activeId = null;
     this.roomsGroup.visible = false;
+    for (const l of this.roomLights || []) { l.intensity = 0; l.position.set(0, -200, 0); }
   }
 
   /** Camera bounds of the active room (keeps the chase camera inside the walls). */

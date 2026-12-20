@@ -316,6 +316,33 @@ export class Pedestrians {
     const cars = ctx.cars || game?.spawn?.cars || null;
     const t = elapsed;
 
+    // 4.3: 4 m numeric-key NPC grid for separation & small talk (replaces two O(N²) full-list scans)
+    const pedGrid = this._pedGrid || (this._pedGrid = new Map());
+    for (const arr of pedGrid.values()) arr.length = 0;
+    for (let j = 0; j < this.list.length; j++) {
+      const o = this.list[j];
+      if (o.hidden) continue;
+      const key = (Math.floor(o.wx / 4) + 512) * 1024 + (Math.floor(o.wz / 4) + 512);
+      let arr = pedGrid.get(key);
+      if (!arr) { arr = []; pedGrid.set(key, arr); }
+      arr.push(j);
+    }
+
+    // 4.3: coarse 8 m car buckets so each pedestrian's traffic check is O(1) even with 100+ cars
+    let carBuckets = null;
+    if (cars && cars.length > 12) {
+      carBuckets = this._carBuckets || (this._carBuckets = new Map());
+      carBuckets.clear();
+      for (let ci = 0; ci < cars.length; ci++) {
+        const c = cars[ci];
+        if (!c.active || c.skidded) continue;
+        const key = (Math.floor(c.x / 8) + 512) * 1024 + (Math.floor(c.z / 8) + 512);
+        let arr = carBuckets.get(key);
+        if (!arr) { arr = []; carBuckets.set(key, arr); }
+        arr.push(c);
+      }
+    }
+
     for (let k = 0; k < this.list.length; k++) {
       const p = this.list[k];
       const i = p.item;
@@ -328,9 +355,11 @@ export class Pedestrians {
         if (!hideNow) { p.wx = p.pts[0][0]; p.wz = p.pts[0][1]; p.seg = p.pts.length > 1 ? 1 : 0; p.fleeT = 0; p.chatT = 0; }
       }
       if (p.hidden) {
-        this._hideItem(p, i);
+        // only zero the matrices on the frame the NPC becomes hidden (keeps night-time cost flat)
+        if (!p._hApplied) { this._hideItem(p, i); p._hApplied = true; }
         continue;
       }
+      p._hApplied = false;
       // LOD: far-away ambient NPCs are simulated at half rate (still fully instanced)
       if (player && p.ambient && ((k + this._frame) & 1)) {
         const ddx = p.wx - player.x, ddz = p.wz - player.z;
@@ -377,7 +406,7 @@ export class Pedestrians {
           continue;
         }
         if (p.jobState === 'riding') {
-          this._hideItem(p, i);
+          if (!p._jobHidden) { this._hideItem(p, i); p._jobHidden = true; }
           continue;
         }
       }
@@ -487,12 +516,31 @@ export class Pedestrians {
       if (cars) {
         const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
         const ax = p.wx + fx * 1.6, az = p.wz + fz * 1.6;
-        for (const c of cars) {
-          if (!c.active || c.skidded) continue;
-          if (Math.abs(c.x - ax) > 4 || Math.abs(c.z - az) > 4) continue;
-          p.pauseT = 0.45;
-          break;
+        let blockedByCar = false;
+        if (carBuckets) {
+          const gx0 = Math.floor((ax - 4) / 8), gx1 = Math.floor((ax + 4) / 8);
+          const gz0 = Math.floor((az - 4) / 8), gz1 = Math.floor((az + 4) / 8);
+          for (let gx = gx0; gx <= gx1 && !blockedByCar; gx++) {
+            for (let gz = gz0; gz <= gz1 && !blockedByCar; gz++) {
+              const arr = carBuckets.get((gx + 512) * 1024 + (gz + 512));
+              if (!arr) continue;
+              for (let ai = 0; ai < arr.length; ai++) {
+                const c = arr[ai];
+                if (Math.abs(c.x - ax) > 4 || Math.abs(c.z - az) > 4) continue;
+                blockedByCar = true;
+                break;
+              }
+            }
+          }
+        } else {
+          for (const c of cars) {
+            if (!c.active || c.skidded) continue;
+            if (Math.abs(c.x - ax) > 4 || Math.abs(c.z - az) > 4) continue;
+            blockedByCar = true;
+            break;
+          }
         }
+        if (blockedByCar) p.pauseT = 0.45;
         if (p.pauseT > 0) {
           this._placeItem(p, i, y, 0.1, 0, true);
           this._updateUmbrella(p, i, y, dt);
@@ -514,16 +562,24 @@ export class Pedestrians {
       p.holdUmb = rain > 0.28;
       const sp = p.baseSpeed * (p.holdUmb ? 1.22 : 1) * (p.role === 'shopper' ? 1.05 : 1);
       const step = Math.min(dist, sp * dt);
-      // separation from other NPCs (avoid stacking)
+      // separation from other NPCs (avoid stacking) — 3×3 neighbour cells only
       let sx = 0, sz = 0;
-      for (let j = 0; j < this.list.length; j++) {
-        if (j === k) continue;
-        const o = this.list[j];
-        if (o.hidden) continue;
-        const ox = p.wx - o.wx, oz = p.wz - o.wz;
-        if (ox > 0.8 || ox < -0.8 || oz > 0.8 || oz < -0.8) continue;
-        const od = ox * ox + oz * oz;
-        if (od > 0.0001 && od < 0.42) { const ol = Math.sqrt(od); sx += (ox / ol) * (0.65 - ol); sz += (oz / ol) * (0.65 - ol); }
+      const cgx = Math.floor(p.wx / 4), cgz = Math.floor(p.wz / 4);
+      for (let gx = cgx - 1; gx <= cgx + 1; gx++) {
+        for (let gz = cgz - 1; gz <= cgz + 1; gz++) {
+          const cell = pedGrid.get((gx + 512) * 1024 + (gz + 512));
+          if (!cell) continue;
+          for (let ai = 0; ai < cell.length; ai++) {
+            const j = cell[ai];
+            if (j === k) continue;
+            const o = this.list[j];
+            if (o.hidden) continue;
+            const ox = p.wx - o.wx, oz = p.wz - o.wz;
+            if (ox > 0.8 || ox < -0.8 || oz > 0.8 || oz < -0.8) continue;
+            const od = ox * ox + oz * oz;
+            if (od > 0.0001 && od < 0.42) { const ol = Math.sqrt(od); sx += (ox / ol) * (0.65 - ol); sz += (oz / ol) * (0.65 - ol); }
+          }
+        }
       }
       const mvx = (dx / dist) * step + sx * dt * 1.5;
       const mvz = (dz / dist) * step + sz * dt * 1.5;
@@ -533,15 +589,22 @@ export class Pedestrians {
       moving = 0.55 + (sp - 0.55) * 0.5;
       p.cycle += sp * 4.1 * dt;
 
-      // small talk: occasionally stop & face another walker nearby
+      // small talk: occasionally stop & face another walker nearby (neighbour cells only)
       if (p.chatCd <= 0 && p.role !== 'guard' && p.role !== 'officer') {
-        for (let j = 0; j < this.list.length; j++) {
-          if (j === k) continue;
-          const o = this.list[j];
-          if (o.hidden || o.chatT > 0 || o.static || o.officer || o.guard) continue;
-          if (Math.abs(o.wx - p.wx) < 1.35 && Math.abs(o.wz - p.wz) < 1.35 && Math.hypot(o.wx - p.wx, o.wz - p.wz) < 1.35 && o.chatCd <= 0 && Math.random() < 0.02) {
-            p.chatT = 1.9; o.chatT = 1.9; p.chatWith = o; o.chatWith = p; p.chatCd = 8; o.chatCd = 8;
-            break;
+        chatScan: for (let gx = cgx - 1; gx <= cgx + 1; gx++) {
+          for (let gz = cgz - 1; gz <= cgz + 1; gz++) {
+            const cell = pedGrid.get((gx + 512) * 1024 + (gz + 512));
+            if (!cell) continue;
+            for (let ai = 0; ai < cell.length; ai++) {
+              const j = cell[ai];
+              if (j === k) continue;
+              const o = this.list[j];
+              if (o.hidden || o.chatT > 0 || o.static || o.officer || o.guard) continue;
+              if (Math.abs(o.wx - p.wx) < 1.35 && Math.abs(o.wz - p.wz) < 1.35 && Math.hypot(o.wx - p.wx, o.wz - p.wz) < 1.35 && o.chatCd <= 0 && Math.random() < 0.02) {
+                p.chatT = 1.9; o.chatT = 1.9; p.chatWith = o; o.chatWith = p; p.chatCd = 8; o.chatCd = 8;
+                break chatScan;
+              }
+            }
           }
         }
       }
@@ -604,7 +667,7 @@ export class Pedestrians {
     if (p._umbOn) { m.umbrella.setMatrixAt(i, _zero); p._umbOn = false; }
   }
 
-  _placeItem(p, i, y, moving, armExtra, commit, t = 0) {
+  _placeItem(p, i, y, moving, armExtra, _commit, t = 0) {
     const m = this.meshes;
     const sw = Math.sin(p.cycle) * 0.56 * Math.min(1, moving);
     const bob = Math.abs(Math.sin(p.cycle)) * 0.045 * Math.min(1.2, moving);
@@ -658,8 +721,7 @@ export class Pedestrians {
       _mOut.multiplyMatrices(_mBody, _mLocal);
       m.bag.setMatrixAt(p.idx.bag, _mOut);
     }
-    p._commit = commit;
-    p._last = { y };
+    p._jobHidden = false;
   }
 
   // Commit all instance matrices once per frame (flush the dirty flag from item writes)

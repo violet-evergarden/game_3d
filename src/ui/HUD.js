@@ -651,6 +651,13 @@ export class HUD {
     this._hitTimer = setTimeout(() => this.hitFx.classList.remove('flash'), 560);
   }
 
+  /** Show / hide the punch button independently of the normal per-frame update (used during rides). */
+  setPunchVisible(visible) {
+    if (!this.attackBtn) return;
+    this._cache.punch = Boolean(visible);
+    this.attackBtn.classList.toggle('visible', Boolean(visible));
+  }
+
   /** Pin the action button to a custom label (e.g. "离开摩天轮" while riding a carnival ride). */
   setActionOverride(label, icon = 'heart') {
     if (!label) {

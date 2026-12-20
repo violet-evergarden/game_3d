@@ -647,7 +647,7 @@ export class TrafficManager {
     const cells = this._pedCells;
     cells.clear();
     const add = (x, z, obj) => {
-      const k = `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+      const k = (Math.floor(x / 8) + 512) * 1024 + (Math.floor(z / 8) + 512); // numeric key (no string churn)
       let arr = cells.get(k);
       if (!arr) { arr = []; cells.set(k, arr); }
       arr.push(obj);
@@ -765,7 +765,7 @@ export class TrafficManager {
         const cz0 = Math.floor((c.z + fz * (look * 0.5) - look) / 8), cz1 = Math.floor((c.z + fz * (look * 0.5) + look) / 8);
         for (let gx = cx0; gx <= cx1 && cap > 0.2; gx++) {
           for (let gz = cz0; gz <= cz1 && cap > 0.2; gz++) {
-            const arr = cells.get(`${gx},${gz}`);
+            const arr = cells.get((gx + 512) * 1024 + (gz + 512));
             if (!arr) continue;
             for (let a = 0; a < arr.length; a++) {
               const p = arr[a];

@@ -394,6 +394,10 @@ export class Game {
     };
     this._listen(window, 'blur', this._onBlur);
     this._listen(this.app, 'contextmenu', (e) => e.preventDefault());
+    // 4.3 fallback for browsers without `overflow: clip`: keep the stage pinned at scroll origin
+    this._listen(this.app, 'scroll', () => {
+      if (this.app.scrollTop || this.app.scrollLeft) { this.app.scrollTop = 0; this.app.scrollLeft = 0; }
+    });
 
     this._v = {
       hit: new THREE.Vector3(),
@@ -461,6 +465,7 @@ export class Game {
   }
 
   _syncSettingsUI() {
+    if (this.modals) this.modals.settings = this.settings; // keep the modal bound to the latest settings object
     this.menu.sync(this.settings, this.score.best);
     this.pauseMenu.sync(this.settings);
     this.modals.sync();
@@ -542,11 +547,14 @@ export class Game {
     this.audio.setScene('MENU');
     this.audio.setMusicContext?.({ region: 'city', night: 0, chase: 0, race: 0 });
     this.audio.setRiding(false, 0, 0);
+    this.audio.setEngine(false, 'car', 0, 0);
+    this.audio.setSiren(false, 0);
 
     const p = this.player;
     if (p.ride) this.carnival?.cancelRide();
     p.ride = null;
     this.hud?.setActionOverride?.(null);
+    if (p.inside) { p.inside = null; this.interiors.leave(); }
     this._menuDist = 0;
     const pose = menuPose(this._menuDist, this._menuOut);
     p.x = pose.x;
@@ -608,8 +616,8 @@ export class Game {
     if (!initial) this._syncSettingsUI();
   }
 
-  startRun() {
-    if (this.state === GameState.PLAYING) return;
+  startRun(force = false) {
+    if (this.state === GameState.PLAYING && !force) return;
     this.audio.unlock();
     this.state = GameState.PLAYING;
     this.dying = false;
@@ -640,7 +648,14 @@ export class Game {
     p.jumpVel = 0;
     p.grounded = true;
     p.boosting = false;
-    p.visited = new Set();
+    // restore discovered crossroads from the save so completed spots don't re-award XP every run
+    {
+      const sv = this.economy.data.stats.visits || {};
+      p.visited = new Set(Object.keys(sv)
+        .filter((k) => /^\d+$/.test(k) && sv[k])
+        .map(Number)
+        .filter((i) => Number.isInteger(i) && i >= 0 && i < DISCOVERY_SPOTS.length));
+    }
     p.curbCooldown = 0;
     p.seenRing = false;
     p.knockVx = 0;
@@ -732,6 +747,7 @@ export class Game {
     this._setAppState(GameState.PAUSED);
     this._resetInputs();
     this.audio.setRiding(false, 0, 0);
+    this.audio.setEngine(false, 'car', 0, 0);
     this.audio.setSiren(false, 0);
     this.audio.setScene('PAUSED');
     this.pauseMenu.show({
@@ -864,18 +880,23 @@ export class Game {
     g.t += dt;
     if (g.t >= 0.3) {
       g.t = 0;
-      if (g.walk > 0.01) this.achievements.notify('walkDist', g.walk);
-      if (g.bike > 0.01) this.achievements.notify('bikeDist', g.bike);
-      if (g.drive > 0.01) this.achievements.notify('driveDist', g.drive);
+      // 4.3: persist cumulative travel records (read by chapter goals & long-term stats)
+      const rec = this.economy.data.records;
+      const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+      let dirty = false;
+      if (g.walk > 0.01) { rec.walkDist = n(rec.walkDist) + g.walk; this.achievements.notify('walkDist', g.walk); dirty = true; }
+      if (g.bike > 0.01) { rec.bikeDist = n(rec.bikeDist) + g.bike; this.achievements.notify('bikeDist', g.bike); dirty = true; }
+      if (g.drive > 0.01) { rec.driveDist = n(rec.driveDist) + g.drive; this.achievements.notify('driveDist', g.drive); dirty = true; }
       if (g.night > 0.01) this.achievements.notify('nightDrive', g.night);
-      if (g.air > 0.01) this.achievements.notify('airTime', g.air);
+      if (g.air > 0.01) { rec.airTime = n(rec.airTime) + g.air; this.achievements.notify('airTime', g.air); dirty = true; }
       if (g.speedCar > 0) this.achievements.notify('speedCar', g.speedCar);
       if (g.bikeSpeed > 0) this.achievements.notify('bikeSpeed', g.bikeSpeed);
       const top = Math.max(g.speedCar, g.bikeSpeed);
-      if (top > (this.economy.data.records.bestSpeed || 0)) {
-        this.economy.data.records.bestSpeed = Math.round(top);
-        this.economy.save();
+      if (top > (rec.bestSpeed || 0)) {
+        rec.bestSpeed = Math.round(top);
+        dirty = true;
       }
+      if (dirty) this.economy.save();
       g.walk = g.bike = g.drive = g.night = g.air = 0; g.speedCar = 0; g.bikeSpeed = 0;
       this._updateVisits();
     }
@@ -913,6 +934,11 @@ export class Game {
 
   /* ------------------------- 4.1 waypoint navigation ----------------------- */
 
+  /** Radar range (metres) for the current mode — shared by drawing and click inverse-mapping. */
+  _radarRange(mode = this.player.mode) {
+    return mode === 'car' ? 80 : mode === 'bike' ? 58 : 46;
+  }
+
   _onRadarClick(e) {
     const pl = this.player;
     const cvs = this.radar.canvas;
@@ -924,7 +950,7 @@ export class Game {
     const R = S / 2;
     const dxs = sx - R, dys = sy - R;
     if (Math.hypot(dxs, dys) > R - 5) return; // clicked the rim → ignore
-    const range = pl.mode === 'car' ? 80 : 46;
+    const range = this._radarRange(pl.mode);
     const scale = (R - 8) / range;
     const yaw = pl.yaw || 0;
     const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
@@ -1028,6 +1054,7 @@ export class Game {
     });
     this.cameraCtrl.update(dt, this._viewState(0, 0));
     this.hud.setActionOverride?.(ride.id === 'ferris' ? '离开摩天轮' : '离开旋转木马', 'heart');
+    this.hud.setPunchVisible?.(false);
     this.audio.setRiding(false, 0, 0);
     this.audio.setEngine(false, 'car', 0, 0);
     this.audio.setSiren(false, 0);
@@ -1038,6 +1065,7 @@ export class Game {
 
   onPauseKey() {
     if (this.menus.isOpen()) {
+      if (this.menus.kind === 'bail') { this.audio.sfxClick(); return; }
       this.audio.sfxClick();
       this.menus.close();
       return;
@@ -1103,6 +1131,7 @@ export class Game {
     this.pelican.root.visible = true;
     this.stealMarker.visible = false;
     this.audio.setRiding(false, 0, 0);
+    this.audio.setEngine(false, 'car', 0, 0);
     this.audio.setSiren(false, 0);
     this.audio.setScene('GAME_OVER');
 
@@ -1203,6 +1232,7 @@ export class Game {
   tryBoost(free = false) {
     if (this.state !== GameState.PLAYING || this.dying) return false;
     const p = this.player;
+    if (p.ride) return false; // no boosting while riding a carnival ride
     if (p.boostT > 0) return false;
     if (!free && p.boostCooldown > 0) {
       this.audio.sfxClick();
@@ -1338,7 +1368,7 @@ export class Game {
         const pl = this.player;
         this.radar.draw({
           x: pl.x, z: pl.z, yaw: pl.yaw, mode: pl.mode,
-          range: pl.mode === 'car' ? 80 : undefined,
+          range: this._radarRange(pl.mode),
           bikes: this.bikes.list, cars: this.spawn.cars, police: this.police.cars, thugs: this.thugs.list, elapsed: this.elapsed,
           mission: this.missions ? this.missions.radarInfo() : null,
           events: this.events ? this.events.radarInfo() : null,
@@ -2181,6 +2211,8 @@ export class Game {
     this.lastHitCause = 'crash';
     this.police.reset();
     this._resetWanted();
+    // 4.3: being arrested fails an active "lose the cops" mission instead of auto-completing it
+    this.missions?.fail?.('被警察逮捕了——回任务面板可以重新接取');
     if (this.vehicle) { this._explodeVehicleQuiet?.(); }
     this.vehicle = null;
     this.spawn.playerVehicle = null;
@@ -2912,6 +2944,7 @@ export class Game {
   tryAttack() {
     if (this.state !== GameState.PLAYING || this.dying) return;
     const p = this.player;
+    if (p.ride) return; // cannot punch from a carnival ride
     if (p.sitting) { this.interactions.standUp(); return; }
     if (p.mode !== 'foot' || p.attackCooldown > 0) return;
     p.attackCooldown = 0.34;
@@ -3244,8 +3277,8 @@ export class Game {
       p.visited.add(i);
       const bonus = this.score.addDiscover(20);
       this.missions?.notify('discover', 1);
-      this.economy.data.stats.visited = this.economy.data.stats.visited || {};
-      this.economy.data.stats.visited[i] = true;
+      this.economy.data.stats.visits = this.economy.data.stats.visits || {};
+      this.economy.data.stats.visits[i] = true;
       this.economy.save();
       this.addXp(6, 'discover');
       const wp = this._v.hit.set(it.x, 0.9, it.z);
@@ -3279,6 +3312,7 @@ export class Game {
       const stFish = this.economy.data.stats;
       if (fish.type === 'golden') stFish.goldenFish = (stFish.goldenFish || 0) + 1;
       else if (fish.type === 'special') stFish.specialFish = (stFish.specialFish || 0) + 1;
+      else stFish.fish = (stFish.fish || 0) + 1; // 4.3: small fish count feeds the fish book / collectibles progress
       this.economy.bump('fish', 1);
       this.missions?.notify('fish', 1);
       this.achievements?.notify('fish', 1);

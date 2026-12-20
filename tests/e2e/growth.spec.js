@@ -224,7 +224,7 @@ test.describe('Pelican City Ride — growth, bikes, collection, races, achieveme
     expect(after.coins).toBe(31337);
     expect(after.state).toBe('PLAYING');
     expect(after.overlayOpen).toBe(false);
-    // invalid import shows an error toast and keeps the profile intact
+    // invalid import shows an inline error (panel stays open) and keeps the profile intact
     await page.keyboard.press('KeyK');
     await page.waitForTimeout(200);
     await page.locator('.pf-tab[data-pf-tab="save"]').click();
@@ -232,9 +232,14 @@ test.describe('Pelican City Ride — growth, bikes, collection, races, achieveme
     await page.evaluate(() => { document.getElementById('pf-import-text').value = '{"not":"a save"}'; });
     await page.locator('button[data-pf-act="save-import"]').click();
     await page.waitForTimeout(250);
-    const bad = await page.evaluate(() => ({ coins: window.__pelicanGame.economy.coins, toast: document.getElementById('toast-layer').textContent.includes('导入失败') }));
+    const bad = await page.evaluate(() => ({
+      coins: window.__pelicanGame.economy.coins,
+      inline: document.getElementById('pf-save-msg')?.textContent || '',
+      panelOpen: document.getElementById('v2-overlay').classList.contains('open'),
+    }));
     expect(bad.coins).toBe(31337);
-    expect(bad.toast).toBe(true);
+    expect(bad.inline).toContain('导入失败');
+    expect(bad.panelOpen).toBe(true);
     expect(errors).toEqual([]);
   });
 });
