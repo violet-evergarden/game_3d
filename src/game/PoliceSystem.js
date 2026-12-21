@@ -4,7 +4,7 @@ import { clamp } from '../utils/math.js';
 import { GeometryBatch } from '../utils/three.js';
 import { groundHeightAt } from './walkArea.js';
 import { SpikeStrips } from './SpikeStrips.js';
-import { canSeePlayer, searchWanderPoint } from './PoliceVision.js';
+import { canSeePlayer, searchScatterPoint, countWitnesses } from './PoliceVision.js';
 
 const MAX_LIGHT_CARS = 12;
 
@@ -21,6 +21,10 @@ const MAX_LIGHT_CARS = 12;
  *    cone beyond 9 m; searching cruisers orbit rotating waypoints around the
  *    last-seen spot (`searchWanderPoint`), and backup spawns centre on the
  *    last-seen spot when the player is far away (no spawn / retire churn);
+ *  - 4.13: searching squads spread over inner / middle / outer rings inside the
+ *    search circle (`searchScatterPoint`), and crimes witnessed by pedestrians
+ *    trigger `witnessReport` (refresh the last-seen spot / search circle,
+ *    reset orbit waypoints and speed up the next backup spawn);
  *  - roadblocks are set up ahead of the player at 3+ stars;
  *  - spike strips (`this.spikes`, SpikeStrips.js) are dropped ahead of the player at 3+ stars;
  *  - changing vehicles while wanted briefly fools them (disguise).
@@ -46,6 +50,7 @@ export class PoliceSystem {
     this.spotted = false;
     this.nearestPlayer = Infinity;
     this._wasWanted = false;
+    this._witnessToastT = -9;
 
     const geo = new THREE.BoxGeometry(0.36, 0.15, 0.27);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
@@ -66,6 +71,7 @@ export class PoliceSystem {
     this.spawnTimer = 0;
     this.nearest = Infinity;
     this.nearestPlayer = Infinity;
+    this._witnessToastT = -9;
     this.searching = false;
     this.spotted = false;
     this._wasWanted = false;
@@ -368,6 +374,7 @@ export class PoliceSystem {
 
     let nearest = Infinity;
     let nearestPlayer = Infinity;
+    let chaserOrdinal = 0;
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       if (!c.active) { this.cars.splice(i, 1); this.pool.push(c); continue; }
@@ -375,15 +382,17 @@ export class PoliceSystem {
       if (c.chooser) {
         // chaser
         if (!c.spent) {
+          const chaserIndex = chaserOrdinal++;
           if (dist < nearest) nearest = dist;
           const playerDist = Math.hypot(c.x - player.x, c.z - player.z);
           if (playerDist < nearestPlayer) nearestPlayer = playerDist;
-          // 4.11: while searching, orbit rotating waypoints around the last-seen spot
+          // 4.13: while searching, spread the squad over rings inside the search circle
           if (this.searching) {
             c.searchT = (c.searchT || 0) - dt;
             if (!c.searchOffset || c.searchT <= 0) {
-              const radius = Math.min(14, Math.max(6, (this.game.wantedSearch?.radius || 18) * 0.35));
-              c.searchOffset = searchWanderPoint(this.lastSeen, { index: i, elapsed, radius, count: 4 });
+              c.searchOffset = searchScatterPoint(this.lastSeen, {
+                index: chaserIndex, elapsed, searchRadius: this.game.wantedSearch?.radius || 22,
+              });
               c.searchT = 2.8;
             }
           } else {
@@ -454,6 +463,48 @@ export class PoliceSystem {
     }
     const sirenOn = stars > 0 && nearestPlayer < 85;
     this.game.audio.setSiren(sirenOn, clamp(1 - nearestPlayer / 60, 0, 1));
+  }
+
+  /**
+   * 4.13: a crime was committed at (x, z). When at least one pedestrian is
+   * within 14 m (not hidden / inside), refresh the last-seen spot and the
+   * active search circle to the crime scene, reset orbit waypoints so chasers
+   * re-scatter around it, speed up the next backup spawn and toast (throttled
+   * to one per 2.5 s). Returns true when a witness report was filed.
+   */
+  witnessReport(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+    const g = this.game;
+    if (!(Number(g?.wantedStars) > 0)) return false;
+    const peds = g.pedestrians?.list || (Array.isArray(g.pedestrians) ? g.pedestrians : []);
+    const witnesses = countWitnesses(x, z, peds, { radius: 14 });
+    if (witnesses <= 0) return false;
+    this.lastSeen.x = x;
+    this.lastSeen.z = z;
+    if (g.wantedSearch && g.wantedSearch.active) {
+      g.wantedSearch.x = x;
+      g.wantedSearch.z = z;
+    }
+    if (!this.spotted) {
+      this.searching = true;
+      for (const c of this.cars) {
+        if (c && c.chooser && !c.spent) {
+          c.searchOffset = null;
+          c.searchT = 0;
+        }
+      }
+    }
+    this.spawnTimer = Math.min(Number.isFinite(this.spawnTimer) ? this.spawnTimer : 1, 0.35);
+    const now = Number.isFinite(g.elapsed) ? g.elapsed : 0;
+    if (now - this._witnessToastT > 2.5) {
+      this._witnessToastT = now;
+      g.hud?.toast?.({
+        title: '目击者报警！',
+        sub: '路人看到了你的行为，警察正赶往现场——躲进建筑或离开视线',
+        icon: 'info', variant: 'wanted', duration: 2000,
+      });
+    }
+    return true;
   }
 
   /** 4.4: active (untriggered) spike strips for radar markers / HUD: [{ x, z }]. */

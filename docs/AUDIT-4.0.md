@@ -878,3 +878,50 @@ flowchart TD
 - 回旋镖手持抑制为全局「任意一颗回旋镖在飞即隐藏」；被 trim 的多余回旋镖 / 异常残留也按 `boomerangs.length` 判断；其他投掷物（弹弓石子）不触发手持抑制（石子不取下手持弹弓）。
 - 雷达边缘每日标记只会出现在雷达边缘或地图内，不显示距离数字 / 文本；`0.92 * range` 为与 4.9 搜捕圈边缘标记一致的经验阈值；不在雷达上区分「今天已完成」以外的状态。
 - `StuntChallengeSystem` 只迁移 4 个方法（`start / removeLoaner / cancel / finish`），`StuntChallengeState` 计时 / 计分与 HUD 追踪器 / 挑战牌交互提示仍在 `StuntChallenge.js` / `HUD.js` / `InteractionManager`；`_challengeLoaner`、`stuntChallenge` 字段仍留在 Game 上（e2e 与 HUD 读取）。
+
+---
+
+## 4.13 增补（每周特技挑战、警察圈内分散搜索与目击者报警、低血量心跳与 RingTossSystem 拆分）
+
+> 按 `PROJECT_STATUS.md`「4.13 候选」实现：① 架构：从 `Game.js` 抽离 `RingTossSystem.js` ② 警察深化三期：搜捕圈内三环分散布点（`searchScatterPoint`）+ 目击者报警（`countWitnesses` / `PoliceSystem.witnessReport`）③ 低血量合成心跳音效（`AudioManager.setLowHp` + HUD 同步）+ 回旋镖接取飘字 ④ 每周特技挑战（`WeeklyChallenge.js` + 存档 `weeklyChallenge` + 章节面板每周卡片 + 2 项周挑战成就）。完整清单见 `docs/TODO-4.13.md`（COMPLETED）。本轮 4 名 DeepSeek-Flash 子代理再次遇 Token Plan 429（ringtoss 留下 `RingTossSystem.js` + 单测、feedback 留下 `AudioManager.js` 部分脚手架；police / weekly 未产出），其余由主会话接管完成。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **99**（新增 `src/game/RingTossSystem.js`、`src/game/WeeklyChallenge.js`）、内部依赖边 **296**、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- `Game.js` 4046 → **3969 行**（抽出 4 个套圈方法 ~80 行到 `RingTossSystem.js` 并保留薄委托，新增 `_syncBoomerangSuppression` 等 4.12/4.13 小接线）；`RingTossSystem.js` **125 行**；`WeeklyChallenge.js` **241 行**；`PoliceVision.js` 133 → **200 行**；`PoliceSystem.js` 497 → **548 行**；`StuntChallengeSystem.js` 177 → **190 行**；`WantedSystem.js` 160 → **162 行**；`saveData.js` 433 → **458 行**；`GameMenus.js` 1045 → **1066 行**；`AudioManager.js` → **1300 行**；`HUD.js` 976 → **986 行**；`Achievements.js` 270 → **273 行**。
+- **构建**：app JS `index-CHBaAoFo.js` **895.31 kB / gzip 296.85 kB**（4.12 为 885.21 kB / 294.26 kB，+10.1 kB 源逻辑）、`three-vendor-BUQ2vwif.js` 686.92 kB / gzip 193.04 kB、CSS `index-DmjrLc7k.css` 119.13 kB / gzip 23.76 kB、HTML 37.50 kB / gzip 11.33 kB（子路径构建 HTML 37.52 kB / gzip 11.34 kB，资源前缀 `/game_3d/assets/`）。
+
+### 4.13 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| RingTossSystem 抽离 | 新增 `RingTossSystem.js`（`start(prompt) / update(dt) / throwRing() / cancel({silent})`，逐行迁移 `Game.startRingToss / _updateRingToss / _throwRing / _cancelRingToss`；`ringToss / ringStall` 与 `_finishRingToss` 仍留在 Game）；`Game` 构造 `this.ringTossSystem = new RingTossSystem(this)`，4 个旧方法改薄委托；`tests/unit/ringTossSystem.test.js` 9 用例（start 守卫 / 扣费 / 完美 & 多档位精度 / 3D 抛圈参数 / 特效飘字 / 冷却 / 三环全中 / 超时 / 取消 / 走远取消） |
+| 警察分散搜索 + 目击者报警 | `PoliceVision.js`：新增 `searchScatterPoint(lastSeen, { index, elapsed, searchRadius })`（`R = clamp(searchRadius, 12, 48)`，`layer = index mod 3`，半径 `clamp(R × (0.35 + 0.15 × layer), 6, 30)`，角度 `elapsed × 0.55 + index × π/2`）与 `countWitnesses(px, pz, pedestrians, { radius = 14, max = 99 })`（wx/wz、x/z、pos 兼容，跳过 hidden/inside/非法条目）。`PoliceSystem.js`：主循环维护 `chaserOrdinal`，`searching` 时 `searchOffset = searchScatterPoint(this.lastSeen, { index: chaserIndex, elapsed, searchRadius: wantedSearch?.radius || 22 })`（3★ R=34 → 11.9 / 17.0 / 22.1 m 三环带；首辆追捕车仍 0.35R 保持 city411 断言）；新增 `witnessReport(x, z)`（需 `wantedStars > 0` 且 14 m 内有目击者：刷新 `lastSeen` 与活动 `wantedSearch` 圆心，未目击时清空追捕车 `searchOffset / searchT` 并 `searching = true`，`spawnTimer ≤ 0.35`，节流 2.5 s toast「目击者报警！」；`_witnessToastT` 构造器 / `reset()` 重置）；`WantedSystem.addHeat` 末尾调用 `g.police?.witnessReport?.(g.player.x, g.player.z)` |
+| 低血量心跳 + 接取飘字 | `AudioManager.js`：导出 `lowHpHeartbeatInterval(critical)`（0.95 / 0.62 s）；常量 `LOW_HP_BEAT_NORMAL / CRITICAL`、`LOW_HP_RETRY_DELAY 0.25`；`setLowHp(active, critical)` + `_scheduleLowHpBeat / _clearLowHpTimer / _playLowHpBeat`（双拍低频合成；`unlock / setSfxEnabled / suspend / resume` 已接线；相同状态不重置计时；无 ctx / SFX 关闭 / suspended 安全）；`HUD._syncLowHpFx` 只在 low / critical 变化时调用 `audio.setLowHp`（`_lowHpAudioOn / _lowHpAudioCritical` 缓存）；`Game._updateBoomerangs` 的 `step.caught` 增加世界飘字「回旋镖已接住 / 可以再次掷出」 |
+| 每周特技挑战 | 新增 `WeeklyChallenge.js`：`WEEKLY_CHALLENGE`（SITES、BONUS_COINS 200、BONUS_XP 150）、`localDayKey`、`weeklyKeyForDay`（ISO 8601 `YYYY-Www`）、`weeklySiteForDay`（周一序号 mod 3：beach → quay → court）、`weeklyTargetForSite`（金牌线 32 / 26 / 24）、`isWeeklySite`、`weeklyStatus`、`recordWeekly`；`saveData.js`：`weeklyChallenge { week:'', best:0, claimed:false }` + `normalizeWeeklyChallenge`（周键正则、best 0..9999、claimed 布尔）+ `stats.weeklyChallenges`（defaultStats / STAT_NUMERIC）；`GameMenus._profileStuntBoardHtml` 追加 `.pf-weekly-card[data-weekly-site/week/target/best/done]`（📅 本周特技挑战 + `.pf-weekly-state` 已完成 / 进行中 + 站点 / 金牌线 / 本周最佳 + `+¥200 · +150 EXP`）；`StuntChallengeSystem.finish` 调用 `recordWeekly`，首次达标发奖 / `stats.weeklyChallenges += 1` / 通知 `weeklyChallenge` / toast 追加「· 本周挑战 +¥200 / +150 EXP」；`Achievements.js` 新增 `st_weekly1`「周挑战先锋」与 `st_weekly4`「周挑战达人」（+1 技能点），总数 101 → **103**（特技 13 → 15） |
+| 文案 / 帮助 | `package.json` 4.13.0、`index.html` meta 4.13 与帮助弹窗（低血量心跳、目击者报警 / 分散搜索、每周挑战与新成就）；README / 文档同步 |
+
+### 4.13 验证
+
+- **Vitest**：**37 文件 / 461 用例全部通过**（新增 `ringTossSystem.test.js` 9、`weeklyChallenge.test.js` 11、`lowHpAudio.test.js` 5、`policeWitness.test.js` 3；`policeVision.test.js` 12 → 14、`saveData.test.js` 22 → 25、`achievements.test.js` 11 → 12、`stunts.test.js` 计数 103 / 15）。覆盖：RingTossSystem 全流程假 game；`searchScatterPoint` 三环 / 旋转 / 钳制 / 非法输入；`countWitnesses` 字段兼容 / 半径 / cap / 非法；`witnessReport` fake police（坐标 / 圈 / 搜索点 / 计时 / toast 节流 / 无目击 / 非通缉 / spotted 保留）；心跳定时器（fake timers）正常 / critical / SFX 开关 / 未解锁 armed / suspended 重试 / 双拍合成参数；WeeklyChallenge 的 ISO 跨年周键、周一轮换、status、未达标 / 达标 / 同周不重复 / 跨周重置 / 非本周站点 / 脏值 / 非法输入；saveData 每周记录归一化与导出导入。
+- **Playwright**：**16 文件 / 74 用例**（新增 `city413.spec.js` 4 用例：RingTossSystem 委托；警察三环分散搜索 11.9 / 17.0 / 22.1 m + 目击者报警 + `_addHeat` 触发；低血量心跳 `setLowHp` 调用序列 + 回旋镖接取飘字；每周挑战 12 分未达标 → 金牌 24 分达标领奖 / 成就 / 榜单 / 同周重玩不重复发奖）。既有 `city412 / city411 / city410 / city47 / city48 / city49` 等回归通过；全量 **16 文件 / 74 用例一次通过（10.6m）**。
+- **浏览器探针 / 截图**：`visual-weekly-challenge.jpg`（章节面板每日卡片 + 三站最佳 + 本周特技挑战已完成卡片）、`visual-witness-alarm.jpg`（路人旁犯罪 → 通缉 ★2 +「目击者报警！」toast + 雷达搜捕圈）；4.13 探针全部无 console error / pageerror。
+- **压力复测**（`tests/tools/stress.mjs`，最终 4.13 构建，headless Chromium 1440×900，high 档）：| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms | 渲染提交 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 37.9 | 26.4 | 40.3 | 427 | 1.57 M | 2.00 | 1.52（max 9.5） | 19.69 |
+| 100 辆车（105 车） | 34.5 | 29.0 | 51.6 | 466 | 1.70 M | 3.12 | 3.42（max 15.3） | 18.29 |
+| 200 个 NPC | 36.2 | 27.6 | 30.4 | 413 | 1.68 M | 1.41 | 1.01（max 4.7） | 23.37 |
+| 500 动态对象（Instanced；独立 Mesh 对照） | 38.3（38.2） | 26.1（26.2） | 28.2（28.2） | 431（571） | 1.62 M（1.59 M） | 1.96（1.83） | 1.26（1.29） | 20.46（20.50） |
+| 5 星通缉 5 警车活动 | 35.6 | 28.1 | 45.9 | 407 | 1.61 M | 1.83 | 1.83（max 12.2） | 20.83 |
+| 480 粒子持续 | 34.7 | 28.8 | 34.5 | 397 | 1.61 M | 1.10 | 1.67（max 7.1） | 21.24 |
+| 组合极端（200 NPC + 105 车 + 5 警车 + 479 粒子 + 6 灯） | 44.5 | 22.5 | 34.0 | 319 | 1.40 M | 1.21 | 1.33（max 2.4） | 17.33 |
+
+- 灯光对照：before 35.4 FPS / x6 36.2 FPS / x12 36.0 FPS / after 35.3 FPS，draw calls 401–419，动态点光无显著影响。堆内存 104–122 MB，`ERRORS none`。
+- 结论：基线 **37.9 FPS / 26.4 ms / 427 calls / 1.57 M 三角**（较 4.12 的 34.7 FPS 回升，属 headless 主机波动），draw calls 427 vs 428、三角面 1.57 M 持平；`_updatePlaying` 1.52 ms（max 9.5，行人 2.00 ms 为本次采样尖峰；`police.update` 0.09 ms、`hud` 0.03 ms/帧——分散搜索每 2.8 s 才重算一次，目击者报警只在犯罪时 O(行人) 扫描一次，心跳仅 3 个短音调 + setTimeout 调度）；全部场景 `ERRORS none`。
+
+### 4.13 已知简化项（非阻塞）
+
+- RingTossSystem 只迁移 4 个方法（`start / update / throwRing / cancel`），`_finishRingToss` 的回合结算 / 成就 / 加成发奖仍留在 Game（测试假 game 内置镜像），`RingTossRound` 状态机未动。
+- 警察分散搜索仅在未目击 `searching` 时生效，追捕车仍沿道路寻路（搜索点可能落在街区内部，由贪心寻路逼近）；目击者报警要求 `wantedStars > 0`（热度不足 1★ 时即使有目击者也不触发），目击者只按 14 m 欧氏距离计算（不检查视线 / 是否逃跑），报警只刷新目标与增援计时，不直接增加热度或星级。
+- 低血量心跳为纯合成双拍（无真实采样 / 空间化），只在 HUD 可见且 `lowHpFx` 开启时跟随低血量 / 危急状态；暂停（`suspend`）期间仅轻量重试不发声；心跳与视觉暗角共用 25% / 10% 阈值，不随难度变化；回旋镖接取飘字每次接住都会弹出（含多颗连续接住）。
+- 每周挑战按 ISO 8601 周（周一至周日，周键 `YYYY-Www`）从本地日期字符串计算，站点按周一序号 mod 3 轮换；目标固定为站点金牌线（32 / 26 / 24），奖励固定 +¥200 / +150 EXP，无额外难度档位 / 排行榜；`weeklyChallenge.best` 记录本周站点最佳但存档中只保留当前周（不保存历史周记录）；`recordWeekly` 只处理 `StuntChallengeSystem.finish` 的结算；成就 `st_weekly4` 统计累计完成次数而非连续周数。

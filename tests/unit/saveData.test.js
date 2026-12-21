@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   defaultProfile, migrateProfile, normalizeProfile, parseImportPayload, buildExportPayload,
   SAVE_VERSION, MAX_LEVEL, EXPORT_SIGNATURE, defaultStats, defaultRecords,
-  normalizeStuntChallengeBests, STUNT_CHALLENGE_SITES, normalizeDailyChallenge,
+  normalizeStuntChallengeBests, STUNT_CHALLENGE_SITES, normalizeDailyChallenge, normalizeWeeklyChallenge,
 } from '../../src/game/saveData.js';
 
 describe('saveData', () => {
@@ -443,5 +443,62 @@ describe('saveData 4.10 daily stunt challenge', () => {
       game: EXPORT_SIGNATURE, saveVersion: 4, profile: { coins: 50, dailyChallenge: { date: '2025-12-31' } },
     });
     expect(parseImportPayload(legacyImport).profile.dailyChallenge).toEqual({ date: '2025-12-31', streak: 1, best: 1 });
+  });
+});
+
+describe('saveData 4.13 weekly stunt challenge', () => {
+  it('defaults weeklyChallenge to an empty record and stats.weeklyChallenges to 0', () => {
+    const d = defaultProfile();
+    expect(d.weeklyChallenge).toEqual({ week: '', best: 0, claimed: false });
+    expect(d.stats.weeklyChallenges).toBe(0);
+    expect(defaultStats().weeklyChallenges).toBe(0);
+    // fresh object per profile
+    d.weeklyChallenge.week = '2026-W52';
+    d.weeklyChallenge.best = 24;
+    d.weeklyChallenge.claimed = true;
+    expect(defaultProfile().weeklyChallenge).toEqual({ week: '', best: 0, claimed: false });
+    expect(normalizeProfile({ coins: 10 }).weeklyChallenge).toEqual({ week: '', best: 0, claimed: false });
+    for (const raw of [{ coins: 10 }, { coins: 10, saveVersion: 2 }, { coins: 10, saveVersion: 3 }, { coins: 10, saveVersion: 4 }, { coins: 10, saveVersion: 99 }]) {
+      expect(migrateProfile(raw).weeklyChallenge).toEqual({ week: '', best: 0, claimed: false });
+    }
+    expect(parseImportPayload(JSON.stringify({ coins: 10, saveVersion: 3 })).profile.weeklyChallenge).toEqual({ week: '', best: 0, claimed: false });
+  });
+
+  it('normalizeWeeklyChallenge validates week keys and sanitises best / claimed', () => {
+    expect(normalizeWeeklyChallenge({ week: '2026-W52', best: 24, claimed: true })).toEqual({ week: '2026-W52', best: 24, claimed: true });
+    expect(normalizeWeeklyChallenge({ week: '2024-W09', best: 0, claimed: false, extra: 'x' })).toEqual({ week: '2024-W09', best: 0, claimed: false });
+    expect(normalizeWeeklyChallenge({ week: '2025-W01', best: 30 })).toEqual({ week: '2025-W01', best: 30, claimed: false });
+    expect(normalizeWeeklyChallenge({ week: '2026-W53', claimed: 'yes' })).toEqual({ week: '2026-W53', best: 0, claimed: false });
+    // clamp / truncate best
+    expect(normalizeWeeklyChallenge({ week: '2026-W52', best: -5, claimed: true })).toEqual({ week: '2026-W52', best: 0, claimed: true });
+    expect(normalizeWeeklyChallenge({ week: '2026-W52', best: 24.9, claimed: false })).toEqual({ week: '2026-W52', best: 24, claimed: false });
+    expect(normalizeWeeklyChallenge({ week: '2026-W52', best: 99999, claimed: true })).toEqual({ week: '2026-W52', best: 9999, claimed: true });
+    expect(normalizeWeeklyChallenge({ week: '2026-W52', best: '99', claimed: true })).toEqual({ week: '2026-W52', best: 0, claimed: true });
+    expect(normalizeWeeklyChallenge({ week: '2026-W52', best: Infinity })).toEqual({ week: '2026-W52', best: 0, claimed: false });
+    // malformed week keys reset everything
+    for (const bad of [
+      { week: '' }, { week: '2026-W00' }, { week: '2026-W54' }, { week: '2026-W1' }, { week: '2026-52' },
+      { week: '2026-w52' }, { week: ' 2026-W52 ' }, { week: 202652 }, { week: '<b>x</b>' }, {}, { week: 'bad', best: 30, claimed: true },
+      null, undefined, '2026-W52', 42, true, ['2026-W52'],
+    ]) {
+      expect(normalizeWeeklyChallenge(bad)).toEqual({ week: '', best: 0, claimed: false });
+    }
+  });
+
+  it('normalizeProfile sanitises weeklyChallenge and export / import keeps it', () => {
+    expect(normalizeProfile({ coins: 10, weeklyChallenge: { week: '2026-W52', best: 24, claimed: true } }).weeklyChallenge)
+      .toEqual({ week: '2026-W52', best: 24, claimed: true });
+    const dirty = normalizeProfile({ coins: 10, weeklyChallenge: { week: '2026-W52', best: 30, claimed: false, injected: '<b>x</b>' }, stats: { weeklyChallenges: 3 } });
+    expect(dirty.weeklyChallenge).toEqual({ week: '2026-W52', best: 30, claimed: false });
+    expect(dirty.stats.weeklyChallenges).toBe(3);
+    expect(normalizeProfile({ coins: 10, stats: { weeklyChallenges: '7' } }).stats.weeklyChallenges).toBe(7);
+    expect(normalizeProfile({ coins: 10, stats: { weeklyChallenges: 'nope' } }).stats.weeklyChallenges).toBe(0);
+    expect(normalizeProfile({ coins: 10, weeklyChallenge: { week: 202652, best: 30, claimed: true } }).weeklyChallenge)
+      .toEqual({ week: '', best: 0, claimed: false });
+    // export → import round-trip
+    const payload = buildExportPayload({ profile: dirty });
+    const parsed = parseImportPayload(JSON.stringify(payload));
+    expect(parsed.profile.weeklyChallenge).toEqual({ week: '2026-W52', best: 30, claimed: false });
+    expect(parsed.profile.stats.weeklyChallenges).toBe(3);
   });
 });

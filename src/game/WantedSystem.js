@@ -54,6 +54,8 @@ export class WantedSystem {
       g._lastHeatToastT = g.elapsed;
       g.hud.toast({ title: label, sub: `通缉热度 +${amount}`, icon: 'info', variant: 'wanted', duration: 1500 });
     }
+    // 4.13: crimes witnessed by nearby pedestrians trigger a witness report (refreshes search target)
+    g.police?.witnessReport?.(g.player.x, g.player.z);
   }
 
   /** Clear heat, stars, search circle and every related timer / flag. */

@@ -31,6 +31,8 @@ export class HUD {
     this.lowHpVignette = $('low-hp-vignette');
     this._lowHpFx = true;
     this._hpLow = false;
+    this._lowHpAudioOn = false;
+    this._lowHpAudioCritical = false;
     this.audio = audio;
     this.isTouch = isTouch;
 
@@ -190,13 +192,21 @@ export class HUD {
     this._syncLowHpFx();
   }
 
-  /** Sync the screen-edge vignette with HP ratio, visibility and the settings switch. */
+  /** Sync the screen-edge vignette (and 4.13 heartbeat SFX) with HP ratio, visibility and the settings switch. */
   _syncLowHpFx() {
     const v = this.lowHpVignette;
-    if (!v) return;
     const low = Boolean(this._hpLow) && this._lowHpFx && this._hp > 0 && Boolean(this.el?.classList.contains('visible'));
-    v.classList.toggle('visible', low);
-    v.classList.toggle('critical', low && this._maxHp > 0 && this._hp / this._maxHp <= 0.1);
+    const critical = low && this._maxHp > 0 && this._hp / this._maxHp <= 0.1;
+    if (v) {
+      v.classList.toggle('visible', low);
+      v.classList.toggle('critical', critical);
+    }
+    // 4.13: heartbeat loop follows the same low / critical state, only on actual transitions
+    if (low !== this._lowHpAudioOn || critical !== this._lowHpAudioCritical) {
+      this._lowHpAudioOn = low;
+      this._lowHpAudioCritical = critical;
+      this.audio?.setLowHp?.(low, critical);
+    }
   }
 
   /** Update the maximum HP (e.g. Vitality skill raises it to 120 / 140 / 160). */

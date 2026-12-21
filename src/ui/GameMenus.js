@@ -12,6 +12,7 @@ import { SLOT_NAME_MAX } from '../game/SaveSystem.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
 import { STUNT_CHALLENGES, challengeTier } from '../game/StuntChallenge.js';
 import { DAILY_CHALLENGE, dailySiteForDay, dailyStatus, dailyStreak, localDayKey } from '../game/DailyChallenge.js';
+import { weeklyStatus } from '../game/WeeklyChallenge.js';
 import {
   WEAPON_ORDER, WEAPON_UPGRADES, WEAPON_UPGRADE_MAX,
   weaponDef, weaponStatsText, weaponUpgradeLevel, weaponUpgradeCost, resolveWeaponStats,
@@ -624,6 +625,8 @@ export class GameMenus {
     const today = localDayKey();
     const daily = dailyStatus(profile, today);
     const streak = dailyStreak(profile, today);
+    const weekly = weeklyStatus(profile, today);
+    const weeklySite = STUNT_CHALLENGES.find((s) => s.id === weekly.siteId) || STUNT_CHALLENGES[0];
     const dailySite = STUNT_CHALLENGES.find((s) => s.id === daily.siteId)
       || STUNT_CHALLENGES.find((s) => s.id === dailySiteForDay(today))
       || STUNT_CHALLENGES[0];
@@ -642,6 +645,23 @@ export class GameMenus {
       </div>`;
     const streakChip = `<div class="pf-stunt-streak-row" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <span class="pf-stunt-streak" data-streak="${streak.streak}" data-best="${streak.best}" style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(251,146,60,.14);color:#fdba74;border:1px solid rgba(251,146,60,.4)">🔥 连续 ${streak.streak} 天 · 最长 ${streak.best} 天</span>
+      </div>`;
+    const wcol = esc(weeklySite.color || '#ffd447');
+    const weeklyCard = `<div class="pf-weekly-card" data-weekly-site="${esc(weekly.siteId)}" data-weekly-week="${esc(weekly.weekKey)}" data-weekly-target="${weekly.target}" data-weekly-best="${weekly.best}" data-weekly-done="${weekly.done ? '1' : '0'}" style="padding:10px 11px;border-radius:12px;background:${wcol}14;border:1.5px solid ${wcol}55;display:flex;flex-direction:column;gap:6px">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <b class="pf-weekly-title" style="font-family:var(--font-display);font-weight:900;font-size:12.5px;color:${wcol}">📅 本周特技挑战</b>
+          <span class="pf-tag pf-weekly-week" style="font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:${wcol}22;color:${wcol};border:1px solid ${wcol}55">${esc(weekly.weekKey || '—')}</span>
+          <span class="pf-weekly-state" style="margin-left:auto;font-size:11px;font-weight:900;padding:1px 7px;border-radius:999px;background:${weekly.done ? 'rgba(83,194,107,.18)' : 'rgba(255,255,255,.08)'};color:${weekly.done ? '#86efac' : 'rgba(214,230,250,.82)'};border:1px solid ${weekly.done ? 'rgba(83,194,107,.5)' : 'rgba(255,255,255,.16)'}">${weekly.done ? '已完成' : '进行中'}</span>
+        </div>
+        <div class="pf-statline" style="display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px">
+          <span><b class="pf-weekly-site" style="color:${wcol}">${esc(weeklySite.name)}</b></span>
+          <span>金牌线 <b>${weekly.target} 分</b></span>
+          <span>本周最佳 <b>${weekly.best} 分</b></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="pf-reward pf-weekly-reward" style="font-family:var(--font-display);font-weight:900;font-size:12.5px;color:#ffd447;white-space:nowrap">+¥${weekly.bonusCoins} · +${weekly.bonusXp} EXP</span>
+          <span class="pf-weekly-hint" style="font-size:11px;font-weight:700;color:rgba(214,230,250,.72)">本周内在该站点拿到金牌即可领取（每周一次）</span>
+        </div>
       </div>`;
     const siteCards = STUNT_CHALLENGES.map((s) => {
       const best = bests[s.id] || 0;
@@ -669,6 +689,7 @@ export class GameMenus {
       <p class="pf-stunt-hint" style="margin:0;font-size:11px;font-weight:700;color:rgba(214,230,250,.75)">完成当日站点挑战即可领取（每天一次）</p>
       <div class="pf-sec"><h4>🏆 三站最佳成绩</h4><span class="pf-count">累计完成 ${completed} 次</span></div>
       <div class="pf-grid">${siteCards}</div>
+      ${weeklyCard}
     </div>`;
   }
 

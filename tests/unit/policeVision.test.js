@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { POLICE_VISION, hasLineOfSight, canSeePlayer, inVisionCone, searchWanderPoint } from '../../src/game/PoliceVision.js';
+import { POLICE_VISION, hasLineOfSight, canSeePlayer, inVisionCone, searchWanderPoint, searchScatterPoint, countWitnesses } from '../../src/game/PoliceVision.js';
 import { isCityWalkable } from '../../src/game/walkArea.js';
 import { STREETS, BLOCK_CENTERS } from '../../src/game/cityLayout.js';
 
@@ -214,5 +214,79 @@ describe('police vision (4.10) — line of sight & spotting', () => {
     expect(Number.isFinite(safe.x)).toBe(true);
     expect(Number.isFinite(safe.z)).toBe(true);
     expect(Math.hypot(safe.x - last.x, safe.z - last.z)).toBeCloseTo(12, 6);
+  });
+
+  it('4.13 searchScatterPoint: spreads cruisers over inner / middle / outer rings inside the search circle', () => {
+    const last = { x: 10, z: -5 };
+    const pt = (index, extra = {}) => searchScatterPoint(last, { index, elapsed: 0, searchRadius: 28, ...extra });
+    // 2★ search radius 28 → index 0: 0.35R = 9.8 (matches the existing city411 searchOffset assertion)
+    const p0 = pt(0);
+    expect(p0.x).toBeCloseTo(19.8, 6);
+    expect(p0.z).toBeCloseTo(-5, 6);
+    expect(Math.hypot(p0.x - last.x, p0.z - last.z)).toBeCloseTo(9.8, 6);
+    // index 1: 0.50R = 14, rotated 90°; index 2: 0.65R = 18.2, rotated 180°
+    const p1 = pt(1);
+    expect(p1.x).toBeCloseTo(10, 6);
+    expect(p1.z).toBeCloseTo(9, 6);
+    expect(Math.hypot(p1.x - last.x, p1.z - last.z)).toBeCloseTo(14, 6);
+    const p2 = pt(2);
+    expect(p2.x).toBeCloseTo(-8.2, 6);
+    expect(p2.z).toBeCloseTo(-5, 6);
+    expect(Math.hypot(p2.x - last.x, p2.z - last.z)).toBeCloseTo(18.2, 6);
+    // index 3 wraps to the inner ring at 270°, index 4 to the middle ring at 0°
+    const p3 = pt(3);
+    expect(p3.x).toBeCloseTo(10, 6);
+    expect(p3.z).toBeCloseTo(-14.8, 6);
+    const p4 = pt(4);
+    expect(p4.x).toBeCloseTo(24, 6);
+    expect(p4.z).toBeCloseTo(-5, 6);
+    // three rings are distinct and all inside the search circle
+    const radii = [p0, p1, p2].map((p) => Math.hypot(p.x - last.x, p.z - last.z));
+    expect(radii[0]).toBeLessThan(radii[1]);
+    expect(radii[1]).toBeLessThan(radii[2]);
+    for (const r of radii) expect(r).toBeLessThan(28);
+    // rotation with elapsed keeps the ring radius
+    const a = searchScatterPoint(last, { index: 1, elapsed: 1, searchRadius: 28 });
+    const b = searchScatterPoint(last, { index: 1, elapsed: 2, searchRadius: 28 });
+    expect(a.x).not.toBeCloseTo(b.x, 3);
+    expect(Math.hypot(a.x - last.x, a.z - last.z)).toBeCloseTo(14, 6);
+    expect(Math.hypot(b.x - last.x, b.z - last.z)).toBeCloseTo(14, 6);
+    // radius clamps: searchRadius 12..48, ring radius 6..30
+    expect(Math.hypot(pt(0, { searchRadius: 1 }).x - last.x, pt(0, { searchRadius: 1 }).z - last.z)).toBeCloseTo(6, 6);
+    expect(Math.hypot(pt(2, { searchRadius: 100 }).x - last.x, pt(2, { searchRadius: 100 }).z - last.z)).toBeCloseTo(30, 6);
+    expect(Math.hypot(pt(0, { searchRadius: 48 }).x - last.x, pt(0, { searchRadius: 48 }).z - last.z)).toBeCloseTo(16.8, 6);
+    // default radius (22) and safe fallbacks
+    expect(Math.hypot(searchScatterPoint(last, { index: 0, elapsed: 0 }).x - last.x, searchScatterPoint(last, { index: 0, elapsed: 0 }).z - last.z)).toBeCloseTo(22 * 0.35, 6);
+    expect(searchScatterPoint(null)).toEqual({ x: 0, z: 0 });
+    expect(searchScatterPoint({ x: NaN, z: 0 })).toEqual({ x: 0, z: 0 });
+    const safe = searchScatterPoint(last, { index: NaN, elapsed: Infinity, searchRadius: NaN });
+    expect(Number.isFinite(safe.x)).toBe(true);
+    expect(Number.isFinite(safe.z)).toBe(true);
+    expect(Math.hypot(safe.x - last.x, safe.z - last.z)).toBeCloseTo(22 * 0.35, 6);
+  });
+
+  it('4.13 countWitnesses: counts nearby pedestrians across field shapes, radius and cap', () => {
+    const peds = [
+      { wx: 10, wz: 0 },          // 0 m (boundary of own position) → counted
+      { wx: 23, wz: 0 },          // exactly 13 m (<= radius 14) → counted
+      { wx: 24.1, wz: 0 },        // 14.1 m → outside
+      { x: 5, z: 0 },             // x/z fallback → counted
+      { pos: { x: 0, z: 6 } },    // pos fallback → counted (dist ≈ 11.66)
+      { wx: NaN, wz: 0, x: 0, z: 0 }, // NaN wx/wz falls back to x/z → counted
+      { wx: 'bad', wz: 'bad' },   // invalid → skipped
+      null, 42, 'x', {},           // junk → skipped
+      { wx: 1, wz: 1, hidden: true },
+      { wx: 1, wz: 1, inside: true },
+    ];
+    expect(countWitnesses(10, 0, peds)).toBe(5); // (10,0), (23,0), (5,0), (0,6), (0,0 fallback)
+    expect(countWitnesses(10, 0, peds, { radius: 3 })).toBe(1); // only { wx: 10, wz: 0 }
+    expect(countWitnesses(10, 0, peds, { max: 2 })).toBe(2);
+    expect(countWitnesses(10, 0, peds, { max: 0 })).toBe(0);
+    expect(countWitnesses(10, 0, null)).toBe(0);
+    expect(countWitnesses(10, 0, { length: 3 })).toBe(0);
+    expect(countWitnesses(NaN, 0, peds)).toBe(0);
+    expect(countWitnesses(10, 0, peds, { radius: -5 })).toBe(5); // invalid radius falls back to 14
+    // empty list
+    expect(countWitnesses(0, 0, [])).toBe(0);
   });
 });

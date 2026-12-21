@@ -121,9 +121,9 @@ describe('achievements', () => {
       expect(def.event).toBe(event);
       expect(def.target).toBe(target);
     }
-    expect(ACHIEVEMENTS.length).toBe(101);
+    expect(ACHIEVEMENTS.length).toBe(103);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(21);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(13);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(15);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'fun').length).toBe(10);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'story').length).toBe(3);
 
@@ -168,9 +168,9 @@ describe('achievements', () => {
     }
     expect(ACHIEVEMENT_BY_ID.cmb_wpn_up9.reward.sp).toBe(1);
     expect(ACHIEVEMENT_BY_ID.cmb_escape5star.reward.sp).toBe(1);
-    expect(ACHIEVEMENTS.length).toBe(101);
+    expect(ACHIEVEMENTS.length).toBe(103);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(21);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(13);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(15);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'fun').length).toBe(10);
 
     const { mgr } = makeManager();
@@ -203,9 +203,9 @@ describe('achievements', () => {
     }
     expect(ACHIEVEMENT_BY_ID.cmb_all_weapons.target).toBe(5);
     expect(ACHIEVEMENT_BY_ID.st_daily7.reward.sp).toBe(1);
-    expect(ACHIEVEMENTS.length).toBe(101);
+    expect(ACHIEVEMENTS.length).toBe(103);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(21);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(13);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(15);
 
     const { mgr } = makeManager();
     mgr.notify('koBoomerang', 1);
@@ -228,8 +228,8 @@ describe('achievements', () => {
     expect(def3).toMatchObject({ id: 'st_streak3', cat: 'stunt', name: '连战连捷', event: 'dailyStreak', target: 3, metric: 'max' });
     expect(def7).toMatchObject({ id: 'st_streak7', cat: 'stunt', name: '一周不辍', event: 'dailyStreak', target: 7, metric: 'max' });
     expect(def7.reward.sp).toBe(1);
-    expect(ACHIEVEMENTS.length).toBe(101);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(13);
+    expect(ACHIEVEMENTS.length).toBe(103);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(15);
     const { mgr } = makeManager();
     mgr.notify('dailyStreak', 1);
     mgr.notify('dailyStreak', 2);
@@ -246,5 +246,24 @@ describe('achievements', () => {
     expect(mgr.isUnlocked('st_streak7')).toBe(false);
     mgr.notify('dailyStreak', 7);
     expect(mgr.isUnlocked('st_streak7')).toBe(true);
+  });
+
+  it('4.13: adds 2 stunt achievements (total 103) for weekly stunt challenge completions', () => {
+    expect(ACHIEVEMENT_BY_ID.st_weekly1).toMatchObject({ id: 'st_weekly1', cat: 'stunt', name: '周挑战先锋', event: 'weeklyChallenge', target: 1 });
+    expect(ACHIEVEMENT_BY_ID.st_weekly4).toMatchObject({ id: 'st_weekly4', cat: 'stunt', name: '周挑战达人', event: 'weeklyChallenge', target: 4 });
+    expect(ACHIEVEMENT_BY_ID.st_weekly4.reward.sp).toBe(1);
+    expect(ACHIEVEMENTS.length).toBe(103);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(15);
+    const { mgr } = makeManager();
+    mgr.notify('weeklyChallenge', 1);
+    expect(mgr.isUnlocked('st_weekly1')).toBe(true);
+    expect(mgr.isUnlocked('st_weekly4')).toBe(false);
+    expect(mgr.progressOf('st_weekly4')).toBe(1);
+    mgr.notify('weeklyChallenge', 1);
+    mgr.notify('weeklyChallenge', 1);
+    expect(mgr.isUnlocked('st_weekly4')).toBe(false);
+    expect(mgr.progressOf('st_weekly4')).toBe(3);
+    mgr.notify('weeklyChallenge', 1);
+    expect(mgr.isUnlocked('st_weekly4')).toBe(true);
   });
 });

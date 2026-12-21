@@ -1,0 +1,241 @@
+/**
+ * Pelican City Ride 4.13 — weekly stunt challenge (pure logic).
+ *
+ * Each ISO week (Monday → Sunday, keyed `YYYY-Www` from the calendar date of
+ * the day key) features one of the three stunt sites (beach → quay → court,
+ * rotating deterministically every Monday). Reaching that site's gold-medal
+ * score during the week lets the caller claim a once-per-week bonus
+ * (coins + XP) the first time it happens; the best score of the week is kept
+ * even before the target is reached.
+ *
+ * No three.js / DOM imports so it can be unit-tested in Node and wired into
+ * StuntChallengeSystem / GameMenus directly.
+ */
+import { challengeById } from './StuntChallenge.js';
+
+export const WEEKLY_CHALLENGE = Object.freeze({
+  SITES: Object.freeze(['beach', 'quay', 'court']),
+  BONUS_COINS: 200,
+  BONUS_XP: 150,
+});
+
+const DAY_MS = 86400000;
+const WEEK_MS = 7 * DAY_MS;
+const DAY_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const WEEK_KEY_RE = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
+
+/**
+ * Parse a strict "YYYY-MM-DD" day key as a real UTC calendar date.
+ * Returns `{ y, m, d, ms, days }` (days = UTC day number since 1970-01-01) or
+ * null when the key is malformed / not a real calendar date.
+ */
+function parseDayKey(dayKey) {
+  if (typeof dayKey !== 'string') return null;
+  const match = DAY_KEY_RE.exec(dayKey);
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const ms = Date.UTC(y, m - 1, d);
+  if (!Number.isFinite(ms)) return null;
+  const dt = new Date(ms);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return { y, m, d, ms, days: Math.floor(ms / DAY_MS) };
+}
+
+/**
+ * Local calendar day key "YYYY-MM-DD" for a Date (defaults to now).
+ * Invalid dates — including an explicit `null` — return ''.
+ * @param {Date} [date]
+ * @returns {string}
+ */
+export function localDayKey(date = new Date()) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  const y = date.getFullYear();
+  const m = date.getMonth() + 1;
+  const d = date.getDate();
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * ISO 8601 week key `YYYY-Www` for the calendar date encoded in `dayKey`
+ * (Monday-based weeks, week 1 contains the year's first Thursday).
+ * Invalid day keys return ''.
+ * @param {string} dayKey
+ * @returns {string}
+ */
+export function weeklyKeyForDay(dayKey) {
+  const parsed = parseDayKey(dayKey);
+  if (!parsed) return '';
+  const dt = new Date(parsed.ms);
+  const day = dt.getUTCDay() || 7; // Mon=1 … Sun=7
+  dt.setUTCDate(dt.getUTCDate() + 4 - day); // Thursday of this ISO week
+  const isoYear = dt.getUTCFullYear();
+  const yearStart = Date.UTC(isoYear, 0, 1);
+  const week = Math.ceil(((dt.getTime() - yearStart) / DAY_MS + 1) / 7);
+  return `${isoYear}-W${String(week).padStart(2, '0')}`;
+}
+
+/** Monday-based week index (integer, increments by 1 every Monday) or null. */
+function weekIndexForDay(dayKey) {
+  const parsed = parseDayKey(dayKey);
+  if (!parsed) return null;
+  const dow = new Date(parsed.ms).getUTCDay() || 7;
+  const mondayMs = parsed.ms - (dow - 1) * DAY_MS;
+  return Math.floor(mondayMs / WEEK_MS);
+}
+
+/**
+ * Deterministic featured site for the week containing `dayKey`: rotates
+ * beach → quay → court every Monday, so consecutive weeks always differ.
+ * Invalid day keys fall back to beach.
+ * @param {string} [dayKey]
+ * @returns {'beach' | 'quay' | 'court'}
+ */
+export function weeklySiteForDay(dayKey = localDayKey()) {
+  const idx = weekIndexForDay(dayKey);
+  if (idx === null) return WEEKLY_CHALLENGE.SITES[0];
+  const sites = WEEKLY_CHALLENGE.SITES;
+  return sites[((idx % sites.length) + sites.length) % sites.length];
+}
+
+/**
+ * Gold-medal score line for a site (beach 32 / quay 26 / court 24); unknown
+ * ids fall back to the beach challenge (same as challengeById).
+ * @param {string} siteId
+ * @returns {number}
+ */
+export function weeklyTargetForSite(siteId) {
+  const cfg = challengeById(siteId);
+  const tiers = Array.isArray(cfg?.tiers) ? cfg.tiers : [];
+  let target = 0;
+  for (const t of tiers) {
+    const min = Number(t?.min);
+    if (Number.isFinite(min) && min > target) target = min;
+  }
+  return target;
+}
+
+/**
+ * True when siteId is a valid site and equals this week's featured site.
+ * @param {string} siteId
+ * @param {string} [dayKey]
+ */
+export function isWeeklySite(siteId, dayKey = localDayKey()) {
+  return WEEKLY_CHALLENGE.SITES.includes(siteId) && siteId === weeklySiteForDay(dayKey);
+}
+
+/**
+ * Read-only weekly status for the profile and day key.
+ * Returns `{ dayKey, weekKey, siteId, target, best, done, bonusCoins, bonusXp }`.
+ * Only a stored `weeklyChallenge.week` matching the current ISO week counts;
+ * old weeks are ignored (best 0 / done false). Safe for missing profiles and
+ * invalid day keys; never mutates the profile.
+ * @param {object | null | undefined} profile
+ * @param {string} [dayKey]
+ */
+export function weeklyStatus(profile, dayKey = localDayKey()) {
+  const key = typeof dayKey === 'string' ? dayKey : '';
+  const weekKey = weeklyKeyForDay(key);
+  const bonusCoins = WEEKLY_CHALLENGE.BONUS_COINS;
+  const bonusXp = WEEKLY_CHALLENGE.BONUS_XP;
+  if (!weekKey) {
+    const siteId = WEEKLY_CHALLENGE.SITES[0];
+    return { dayKey: key, weekKey: '', siteId, target: weeklyTargetForSite(siteId), best: 0, done: false, bonusCoins, bonusXp };
+  }
+  const siteId = weeklySiteForDay(key);
+  const target = weeklyTargetForSite(siteId);
+  let best = 0;
+  let done = false;
+  const wc = profile && typeof profile === 'object' && !Array.isArray(profile)
+    && profile.weeklyChallenge && typeof profile.weeklyChallenge === 'object'
+    ? profile.weeklyChallenge : null;
+  if (wc && wc.week === weekKey) {
+    if (typeof wc.best === 'number' && Number.isFinite(wc.best)) {
+      best = Math.min(9999, Math.max(0, Math.trunc(wc.best)));
+    }
+    done = wc.claimed === true;
+  }
+  return { dayKey: key, weekKey, siteId, target, best, done, bonusCoins, bonusXp };
+}
+
+/**
+ * Record one stunt-challenge finish for the weekly challenge.
+ * `outcome` is `{ siteId, score }`. Only a finish on this week's featured site
+ * updates `profile.weeklyChallenge = { week, best, claimed }` (best keeps the
+ * highest score of the week; claiming happens once per week as soon as best
+ * reaches the site's gold-medal target). Other sites leave the profile
+ * untouched. Returns:
+ *   { ok, reason?, weekKey, siteId, target, best, claimed, done, bonusCoins, bonusXp }
+ * where `claimed` is true only on the call that awards this week's bonus
+ * (bonusCoins / bonusXp are 0 otherwise) and `done` reflects whether the week
+ * is already claimed after this call.
+ * Invalid day key / profile → `{ ok: false, reason, claimed: false, bonusCoins: 0,
+ * bonusXp: 0, best: 0, target: 0, weekKey: '', siteId: '', done: false }`.
+ * @param {object} profile
+ * @param {{siteId?: string, score?: number}} [outcome]
+ * @param {string} [dayKey]
+ */
+export function recordWeekly(profile, outcome = {}, dayKey = localDayKey()) {
+  const key = typeof dayKey === 'string' ? dayKey : '';
+  const weekKey = weeklyKeyForDay(key);
+  const fail = (reason, extra = {}) => ({
+    ok: false,
+    reason,
+    weekKey: extra.weekKey || '',
+    siteId: extra.siteId || '',
+    target: extra.target || 0,
+    best: extra.best || 0,
+    claimed: false,
+    done: false,
+    bonusCoins: 0,
+    bonusXp: 0,
+  });
+  if (!weekKey) return fail('无效日期');
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
+    return fail('存档无效', { weekKey, siteId: weeklySiteForDay(key), target: weeklyTargetForSite(weeklySiteForDay(key)) });
+  }
+  const weeklySite = weeklySiteForDay(key);
+  const target = weeklyTargetForSite(weeklySite);
+  const o = outcome !== null && typeof outcome === 'object' ? outcome : {};
+  const siteId = typeof o.siteId === 'string' ? o.siteId : '';
+  const rawScore = Number(o.score);
+  const score = Number.isFinite(rawScore) && rawScore > 0 ? Math.min(9999, Math.trunc(rawScore)) : 0;
+
+  const prev = profile.weeklyChallenge && typeof profile.weeklyChallenge === 'object'
+    ? profile.weeklyChallenge : null;
+  const sameWeek = Boolean(prev && prev.week === weekKey);
+  const prevBestRaw = sameWeek && typeof prev.best === 'number' && Number.isFinite(prev.best)
+    ? Math.trunc(prev.best) : 0;
+  const prevBest = Math.min(9999, Math.max(0, prevBestRaw));
+  const prevClaimed = sameWeek && prev.claimed === true;
+
+  if (siteId !== weeklySite) {
+    // not this week's featured site: best-effort no-op on the stored record
+    return {
+      ok: true, weekKey, siteId: weeklySite, target, best: prevBest, claimed: false, done: prevClaimed, bonusCoins: 0, bonusXp: 0,
+    };
+  }
+
+  const best = Math.max(prevBest, score);
+  let claimedNow = false;
+  let claimedAfter = prevClaimed;
+  if (!claimedAfter && best >= target) {
+    claimedAfter = true;
+    claimedNow = true;
+  }
+  profile.weeklyChallenge = { week: weekKey, best, claimed: claimedAfter };
+  return {
+    ok: true,
+    weekKey,
+    siteId: weeklySite,
+    target,
+    best,
+    claimed: claimedNow,
+    done: claimedAfter,
+    bonusCoins: claimedNow ? WEEKLY_CHALLENGE.BONUS_COINS : 0,
+    bonusXp: claimedNow ? WEEKLY_CHALLENGE.BONUS_XP : 0,
+  };
+}
+
+export { WEEK_KEY_RE };

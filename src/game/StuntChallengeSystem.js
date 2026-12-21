@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { GameState } from './GameState.js';
 import { STUNT_CHALLENGES, challengeById } from './StuntChallenge.js';
 import { dailyStatus, claimDaily, localDayKey } from './DailyChallenge.js';
+import { recordWeekly } from './WeeklyChallenge.js';
 import { groundHeightAt } from './walkArea.js';
 
 export class StuntChallengeSystem {
@@ -132,6 +133,16 @@ export class StuntChallengeSystem {
         g.achievements?.notify?.('dailyStreak', claim.streak || 1);
       }
     }
+    // 4.13: weekly stunt challenge — first gold-medal score on this week's featured site pays a bonus
+    let weeklyClaimed = null;
+    const weekly = recordWeekly(g.economy.data, { siteId: cfg.id, score }, todayKey);
+    if (weekly.ok && weekly.claimed) {
+      weeklyClaimed = weekly;
+      g.economy.addCoins(weekly.bonusCoins);
+      g.addXp(weekly.bonusXp, 'stunt');
+      st.weeklyChallenges = (st.weeklyChallenges || 0) + 1;
+      g.achievements?.notify?.('weeklyChallenge', 1);
+    }
     g.economy.save();
     g.achievements?.notify?.('stuntChallenge', 1);
     if (res.tierId === 'gold') g.achievements?.notify?.('stuntChallengeGold', 1);
@@ -146,9 +157,10 @@ export class StuntChallengeSystem {
       g.effects?.ring?.(pos, [res.tier.color, 0xffe066, 0xffffff], 3.2, 20);
       g.effects?.confetti?.(pos, [res.tier.color, 0xffd447, 0xfff3df]);
       const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP · 连续 ${dailyClaimed.streak || 1} 天` : '';
+      const weeklyTxt = weeklyClaimed ? ` · 本周挑战 +¥${weeklyClaimed.bonusCoins} / +${weeklyClaimed.bonusXp} EXP` : '';
       g.hud.toast({
         title: `${cfg.name} · ${res.name}！`,
-        sub: `${score} 分${recordTxt} · +¥${res.coins} · +${res.xp} EXP${dailyTxt}`,
+        sub: `${score} 分${recordTxt} · +¥${res.coins} · +${res.xp} EXP${dailyTxt}${weeklyTxt}`,
         icon: res.tierId === 'gold' ? 'trophy' : 'medal',
         variant: 'golden', duration: 3200,
       });
@@ -157,9 +169,10 @@ export class StuntChallengeSystem {
       g.audio?.sfxMissionFail?.();
       const bronzeMin = Math.min(...cfg.tiers.map((t) => t.min));
       const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP · 连续 ${dailyClaimed.streak || 1} 天` : '';
+      const weeklyTxt = weeklyClaimed ? ` · 本周挑战 +¥${weeklyClaimed.bonusCoins} / +${weeklyClaimed.bonusXp} EXP` : '';
       g.hud.toast({
         title: `${cfg.name}结束`,
-        sub: `${score} 分${recordTxt} · 铜牌需要 ${bronzeMin} 分，再来一次吧${dailyTxt}`,
+        sub: `${score} 分${recordTxt} · 铜牌需要 ${bronzeMin} 分，再来一次吧${dailyTxt}${weeklyTxt}`,
         icon: 'bolt', variant: 'banana', duration: 2600,
       });
     }

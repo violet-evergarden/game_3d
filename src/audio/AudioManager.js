@@ -41,6 +41,21 @@ const BASS_PATTERN = [0, -1, -1, 0, 1, -1, 2, -1];
 
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
+// 4.13 low-HP heartbeat tuning: interval between "lub-dub" cycles (seconds) and per-beat voice params.
+const LOW_HP_HEARTBEAT_NORMAL = 0.95;
+const LOW_HP_HEARTBEAT_CRITICAL = 0.62;
+const LOW_HP_RETRY_DELAY = 0.25;
+const LOW_HP_BEAT_NORMAL = { freq: 60, vol: 0.17, gap: 0.13, dur: 0.11, dur2: 0.09 };
+const LOW_HP_BEAT_CRITICAL = { freq: 72, vol: 0.21, gap: 0.11, dur: 0.1, dur2: 0.08 };
+
+/**
+ * 4.13: seconds between synthesized low-HP heartbeat cycles.
+ * Non-boolean / invalid input falls back to the normal (non-critical) rate.
+ */
+export function lowHpHeartbeatInterval(critical = false) {
+  return critical === true ? LOW_HP_HEARTBEAT_CRITICAL : LOW_HP_HEARTBEAT_NORMAL;
+}
+
 export class AudioManager {
   constructor({ music = true, sfx = true } = {}) {
     this.ctx = null;
@@ -55,6 +70,12 @@ export class AudioManager {
     this._noiseBuffer = null;
     this._lastHornTime = 0;
     this._lastFireworkTime = -1;
+    // 4.13 low-HP heartbeat state
+    this._lowHpRequested = false;
+    this._lowHpOn = false;
+    this._lowHpCritical = false;
+    this._lowHpTimer = null;
+    this._lowHpTimerCritical = false;
     // 4.1 adaptive music & regional ambience state
     this.musicCtx = { region: 'city', night: 0, chase: 0, race: 0 };
     this.region = 'city';
@@ -122,6 +143,11 @@ export class AudioManager {
     this._startLoops();
     if (this.musicOn) this._startMusicScheduler();
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    // 4.13: if low-HP heartbeat was requested before audio unlocked, kick it off now
+    if (this._lowHpRequested && this._lowHpOn && this._lowHpTimer === null) {
+      this._lowHpTimerCritical = this._lowHpCritical;
+      this._scheduleLowHpBeat(0);
+    }
   }
 
   setMusicEnabled(on) {
@@ -136,6 +162,19 @@ export class AudioManager {
   setSfxEnabled(on) {
     this.sfxOn = Boolean(on);
     if (this.ctx) this._updateGains();
+    // 4.13: heartbeat follows the SFX switch — pause when muted, resume when re-enabled
+    if (this._lowHpRequested) {
+      if (this.sfxOn) {
+        if (!this._lowHpOn || this._lowHpTimer === null) {
+          this._lowHpOn = true;
+          this._lowHpTimerCritical = this._lowHpCritical;
+          this._scheduleLowHpBeat(0);
+        }
+      } else {
+        this._lowHpOn = false;
+        this._clearLowHpTimer();
+      }
+    }
   }
 
   /** Duck music depending on game state: 'MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER'. */
@@ -190,10 +229,89 @@ export class AudioManager {
 
   suspend() {
     if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+    // 4.13: hold the low-HP heartbeat while suspended (resume() re-arms it)
+    if (this._lowHpOn) this._clearLowHpTimer();
   }
 
   resume() {
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    // 4.13: re-arm the low-HP heartbeat if it was requested and is still enabled
+    if (this._lowHpRequested && this._lowHpOn && this._lowHpTimer === null) {
+      this._lowHpTimerCritical = this._lowHpCritical;
+      this._scheduleLowHpBeat(0);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 4.13 low-HP heartbeat                                                */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Start / stop / retune the synthesized low-HP heartbeat.
+   * - active=false stops the loop and clears the saved request.
+   * - active=true with critical=false uses the calm 0.95 s "lub-dub" cycle;
+   *   critical=true switches to the faster 0.62 s / slightly higher cycle.
+   * - Safe before audio unlock or while SFX is disabled: the request is kept
+   *   and unlock() / setSfxEnabled(true) / resume() start it automatically.
+   */
+  setLowHp(active, critical = false) {
+    const on = Boolean(active);
+    const crit = Boolean(critical);
+    const prevReq = this._lowHpRequested;
+    const prevCrit = this._lowHpCritical;
+    this._lowHpRequested = on;
+    this._lowHpCritical = crit;
+    if (!on) {
+      this._lowHpOn = false;
+      this._lowHpTimerCritical = false;
+      this._clearLowHpTimer();
+      return;
+    }
+    if (prevReq && prevCrit === crit && this._lowHpOn) {
+      // same state: only make sure a timer is actually armed
+      if (this.ctx && this.sfxOn && this._lowHpTimer === null) this._scheduleLowHpBeat(0);
+      return;
+    }
+    this._lowHpOn = true;
+    this._lowHpTimerCritical = crit;
+    this._clearLowHpTimer();
+    if (!this.ctx || !this.sfxOn) return; // armed; unlock() / setSfxEnabled(true) / resume() will start it
+    this._scheduleLowHpBeat(0);
+  }
+
+  _clearLowHpTimer() {
+    if (this._lowHpTimer !== null) {
+      clearTimeout(this._lowHpTimer);
+      this._lowHpTimer = null;
+    }
+  }
+
+  _scheduleLowHpBeat(delay = 0) {
+    this._clearLowHpTimer();
+    if (!this._lowHpOn || !this._lowHpRequested || !this.ctx || !this.sfxOn) return;
+    const wait = Number.isFinite(delay) && delay > 0 ? delay : LOW_HP_RETRY_DELAY;
+    this._lowHpTimer = setTimeout(() => {
+      this._lowHpTimer = null;
+      if (!this._lowHpOn || !this._lowHpRequested || !this.ctx || !this.sfxOn) return;
+      if (this.ctx.state === 'suspended') {
+        // paused / suspended: retry gently until audio resumes
+        this._scheduleLowHpBeat(LOW_HP_RETRY_DELAY);
+        return;
+      }
+      this._playLowHpBeat(this._lowHpCritical);
+      this._scheduleLowHpBeat(lowHpHeartbeatInterval(this._lowHpCritical));
+    }, wait * 1000);
+  }
+
+  _playLowHpBeat(critical = false) {
+    if (!this.ctx || !this.sfxOn) return;
+    const p = critical ? LOW_HP_BEAT_CRITICAL : LOW_HP_BEAT_NORMAL;
+    const t = this.ctx.currentTime;
+    // "lub" (stronger low thump) + soft body harmonic
+    this._tone({ freq: p.freq, freqEnd: p.freq * 0.72, type: 'sine', t, dur: p.dur + 0.05, vol: p.vol, attack: 0.008, dest: this.sfxGain });
+    this._tone({ freq: p.freq * 1.25, type: 'triangle', t, dur: p.dur * 0.6, vol: p.vol * 0.22, attack: 0.006, dest: this.sfxGain });
+    // "dub" (weaker, slightly higher second beat)
+    this._tone({ freq: p.freq * 1.12, freqEnd: p.freq * 0.8, type: 'sine', t: t + p.gap, dur: p.dur2 + 0.04, vol: p.vol * 0.72, attack: 0.008, dest: this.sfxGain });
   }
 
   /* ------------------------------------------------------------------ */

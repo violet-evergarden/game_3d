@@ -64,6 +64,8 @@ const STAT_NUMERIC = [
   'shieldAbsorbed',
   // 4.10 daily stunt challenge completions
   'dailyChallenges',
+  // 4.13 weekly stunt challenge completions
+  'weeklyChallenges',
 ];
 const RECORD_NUMERIC = [
   'driftBest', 'totalEarned', 'ko', 'deliveries', 'arrests', 'bailPaid', 'bestSpeed',
@@ -99,6 +101,8 @@ export function defaultStats() {
     shieldAbsorbed: 0,
     // 4.10 daily stunt challenge completions
     dailyChallenges: 0,
+    // 4.13 weekly stunt challenge completions
+    weeklyChallenges: 0,
   };
 }
 
@@ -160,6 +164,23 @@ export function normalizeDailyChallenge(raw) {
   return { date: src.date, streak, best };
 }
 
+const WEEK_KEY_RE = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
+
+/**
+ * 4.13: normalise the weekly stunt challenge record to
+ * `{ week: 'YYYY-Www' | '', best, claimed }`. Only strict ISO-like week keys
+ * survive; missing / malformed values reset everything to the empty record.
+ */
+export function normalizeWeeklyChallenge(raw) {
+  const src = isObj(raw) ? raw : {};
+  if (typeof src.week !== 'string' || !WEEK_KEY_RE.test(src.week)) {
+    return { week: '', best: 0, claimed: false };
+  }
+  const best = typeof src.best === 'number' && Number.isFinite(src.best)
+    ? Math.min(9999, Math.max(0, Math.trunc(src.best))) : 0;
+  return { week: src.week, best, claimed: src.claimed === true };
+}
+
 export function defaultRecords() {
   return {
     driftBest: 0, raceBest: null, escapeBest: null, totalEarned: 0,
@@ -194,6 +215,8 @@ export function defaultProfile() {
     chapters: { completed: {}, title: '' },
     // 4.10/4.11 daily stunt challenge: last claimed local day key + streak / best
     dailyChallenge: { date: '', streak: 0, best: 0 },
+    // 4.13 weekly stunt challenge: ISO week key, best score this week, claimed flag
+    weeklyChallenge: { week: '', best: 0, claimed: false },
   };
 }
 
@@ -344,6 +367,8 @@ export function normalizeProfile(input) {
   };
   // 4.10: daily stunt challenge claim marker (strict day key whitelist; old saves → { date: '' })
   out.dailyChallenge = normalizeDailyChallenge(p.dailyChallenge);
+  // 4.13: weekly stunt challenge record (strict week key whitelist; old saves → empty record)
+  out.weeklyChallenge = normalizeWeeklyChallenge(p.weeklyChallenge);
   return out;
 }
 
