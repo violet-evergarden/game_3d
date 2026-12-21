@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS = {
   sfx: true,
   quality: 'auto', // 'auto' | 'low' | 'medium' | 'high' | 'ultra'
   leftHanded: false,
+  lowHpFx: true, // 4.12: screen-edge red pulse when HP <= 25%
 };
 
 export function loadSettings() {
@@ -35,6 +36,7 @@ export function loadSettings() {
       sfx: parsed.sfx !== false,
       quality: ['auto', 'low', 'medium', 'high', 'ultra'].includes(parsed.quality) ? parsed.quality : 'auto',
       leftHanded: parsed.leftHanded === true,
+      lowHpFx: parsed.lowHpFx !== false,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

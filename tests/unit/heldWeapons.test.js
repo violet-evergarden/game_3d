@@ -126,4 +126,42 @@ describe('held weapon props (4.11) — boomerang model & throw pose', () => {
     rig.updatePose(-1, 1.0);
     expect(rig.weapons.slingshot.bandRoot.scale.z).toBe(1);
   });
+
+  it('4.12: setSuppressed hides the prop without changing shown / activeId and restores cleanly', () => {
+    const rig = new HeldWeaponRig(new THREE.Group());
+    rig.select('boomerang');
+    rig.setVisible(true);
+    expect(rig.root.visible).toBe(true);
+    expect(rig.weapons.boomerang.group.visible).toBe(true);
+    rig.setSuppressed(true);
+    expect(rig.suppressed).toBe(true);
+    expect(rig.shown).toBe(true);
+    expect(rig.activeId).toBe('boomerang');
+    expect(rig.root.visible).toBe(false);
+    expect(rig.weapons.boomerang.group.visible).toBe(false);
+    // calling again is a no-op; pose still returns to rest while suppressed
+    rig.setSuppressed(true);
+    expect(rig.root.visible).toBe(false);
+    rig.updatePose(-1, 1.0);
+    rig.setSuppressed(false);
+    expect(rig.root.visible).toBe(true);
+    expect(rig.weapons.boomerang.group.visible).toBe(true);
+    // switching weapons while suppressed keeps the new prop hidden too
+    rig.setSuppressed(true);
+    rig.select('bat');
+    expect(rig.weapons.bat.group.visible).toBe(false);
+    expect(rig.root.visible).toBe(false);
+    rig.setSuppressed(false);
+    expect(rig.weapons.bat.group.visible).toBe(true);
+    expect(rig.weapons.boomerang.group.visible).toBe(false);
+    // hiding the rig and suppressing interplay
+    rig.select('boomerang');
+    rig.setVisible(false);
+    rig.setSuppressed(true);
+    rig.setSuppressed(false);
+    expect(rig.root.visible).toBe(false);
+    rig.setVisible(true);
+    expect(rig.root.visible).toBe(true);
+    expect(rig.weapons.boomerang.group.visible).toBe(true);
+  });
 });

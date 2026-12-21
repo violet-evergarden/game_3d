@@ -277,6 +277,7 @@ export class HeldWeaponRig {
     this.weapons = {}; // id → { group, ...extras }
     this.activeId = 'fists';
     this.shown = false;
+    this.suppressed = false; // 4.12: temporarily hidden while the thrown boomerang is in flight
     this._resetPose();
   }
 
@@ -297,6 +298,18 @@ export class HeldWeaponRig {
     const v = Boolean(shown);
     if (this.shown === v) return;
     this.shown = v;
+    this._applyVisibility();
+  }
+
+  /**
+   * 4.12: temporarily hide the prop while the boomerang (or another thrown
+   * prop) is in flight. Keeps `shown` intact so the prop reappears on catch /
+   * expiry without resetting the pose.
+   */
+  setSuppressed(suppressed) {
+    const v = Boolean(suppressed);
+    if (this.suppressed === v) return;
+    this.suppressed = v;
     this._applyVisibility();
   }
 
@@ -327,7 +340,7 @@ export class HeldWeaponRig {
 
   _applyVisibility() {
     const id = this.activeId;
-    const show = Boolean(this.shown) && id !== 'fists';
+    const show = Boolean(this.shown) && !this.suppressed && id !== 'fists';
     this.root.visible = show;
     this.root.userData.heldWeapon = id;
     for (const [key, w] of Object.entries(this.weapons)) {

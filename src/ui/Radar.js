@@ -18,6 +18,37 @@ const PARK = { x: 17, z: 17 };
 const PARKING = { x: -17, z: 17 };
 
 /**
+ * 4.12: screen position (relative to the radar canvas, origin top-left) for a
+ * rim marker clamped inside the circular map. `dx, dz` is the world offset from
+ * the player to the marker; forward = (sin yaw, cos yaw) maps to screen up.
+ * Pure helper (unit-testable): returns `{ x, y, clamped }`; invalid inputs are
+ * sanitised to finite values.
+ */
+export function radarRimMarker(dx = 0, dz = 0, { yaw = 0, range = 46, size = 300, margin = 18 } = {}) {
+  const S = Number.isFinite(size) && size > 0 ? size : 300;
+  const R = S / 2;
+  const rng = Number.isFinite(range) && range > 0 ? range : 46;
+  const scale = (R - 8) / rng;
+  const y = Number.isFinite(yaw) ? yaw : 0;
+  const ax = Number.isFinite(dx) ? dx : 0;
+  const az = Number.isFinite(dz) ? dz : 0;
+  const sinY = Math.sin(y);
+  const cosY = Math.cos(y);
+  const rX = -cosY * scale, rZ = sinY * scale;
+  const bX = -sinY * scale, bZ = -cosY * scale;
+  let sdx = ax * rX + az * rZ;
+  let sdy = ax * bX + az * bZ;
+  const lim = Math.max(1, R - (Number.isFinite(margin) ? margin : 18));
+  const len = Math.hypot(sdx, sdy);
+  const clamped = len > lim;
+  if (clamped && len > 0) {
+    sdx = (sdx / len) * lim;
+    sdy = (sdy / len) * lim;
+  }
+  return { x: R + sdx, y: R + sdy, clamped };
+}
+
+/**
  * GTA-style circular mini-map (radar). Rotates with the player so forward is
  * always up; drawn on a 2D canvas a few dozen times per second.
  */
@@ -410,7 +441,8 @@ export class Radar {
       const sameAsChallenge = state.challenge
         && Number.isFinite(state.challenge.x) && Number.isFinite(state.challenge.z)
         && Math.hypot(state.challenge.x - dl.x, state.challenge.z - dl.z) < 2;
-      if (!sameAsChallenge) {
+      const ddist = Math.hypot(dl.x - px, dl.z - pz);
+      if (!sameAsChallenge && ddist <= range * 0.92) {
         const t = state.elapsed || 0;
         const pulse = 0.7 + 0.3 * Math.sin(t * 5.5);
         const col = dl.color || '#ffd447';
@@ -503,6 +535,38 @@ export class Radar {
         ctx.rect(-rr, -rr, rr * 2, rr * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.restore();
+      }
+    }
+    // 4.12 daily stunt challenge rim marker when the featured site is off the radar
+    if (state.daily && Number.isFinite(state.daily.x) && Number.isFinite(state.daily.z)) {
+      const dl = state.daily;
+      const ddx = dl.x - px, ddz = dl.z - pz;
+      const dist = Math.hypot(ddx, ddz);
+      if (dist > range * 0.92) {
+        const pos = radarRimMarker(ddx, ddz, { yaw, range, size: S, margin: 18 });
+        const col = dl.color || '#ffd447';
+        const t = state.elapsed || 0;
+        const pulse = 0.7 + 0.3 * Math.sin(t * 5.5);
+        const alpha = dl.done ? 0.55 : 0.95;
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.3;
+        ctx.globalAlpha = alpha * (0.45 + 0.35 * pulse);
+        ctx.beginPath(); ctx.arc(0, 0, 8 + (1 - pulse) * 5, 0, TAU); ctx.stroke();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#0c1622';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        const rr = 4.2 + pulse * 1.2;
+        ctx.moveTo(0, -rr); ctx.lineTo(rr, 0); ctx.lineTo(0, rr); ctx.lineTo(-rr, 0); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        if (dl.done) {
+          ctx.fillStyle = '#0c1622';
+          ctx.beginPath(); ctx.arc(0, 0, 1.5, 0, TAU); ctx.fill();
+        }
         ctx.restore();
       }
     }

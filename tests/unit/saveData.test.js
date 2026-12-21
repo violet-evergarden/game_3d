@@ -96,12 +96,12 @@ describe('saveData', () => {
     const profile = defaultProfile();
     profile.coins = 4321;
     profile.progression.level = 6;
-    const payload = buildExportPayload({ profile, settings: { music: false, sfx: true, quality: 'ultra', leftHanded: true }, best: 320, stats: { games: 3 } });
+    const payload = buildExportPayload({ profile, settings: { music: false, sfx: true, quality: 'ultra', leftHanded: true, lowHpFx: false }, best: 320, stats: { games: 3 } });
     expect(payload.game).toBe(EXPORT_SIGNATURE);
     const parsed = parseImportPayload(JSON.stringify(payload));
     expect(parsed.profile.coins).toBe(4321);
     expect(parsed.profile.progression.level).toBe(6);
-    expect(parsed.settings).toEqual({ music: false, sfx: true, quality: 'ultra', leftHanded: true });
+    expect(parsed.settings).toEqual({ music: false, sfx: true, quality: 'ultra', leftHanded: true, lowHpFx: false });
     expect(parsed.best).toBe(320);
     expect(parsed.stats).toEqual({ games: 3 });
   });

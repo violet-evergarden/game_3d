@@ -28,6 +28,9 @@ const POWERUP_TEXT = {
 export class HUD {
   constructor({ audio, isTouch = false }) {
     this.el = $('hud');
+    this.lowHpVignette = $('low-hp-vignette');
+    this._lowHpFx = true;
+    this._hpLow = false;
     this.audio = audio;
     this.isTouch = isTouch;
 
@@ -181,6 +184,21 @@ export class HUD {
   /* GTA vitals: 100 HP health bar + armor / shield bar                   */
   /* ------------------------------------------------------------------ */
 
+  /** 4.12: toggle the low-HP screen-edge vignette (settings.lowHpFx). */
+  setLowHpFxEnabled(enabled) {
+    this._lowHpFx = enabled !== false;
+    this._syncLowHpFx();
+  }
+
+  /** Sync the screen-edge vignette with HP ratio, visibility and the settings switch. */
+  _syncLowHpFx() {
+    const v = this.lowHpVignette;
+    if (!v) return;
+    const low = Boolean(this._hpLow) && this._lowHpFx && this._hp > 0 && Boolean(this.el?.classList.contains('visible'));
+    v.classList.toggle('visible', low);
+    v.classList.toggle('critical', low && this._maxHp > 0 && this._hp / this._maxHp <= 0.1);
+  }
+
   /** Update the maximum HP (e.g. Vitality skill raises it to 120 / 140 / 160). */
   setMaxHp(maxHp) {
     const v = Math.max(1, Math.round(Number(maxHp) || DEFAULT_MAX_HP));
@@ -240,6 +258,7 @@ export class HUD {
     const shown = Math.ceil(hp);
     const txt = `${shown} / ${m}`;
     const low = hp / m <= 0.25;
+    this._hpLow = low;
     const c = this._cache;
     if (c.hpPct !== pct) {
       c.hpPct = pct;
@@ -265,6 +284,7 @@ export class HUD {
       c.hpText = txt;
       this.hpText.textContent = txt;
     }
+    this._syncLowHpFx();
   }
 
   _pulse(el, cls) {
@@ -438,6 +458,7 @@ export class HUD {
     this.challengeEl?.classList.remove('visible');
     this._cache.weaponVisible = false;
     this._cache.punch = false;
+    this._syncLowHpFx();
   }
 
   setViewLabel(label) {

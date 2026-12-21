@@ -415,6 +415,7 @@ export function normalizeSettings(s) {
     sfx: src.sfx !== false,
     quality: ['auto', 'low', 'medium', 'high', 'ultra'].includes(src.quality) ? src.quality : 'auto',
     leftHanded: src.leftHanded === true,
+    lowHpFx: src.lowHpFx !== false,
   };
 }
 

@@ -139,7 +139,10 @@ test.describe('Pelican City Ride 4.5 — bike upgrades, lucky draw stall, living
       g.player.x = 293.2; g.player.z = 231.6; g.player.groundY = 0.12; g.player.mode = 'foot'; await sleep(300);
       const started = g.carnival.startRide('ferris'); await sleep(250);
       const snapshot = () => g.spawn.cars.filter((c) => c.active).map((c) => ({ id: c.id, x: c.x, z: c.z }));
-      const s0 = snapshot(); const t0 = g.traffic.time; const pedCount = g.pedestrians.list.length;
+      // ambient traffic can momentarily dip to zero between spawn waves under load — wait for a wave while riding
+      let s0 = snapshot();
+      for (let i = 0; i < 40 && s0.length === 0; i++) { await sleep(100); s0 = snapshot(); }
+      const t0 = g.traffic.time; const pedCount = g.pedestrians.list.length;
       await sleep(1300);
       const s1 = snapshot(); const t1 = g.traffic.time;
       let maxMoved = 0;

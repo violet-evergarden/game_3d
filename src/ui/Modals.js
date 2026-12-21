@@ -33,6 +33,7 @@ export class Modals {
     $('set-music')?.addEventListener('click', () => this._toggle('music'));
     $('set-sfx')?.addEventListener('click', () => this._toggle('sfx'));
     $('set-lefty')?.addEventListener('click', () => this._toggle('leftHanded'));
+    $('set-lowhp')?.addEventListener('click', () => this._toggle('lowHpFx'));
 
     // Quality segmented control
     this.qualityBtns = Array.from(document.querySelectorAll('#set-quality button'));
@@ -68,6 +69,7 @@ export class Modals {
     setSwitch('set-music', s.music);
     setSwitch('set-sfx', s.sfx);
     setSwitch('set-lefty', s.leftHanded);
+    setSwitch('set-lowhp', s.lowHpFx !== false);
     this.qualityBtns.forEach((b) => b.classList.toggle('active', b.dataset.quality === s.quality));
   }
 

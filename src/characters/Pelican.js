@@ -988,6 +988,14 @@ export class Pelican {
     return this.heldWeapon;
   }
 
+  /**
+   * 4.12: hide the held prop while a thrown boomerang is in flight (restored on
+   * catch / expiry by Game._syncBoomerangSuppression).
+   */
+  setWeaponSuppressed(suppressed) {
+    this.heldWeaponRig?.setSuppressed?.(suppressed);
+  }
+
   /** Show the equipped prop only while on foot (and not gripping a steering wheel). */
   _syncHeldWeaponVisibility(driving = false) {
     const show = Boolean(this.onFoot) && !driving && this.heldWeapon !== 'fists';

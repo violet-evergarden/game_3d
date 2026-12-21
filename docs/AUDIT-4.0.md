@@ -831,3 +831,50 @@ flowchart TD
 - 每日连续打卡以本地日期决定「今天 / 昨天」（与每日站点一致，站点轮换仍按日期字符串 UTC 日号 mod 3）；`dailyChallenge.streak` 以本地日期字符串解析成 UTC 日号判断是否相差 1 天；连续奖励不叠加额外金币（仅 2 项成就），无补签 / 冻结机制；`st_streak7` 的 metric 为 `max`（历史最长连续 7 天即可解锁，不要求当前仍在连续）；现有 `st_daily7` 仍为累计 7 次（成就名「七日连胜」为历史命名，描述为「累计完成 7 次每日特技挑战」）。
 - `WantedSystem` 只迁移三个方法的行为；`_disguiseT / _hiddenT / _wantedEngaged / _policePressureT / _wantedMaxStars / _searchOutsideTold / _lastHeatToastT / _wantedVehicleKey` 等字段仍在 Game 上（e2e / PoliceSystem / RaceManager 直接读写），`_enterCar` 的伪装触发逻辑仍在 Game。
 - 雷达每日站点标记不绘制屏幕外方向指示（超出雷达量程即不显示），与挑战中标记重叠时让位给挑战标记。
+
+---
+
+## 4.12 增补（低血量屏幕边缘警示、回旋镖手持同步、雷达每日边缘标记与 StuntChallengeSystem 拆分）
+
+> 按 `PROJECT_STATUS.md`「4.12 候选」实现：① 低血量屏幕边缘红色脉动警示（≤25% / ≤10% 危急、设置可关、随存档设置同步）② 回旋镖投掷期间手持道具自动隐藏与恢复 ③ 雷达每日挑战站点越界边缘标记（纯函数 `radarRimMarker`）④ 架构：从 `Game.js` 抽离 `StuntChallengeSystem.js`。完整清单见 `docs/TODO-4.12.md`（COMPLETED）。子代理账号仍处 Token Plan 429 额度上限，本轮由主会话直接完成全部实现、测试、截图与文档。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **97**（新增 `src/game/StuntChallengeSystem.js`）、内部依赖边 **290**、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- `Game.js` 4168 → **4046 行**（抽出 `startStuntChallenge / _removeChallengeLoaner / _cancelStuntChallenge / _finishStuntChallenge` ~170 行到 `StuntChallengeSystem.js`，保留 4 个薄委托；新增回旋镖道具抑制同步 `_syncBoomerangSuppression` 与设置同步调用）；`StuntChallengeSystem.js` **177 行**；`HeldWeapons.js` 401 → **414 行**；`Pelican.js` → **1153 行**；`Radar.js` 572 → **636 行**；`HUD.js` → **976 行**；`Modals.js` → **99 行**；`saveData.js` 432 → **433 行**；`storage.js` → **68 行**；`index.html`（+低血量暗角与设置开关）、`main.css`（+暗角样式与 `lowHpPulse` 关键帧）。
+- **构建**：app JS `index-BLl7mtAW.js` **885.21 kB / gzip 294.26 kB**（4.11 为 882.73 kB / 293.42 kB，+2.48 kB 源逻辑）、`three-vendor-BUQ2vwif.js` 686.92 kB / gzip 193.04 kB、CSS `index-DmjrLc7k.css` **119.13 kB / gzip 23.76 kB**（4.11 为 118.67 kB / 23.64 kB，+低血量暗角样式）、HTML 37.08 kB / gzip 11.09 kB（子路径构建 HTML 37.11 kB / gzip 11.10 kB，资源前缀 `/game_3d/assets/`）。
+
+### 4.12 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 低血量屏幕边缘警示 | `index.html` 新增 `#low-hp-vignette.low-hp-vignette`（`#app` 内、`.hit-fx` 之后）与设置开关 `#set-lowhp`；`main.css` `.low-hp-vignette` 绝对铺满 / z-index 4 / pointer-events none / 径向渐变暗红边缘，`.visible` 1.15 s `lowHpPulse` 呼吸，`.visible.critical` 0.72 s 并加深；`HUD.js` 缓存元素 + `_lowHpFx` + `_hpLow`，`setLowHpFxEnabled(enabled)` 与 `_syncLowHpFx()`（HUD 可见 && 开关开 && HP ≤25% && HP>0；≤10% 加 critical），`_renderHp` 末尾同步、`hide()` 清除；`storage.js` `DEFAULT_SETTINGS.lowHpFx = true` / `loadSettings` `parsed.lowHpFx !== false`；`Modals.js` 绑定 `set-lowhp` 点击切换与 `sync()`；`saveData.js` `normalizeSettings` 增加 `lowHpFx`（旧设置补 true）；`Game.js` 构造 HUD 后 / `_syncSettingsUI` / `_onSettingsChange` 与 `SaveSystem.js` 导入设置后调用 `hud.setLowHpFxEnabled` |
+| 回旋镖手持同步 | `HeldWeapons.js` `HeldWeaponRig` 新增 `suppressed = false` 与 `setSuppressed(bool)`（幂等）；`_applyVisibility` `show = shown && !suppressed && id !== 'fists'`，`shown / activeId / 姿态` 不变；`Pelican.setWeaponSuppressed(bool)` 透传；`Game._syncBoomerangSuppression()`（`boomerangs.length > 0`）在 `_fireBoomerang`、`_updateBoomerangs` 过滤回收后、`_clearBoomerangs`、`_syncWeaponHud` 调用；飞行中挥手动画照常播放、接取 / 超时 / 清空 / 切武器恢复显示；`_mountBike` 不清理飞行回旋镖，下车后仍受抑制直到接住 / 清空 |
+| 雷达每日边缘标记 | `Radar.js` 新增导出纯函数 `radarRimMarker(dx, dz, { yaw, range, size, margin })`（旋转投影并与地图变换一致：`scale = (R-8)/range`、`rX=-cosY·scale`、`rZ=sinY·scale`、`bX=-sinY·scale`、`bZ=-cosY·scale`；超出 `R-margin` 钳制到圆周；非法输入安全）；地图内每日标记仅在站点距玩家 `<= range*0.92` 时绘制；范围外在雷达外圈绘制站点色脉冲环 + 菱形核心（已完成 α 0.55 + 暗色内点），与同站点进行中挑战标记仍让位 |
+| StuntChallengeSystem 抽离 | 新增 `src/game/StuntChallengeSystem.js`（`class StuntChallengeSystem { start(siteId); removeLoaner(); cancel({silent}); finish(result); }`，导入 `THREE / GameState / STUNT_CHALLENGES / challengeById / dailyStatus / claimDaily / localDayKey / groundHeightAt`）；`Game` 构造 `this.stuntSystem = new StuntChallengeSystem(this)`，4 个旧方法变薄委托；清理不再使用的 `claimDaily` 导入；`stuntChallenge / _challengeLoaner` 状态仍留在 Game |
+| 文案 / 帮助 | `index.html` meta 4.12 与帮助弹窗（雷达边缘每日站点标记、低血量警示）；`package.json` 4.12.0；README / 文档同步 |
+
+### 4.12 验证
+
+- **Vitest**：**33 文件 / 427 用例全部通过**（新增 `radarMarker.test.js` 4、`stuntChallengeSystem.test.js` 4；`heldWeapons.test.js` 5 → 6 新增 `setSuppressed`；`saveData.test.js` 22 设置导出断言增加 `lowHpFx`）。`radarMarker` 覆盖旋转 yaw 映射、132 px 钳制、不同 size/range/margin、非法输入；`stuntChallengeSystem` 用假 game 覆盖开始守卫 / 借车 / 取消 / 结算（bests、stats、金币、XP、存档、成就、借车回收 / 非今日站点不触发每日奖励）。
+- **Playwright**：**15 文件 / 70 用例全部通过**。新增 `city412.spec.js` 4 用例：① 回旋镖手持抑制（飞行中 `suppressed=true / root=false / prop=false / shown=true / active='boomerang' / mountY≠0`；约 2.75 s 接取恢复；`_clearBoomerangs` 恢复；骑车 / 飞行中下车保持隐藏 / 清空恢复）；② 低血量警示（`20/100` visible 非 critical、`8/100` visible + critical、`60/100` 隐藏、`0` 隐藏；`#set-lowhp` 关闭后 `lowHpFx=false / aria-checked=false / localStorage=false` 隐藏；刷新后设置仍 false 且 10 HP 不显示；重开后 10 HP visible + critical；`pointer-events: none`）；③ 雷达边缘每日标记 pixel 验证（独立 canvas：未完成红菱形像素 R≈170/G≈16/B≈22、已完成中心显著变暗、范围内边缘点无红色；实时 `radar.draw` 收到 `daily` 字段）；④ `StuntChallengeSystem`（`g.stuntSystem` 四方法存在、Game 四个委托源码含 `this.stuntSystem.*`、运行时命中计数、开始借车 bike / 取消清理 / 2 连招 12 分结算 best=12 / `_removeChallengeLoaner`）。既有 `city410 / city411 / city47 / city48` 16 用例先行回归通过。首次全量运行 68/70：`city45.spec.js` 乘坐摩天轮取样时环境车流瞬时为 0、`city46.spec.js` GTA HUD 在固定 350 ms 内读到武器芯片 CSS 过渡中间态（均为既有 4.5 / 4.6 测试时序脆弱点，非 4.12 回归）——分别改为乘坐期间轮询等待活动车辆（≤4 s）与轮询等待显隐目标状态（≤1.6 s），断言不变；独立重跑 7/7 通过后全量复跑 **70/70 通过**。
+- **浏览器探针 / 截图**：`visual-low-hp.jpg`（8/100 HP 危急红色边缘 + 8/100 生命条）、`visual-settings-lowhp.jpg`（设置面板「低血量警示」开关）、`visual-radar-daily.jpg`（城市中心雷达边缘每日站点标记）；4.12 探针（手持抑制 / 接取 / 清空、低血量状态与设置持久化、雷达独立 canvas 像素、StuntChallengeSystem 委托）全部无 console error / pageerror。
+- **压力复测**（`tests/tools/stress.mjs`，最终 4.12 构建，headless Chromium 1440×900，high 档）：| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms | 渲染提交 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 34.7 | 28.8 | 33.0 | 428 | 1.58 M | 1.06 | 0.97（max 3.2） | 24.74 |
+| 100 辆车（105 车） | 29.6 | 33.8 | 64.1 | 467 | 1.71 M | 2.08 | 2.21（max 20.0） | 25.71 |
+| 200 个 NPC | 29.3 | 34.1 | 50.7 | 413 | 1.68 M | 1.78 | 1.13（max 3.9） | 29.03 |
+| 500 动态对象（Instanced；独立 Mesh 对照） | 30.1（30.9） | 33.2（32.3） | 49.6（49.5） | 436（577） | 1.61 M（1.59 M） | 1.59（1.65） | 1.14（1.36） | 27.48（26.68） |
+| 5 星通缉 4 警车活动 | 30.6 | 32.7 | 69.5 | 404 | 1.61 M | 0.87 | 1.31（max 3.2） | 27.80 |
+| 480 粒子持续 | 29.5 | 33.9 | 48.7 | 400 | 1.60 M | 0.65 | 1.23（max 2.4） | 29.57 |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 41.3 | 24.2 | 57.6 | 312 | 1.39 M | 1.27 | 1.37（max 2.6） | 18.53 |
+
+- 灯光对照：before 30.8 FPS / x6 29.5 FPS / x12 29.7 FPS / after 27.6 FPS，draw calls 400–406，动态点光无显著影响。堆内存 102–130 MB，`ERRORS none`。
+- 结论：基线 **34.7 FPS / 28.8 ms / 428 calls / 1.58 M 三角**，与 4.11（34.9 FPS / 426 calls / 1.57 M）基本持平（+2 calls / +0.01 M 为车流 / 环境生成波动）；`_updatePlaying` **0.97 ms**（max 3.2，4.11 为 0.89 ms），`hud` 0.02 ms/帧（低血量警示为 1 个 classList.toggle，零布局读写）；回旋镖抑制为发射 / 回收时一次布尔判断；雷达边缘标记仅绘制少量 canvas 图元；`StuntChallengeSystem` 与 `WantedSystem / RideSystem` 一样是薄封装，不增加每帧开销；全部场景 `ERRORS none`。
+
+### 4.12 已知简化项（非阻塞）
+
+- 低血量警示仅视觉（无心跳音效 / 屏幕模糊 / 手柄震动），只在 HUD 可见时显示；阈值固定为 25% / 10%，不随难度或技能变化；`hp == 0` 时不显示（由 WASTED 结算接管）；`.critical` 仅颜色更深与脉动更快，无额外音效或触觉反馈。
+- 回旋镖手持抑制为全局「任意一颗回旋镖在飞即隐藏」；被 trim 的多余回旋镖 / 异常残留也按 `boomerangs.length` 判断；其他投掷物（弹弓石子）不触发手持抑制（石子不取下手持弹弓）。
+- 雷达边缘每日标记只会出现在雷达边缘或地图内，不显示距离数字 / 文本；`0.92 * range` 为与 4.9 搜捕圈边缘标记一致的经验阈值；不在雷达上区分「今天已完成」以外的状态。
+- `StuntChallengeSystem` 只迁移 4 个方法（`start / removeLoaner / cancel / finish`），`StuntChallengeState` 计时 / 计分与 HUD 追踪器 / 挑战牌交互提示仍在 `StuntChallenge.js` / `HUD.js` / `InteractionManager`；`_challengeLoaner`、`stuntChallenge` 字段仍留在 Game 上（e2e 与 HUD 读取）。

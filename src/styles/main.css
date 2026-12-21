@@ -145,6 +145,29 @@ button:focus-visible {
   animation: hitFlash 0.55s ease-out both;
 }
 
+/* 4.12: low-HP screen-edge vignette (toggle in settings: lowHpFx) */
+.low-hp-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(ellipse at 50% 50%, transparent 48%, rgba(190, 18, 18, 0.42) 82%, rgba(120, 8, 8, 0.64) 100%);
+}
+.low-hp-vignette.visible {
+  opacity: 1;
+  animation: lowHpPulse 1.15s ease-in-out infinite;
+}
+.low-hp-vignette.visible.critical {
+  animation-duration: 0.72s;
+  background: radial-gradient(ellipse at 50% 50%, transparent 42%, rgba(220, 20, 20, 0.5) 80%, rgba(130, 5, 5, 0.74) 100%);
+}
+@keyframes lowHpPulse {
+  0%, 100% { opacity: 0.62; }
+  50% { opacity: 1; }
+}
+
 /* ------------------------------- Boot screen ------------------------------ */
 
 .boot-screen {

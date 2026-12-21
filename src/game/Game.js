@@ -81,7 +81,8 @@ import { SaveSystem } from './SaveSystem.js';
 import { buildHudState } from './HudState.js';
 import { RideSystem } from './RideSystem.js';
 import { WantedSystem } from './WantedSystem.js';
-import { dailyStatus, claimDaily, localDayKey } from './DailyChallenge.js';
+import { StuntChallengeSystem } from './StuntChallengeSystem.js';
+import { dailyStatus, localDayKey } from './DailyChallenge.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
 import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
 import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
@@ -192,6 +193,7 @@ export class Game {
     this.stunts = new StuntManager(this);
     this.stuntChallenge = new StuntChallengeState();
     this._challengeLoaner = null;
+    this.stuntSystem = new StuntChallengeSystem(this);
     this.ringToss = new RingTossRound();
     this.ringStall = null;
     // 4.8: slingshot stone projectiles (pooled meshes; pure motion in Projectiles.js)
@@ -289,6 +291,7 @@ export class Game {
       audio: this.audio,
     });
     this.hud = new HUD({ audio: this.audio, isTouch: this.isTouch });
+    this.hud.setLowHpFxEnabled?.(this.settings.lowHpFx !== false);
     this.hud.onCycleWeapon = () => {
       this.audio.unlock();
       this.cycleWeapon();
@@ -518,6 +521,7 @@ export class Game {
 
   _syncSettingsUI() {
     if (this.modals) this.modals.settings = this.settings; // keep the modal bound to the latest settings object
+    this.hud?.setLowHpFxEnabled?.(this.settings.lowHpFx !== false);
     this.menu.sync(this.settings);
     this.pauseMenu.sync(this.settings);
     this.modals.sync();
@@ -545,6 +549,7 @@ export class Game {
     this.audio.setSfxEnabled(this.settings.sfx);
     if (key === 'quality') this._applyQuality(this.settings.quality);
     if (key === 'leftHanded') this._applyLeftHanded();
+    if (key === 'lowHpFx') this.hud?.setLowHpFxEnabled?.(this.settings.lowHpFx !== false);
     this._persistSettings();
     this._syncSettingsUI();
   }
@@ -982,6 +987,7 @@ export class Game {
     const def = this._currentWeapon();
     const owned = ownedWeaponIds(this.economy?.data?.weapons);
     this.pelican?.setWeapon?.(def.id);
+    this._syncBoomerangSuppression();
     if (!this.hud?.setWeapon) return;
     const hudDef = def.upgradeLevel > 0 ? { ...def, sub: `${def.sub} · 强化 Lv.${def.upgradeLevel}` } : def;
     this.hud.setWeapon(hudDef, { canCycle: owned.length > 1 });
@@ -1223,10 +1229,15 @@ export class Game {
     this._releaseBoomerangMesh(shot);
   }
 
+  _syncBoomerangSuppression() {
+    this.pelican?.setWeaponSuppressed?.(Boolean(this.boomerangs && this.boomerangs.length));
+  }
+
   _clearBoomerangs() {
     if (!this.boomerangs) return;
     for (const shot of this.boomerangs) this._endBoomerang(shot);
     this.boomerangs = [];
+    this._syncBoomerangSuppression();
   }
 
   _fireBoomerang(wDef, fx, fz) {
@@ -1246,6 +1257,7 @@ export class Game {
     while (this.boomerangs.length > BOOMERANG.MAX_ACTIVE) {
       this._endBoomerang(this.boomerangs.shift());
     }
+    this._syncBoomerangSuppression();
     this.audio?.sfxBoomerang?.('throw');
     this.cameraCtrl?.addShake?.(0.08);
     this.effects?.ring?.(this._v.hit.set(p.x + fx * 0.5, (p.groundY || 0) + 1.1, p.z + fz * 0.5), [0xffd447, 0xfff3df], 0.9, 6);
@@ -1358,6 +1370,7 @@ export class Game {
     if (this.boomerangs.some((sh) => !sh.active)) {
       for (const sh of this.boomerangs) if (!sh.active) this._releaseBoomerangMesh(sh);
       this.boomerangs = this.boomerangs.filter((sh) => sh.active);
+      this._syncBoomerangSuppression();
     }
   }
 
@@ -1366,154 +1379,19 @@ export class Game {
   /* ------------------------------------------------------------------ */
 
   startStuntChallenge(siteId = 'beach') {
-    if (this.state !== GameState.PLAYING || this.dying) return false;
-    const p = this.player;
-    if (this.stuntChallenge.active) return false;
-    const cfg = challengeById(siteId);
-    if (p.inside || p.ride || p.sitting) return false;
-    if (this.races?.isActive?.()) {
-      this.audio?.sfxClick?.();
-      this.hud.toast({ title: '比赛进行中', sub: '先完成或放弃当前比赛，再来挑战特技', icon: 'flag', variant: 'banana', duration: 1800 });
-      return false;
-    }
-    if (p.mode === 'car') {
-      this.audio?.sfxClick?.();
-      this.hud.toast({ title: '需要自行车', sub: '请先下车，再来报名特技挑战', icon: 'bike', variant: 'banana', duration: 1800 });
-      return false;
-    }
-    this._cancelRingToss({ silent: true });
-    if (p.mode === 'foot') {
-      const type = this.economy.data.bikes?.active || 'standard';
-      const st = cfg.start;
-      const bike = this.bikes.addTemp(type, st.x, st.z, st.yaw);
-      this._mountBike(bike, { silent: true });
-      if (this.player.mode !== 'bike') {
-        this.bikes.removeTemp(bike);
-        this.hud.toast({ title: '无法借用特技车', icon: 'bike', variant: 'banana', duration: 1500 });
-        return false;
-      }
-      this._challengeLoaner = bike;
-      p.x = st.x;
-      p.z = st.z;
-      p.yaw = st.yaw;
-      p.speed = 0;
-      p.steerVis = 0;
-      p.jumpY = 0;
-      p.jumpVel = 0;
-      p.grounded = true;
-      p.knockVx = 0;
-      p.knockVz = 0;
-      p.groundY = groundHeightAt(st.x, st.z, 0);
-      this.pelican.root.position.set(p.x, p.groundY, p.z);
-      this.pelican.root.rotation.y = p.yaw;
-      this.cameraCtrl.resetChase(this._viewState(0, 0), true);
-    }
-    p.attackCooldown = 0;
-    this.stuntChallenge.start(cfg.id);
-    this.audio?.sfxPowerUp?.('boost');
-    this.lastHappyT = this.elapsed;
-    const goldMin = Math.max(...cfg.tiers.map((t) => t.min));
-    this.hud.toast({
-      title: `${cfg.name}开始！`,
-      sub: `${cfg.duration} 秒内冲上飞坡做转体 / 后空翻 · 转体 1 分 / 后空翻 3 分 / 连招 +2 · ${goldMin} 分金牌`,
-      icon: 'sparkles', variant: 'phase', duration: 3000,
-    });
-    this._floaterWorld?.({
-      text: `${cfg.shortName}特技挑战！`,
-      sub: `${cfg.duration} 秒 · 冲坡做动作`,
-      variant: 'golden',
-      world: new THREE.Vector3(p.x, (p.groundY || 0) + 2.2, p.z),
-      lift: 1.2,
-    });
-    return true;
+    return this.stuntSystem.start(siteId);
   }
 
   _removeChallengeLoaner() {
-    const bike = this._challengeLoaner;
-    this._challengeLoaner = null;
-    if (!bike) return;
-    if (this.player.currentBike === bike) this._dismountBike?.({ silent: true });
-    this.bikes?.removeTemp?.(bike);
+    this.stuntSystem.removeLoaner();
   }
 
-  _cancelStuntChallenge({ silent = false } = {}) {
-    const was = Boolean(this.stuntChallenge?.active);
-    this.stuntChallenge?.cancel?.();
-    this.hud?.hideChallenge?.();
-    this._removeChallengeLoaner();
-    if (was && !silent) {
-      this.hud?.toast({ title: '已退出特技挑战', sub: '随时可以回到沙滩 / 码头 / 球场的挑战牌重新报名', icon: 'bolt', variant: 'info', duration: 1800 });
-    }
+  _cancelStuntChallenge(opts = {}) {
+    this.stuntSystem.cancel(opts);
   }
 
   _finishStuntChallenge(result) {
-    const res = result || this.stuntChallenge.evaluate();
-    const cfg = challengeById(res.siteId || this.stuntChallenge.siteId || 'beach');
-    const st = this.economy.data.stats || (this.economy.data.stats = {});
-    if (!st.stuntChallengeBests || typeof st.stuntChallengeBests !== 'object') st.stuntChallengeBests = { beach: 0, quay: 0, court: 0 };
-    const prevBest = Number(st.stuntChallengeBests[cfg.id] || 0);
-    const score = res.score || 0;
-    const isRecord = score > prevBest;
-    st.stuntChallengeBests[cfg.id] = Math.max(prevBest, score);
-    st.stuntChallenges = (st.stuntChallenges || 0) + 1;
-    st.stuntChallengeBest = Math.max(st.stuntChallengeBest || 0, score);
-    if (res.coins > 0) this.economy.addCoins(res.coins);
-    if (res.xp > 0) this.addXp(res.xp, 'stunt');
-    // 4.10: daily stunt challenge — first completion of today's featured site pays a bonus
-    let dailyClaimed = null;
-    const todayKey = localDayKey();
-    const dailyNow = dailyStatus(this.economy.data, todayKey);
-    if (dailyNow.siteId === cfg.id && !dailyNow.done) {
-      const claim = claimDaily(this.economy.data, todayKey);
-      if (claim.ok) {
-        dailyClaimed = claim;
-        this.economy.addCoins(claim.bonusCoins);
-        this.addXp(claim.bonusXp, 'stunt');
-        st.dailyChallenges = (st.dailyChallenges || 0) + 1;
-        this.achievements?.notify?.('dailyChallenge', 1);
-        this.achievements?.notify?.('dailyStreak', claim.streak || 1);
-      }
-    }
-    this.economy.save();
-    this.achievements?.notify?.('stuntChallenge', 1);
-    if (res.tierId === 'gold') this.achievements?.notify?.('stuntChallengeGold', 1);
-    if (STUNT_CHALLENGES.every((c) => (st.stuntChallengeBests[c.id] || 0) > 0)) this.achievements?.notify?.('stuntChallengeAll', 1);
-    const p = this.player;
-    const pos = this._v.hit.set(p.x, (p.groundY || 0) + 1.6, p.z);
-    const recordTxt = isRecord && score > 0 ? ' · 新纪录！' : '';
-    if (res.tier) {
-      this.audio?.sfxMissionComplete?.();
-      this.pelican?.ringBell?.();
-      this.effects?.celebrate?.(pos);
-      this.effects?.ring?.(pos, [res.tier.color, 0xffe066, 0xffffff], 3.2, 20);
-      this.effects?.confetti?.(pos, [res.tier.color, 0xffd447, 0xfff3df]);
-      const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP · 连续 ${dailyClaimed.streak || 1} 天` : '';
-      this.hud.toast({
-        title: `${cfg.name} · ${res.name}！`,
-        sub: `${score} 分${recordTxt} · +¥${res.coins} · +${res.xp} EXP${dailyTxt}`,
-        icon: res.tierId === 'gold' ? 'trophy' : 'medal',
-        variant: 'golden', duration: 3200,
-      });
-      this.lastHappyT = this.elapsed;
-    } else {
-      this.audio?.sfxMissionFail?.();
-      const bronzeMin = Math.min(...cfg.tiers.map((t) => t.min));
-      const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP · 连续 ${dailyClaimed.streak || 1} 天` : '';
-      this.hud.toast({
-        title: `${cfg.name}结束`,
-        sub: `${score} 分${recordTxt} · 铜牌需要 ${bronzeMin} 分，再来一次吧${dailyTxt}`,
-        icon: 'bolt', variant: 'banana', duration: 2600,
-      });
-    }
-    this._floaterWorld?.({
-      text: res.tier ? res.name : '挑战结束',
-      sub: `${res.score} 分`,
-      variant: res.tier ? 'golden' : 'score',
-      world: this._v.hit.set(p.x, (p.groundY || 0) + 2.0, p.z),
-      lift: 1.6,
-    });
-    this.hud?.hideChallenge?.();
-    this._removeChallengeLoaner();
+    this.stuntSystem.finish(result);
   }
 
   /* ------------------------------------------------------------------ */

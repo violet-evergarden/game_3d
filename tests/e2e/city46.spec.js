@@ -29,11 +29,22 @@ test.describe('Pelican City Ride 4.6 — GTA-style 100 HP, GTA HUD & removal of 
         hpTextStr: r('#hp-text')?.text, armorStr: r('#armor-text')?.text,
         status: r('#hud-status'), actions: r('.hud-actions'),
       };
-      // mount a bike → speedometer shown, weapon chip hidden
+      // mount a bike → speedometer shown, weapon chip hidden (poll through the CSS fade so
+      // slow frames under load never sample mid-transition; the final state is still asserted)
+      const waitShown = async (sel, want, ms = 1600) => {
+        const t0 = performance.now();
+        while (performance.now() - t0 < ms) {
+          if (shown(sel) === want) return true;
+          await sleep(50);
+        }
+        return shown(sel) === want;
+      };
       const bike = g.bikes.list[0];
-      g._mountBike(bike, { silent: true }); await sleep(350);
+      g._mountBike(bike, { silent: true });
+      await waitShown('#weapon-chip', false); await waitShown('#speedo', true);
       out.bike = { weaponShown: shown('#weapon-chip'), speedoShown: shown('#speedo'), speedoText: r('#speedo-name')?.text };
-      g._dismountBike({ silent: true }); await sleep(350);
+      g._dismountBike({ silent: true });
+      await waitShown('#weapon-chip', true); await waitShown('#speedo', false);
       out.footAgain = { weaponShown: shown('#weapon-chip'), speedoShown: shown('#speedo') };
       // pause stats show level / coins / time (no score / laps)
       g.pauseRun(); await sleep(280);

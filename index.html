@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c6f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.11：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.11 带来警察深化（警车前方 ±70° 视野锥才目击、失去视线后绕最后目击点圆周搜索、远距生成修复）、回旋镖手持模型与投掷姿态、每日特技挑战连续打卡（streak / best 入档、连续 3 / 7 天成就、章节面板连续天数与雷达今日站点标记）与 WantedSystem 架构拆分，成就扩展至 101 项；同时包含回旋镖武器、警察视线遮挡与搜捕、每日特技挑战与三站最佳榜、通缉搜捕圈、武器强化、3D 抛圈、弹弓与手持武器模型、三处特技挑战、多存档槽位、GTA 式 100 HP 与 HUD、海滨嘉年华、自行车改装、城市章节与传奇挑战、自适应音乐、技能树、收集图鉴、10 种自行车、6 类竞速与版本化存档。" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.12：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.12 新增低血量屏幕边缘红色脉动警示（可在设置关闭、≤10% 危急加速脉动、随存档导入导出）、回旋镖投掷期间手持道具自动隐藏并在接取后恢复、雷达每日挑战站点越界边缘标记（纯函数 radarRimMarker）与 StuntChallengeSystem 架构拆分；并包含警察视野锥与圈内搜索、每日连续打卡、回旋镖武器与手持模型、警察视线搜捕、每日特技挑战、通缉搜捕圈、武器强化、3D 抛圈、弹弓与手持模型、三处特技挑战、GTA 式 100 HP 与 HUD、海滨嘉年华、城市章节、收集图鉴、10 种自行车、6 类竞速与版本化存档，成就 101 项。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -14,6 +14,7 @@
       <div class="scene-vignette" aria-hidden="true"></div>
       <div class="boost-fx" id="boost-fx" aria-hidden="true"><div class="speed-lines"></div></div>
       <div class="hit-fx" id="hit-fx" aria-hidden="true"></div>
+      <div class="low-hp-vignette" id="low-hp-vignette" aria-hidden="true"></div>
 
       <!-- Boot / loading -->
       <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
@@ -369,6 +370,10 @@
               <div><b>左手操作</b><small>把加减速与转向按钮左右对调</small></div>
               <button class="switch" id="set-lefty" role="switch" aria-checked="false" type="button"><span></span></button>
             </div>
+            <div class="setting-row">
+              <div><b>低血量警示</b><small>生命值 ≤25% 时屏幕边缘出现红色脉动（可关闭）</small></div>
+              <button class="switch" id="set-lowhp" role="switch" aria-checked="true" type="button"><span></span></button>
+            </div>
             <div class="setting-row column">
               <div><b>画面质量</b><small>四档画质：流畅 / 均衡 / 精致 / 极致（高分辨率阴影、Bloom、SMAA 与更多粒子）</small></div>
               <div class="segmented" id="set-quality" role="group" aria-label="画面质量">
@@ -441,7 +446,7 @@
                 <li>城市街道四通八达：前面的路被车流挡住时，可以拐进旁边的街道绕行，也可以出城骑上环城大道甩开车流。</li>
                 <li>每到一个新的十字路口或环城入口 <b>+6 EXP</b> 并记入探索进度；走遍全部 53 个路口奖励 <b>¥150 与 60 EXP</b>，按 <b>C</b> 俯视可以看清整座城市。</li>
                 <li>道路上的<b>小鱼 / 金鱼 / 鱼王</b>是<b>图鉴收集物</b>，收集后只提供少量经验并点亮图鉴。</li>
-                <li>左下角的<b>小地图雷达</b>会随朝向旋转：<b>黄点</b>是可抢的自行车，<b>红点</b>是来往车辆，<b>蓝点</b>是警车，橙点是街头混混。</li>
+                <li>左下角的<b>小地图雷达</b>会随朝向旋转：<b>黄点</b>是可抢的自行车，<b>红点</b>是来往车辆，<b>蓝点</b>是警车，橙点是街头混混。 生命值低于 25% 时屏幕边缘会出现红色脉动警示（可在设置中关闭），低于 10% 时脉动加快；雷达边缘的每日站点标记会在今日挑战站点超出范围时指向它的方向。</li>
                 <li><b>开车</b>：靠近路边停放的汽车或来往车辆按 <b>F</b> 抢车，<code>W</code> 加速、<code>S</code> 刹车/倒车、<code>A</code>/<code>D</code> 转向、<code>空格</code> 鸣笛、<code>F</code> 下车；车有耐久度，撞多了会冒烟甚至爆炸！</li>
                 <li><b>犯罪与通缉</b>：抢汽车、殴打路人、砸车、撞人、袭警和街头斗殴都会提升<b>通缉星级（★–★★★★★）</b>——右上角显示金色通缉星，警车会鸣着警笛沿街道追捕并撞你。通缉期间雷达上会出现红蓝脉冲的<b>搜捕圈</b>（警方最后目击区域）：警车只有在你处于其前方视野锥（约 ±70°，9 米内除外）、目击范围且视线未被建筑遮挡时才能刷新目击点；一旦失去视线，警车会开到搜捕圈附近绕圈减速搜索。跑出搜捕圈且 7 秒不再犯案、与警车拉开距离后通缉才会消退；躲进室内 4 秒后降温更快，换车伪装则只需 4 秒。在 ★★★★★ 通缉下成功脱身可解锁「五星逃脱」。</li>
                 <li><b>斗殴与武器</b>：街头球场（西区）、工地（东区）和停车场有混混出没，走近会被追打；看准他们抬手蓄力时按 <b>J</b> 攻击，徒手三拳打趴（+12 EXP），但斗殴也会涨一点通缉。修车厂车库里的<b>工具柜</b>出售棒球棍（¥240 · 两击 KO）、弹弓（¥360 · 远程 20 m 两击 KO）、撬棍（¥420 · 一击 KO）、回旋镖（¥520 · 射程 16 m · 掷出后自动飞回，沿途可连续击倒多名混混）、电击棍（¥680 · 麻痹 1.4 秒）；按 <b>Q</b> 或点击右下武器芯片切换，武器会拿在鹈鹕手上（回旋镖也会握在手中并带横扫投掷动作）。每件武器都可在工具柜强化 3 级（¥140 / 260 / 420）：棒球棍 / 撬棍强化冷却与击退，弹弓 / 回旋镖强化冷却 / 射程 / 飞行与回旋速度 / 麻痹，电击棍强化冷却 / 麻痹 / 击退。</li>

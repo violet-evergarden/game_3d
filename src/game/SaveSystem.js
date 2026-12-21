@@ -145,6 +145,7 @@ export class SaveSystem {
       g.audio?.setSfxEnabled?.(g.settings.sfx);
       g._applyQuality?.(g.settings.quality);
       g._applyLeftHanded?.();
+      g.hud?.setLowHpFxEnabled?.(g.settings.lowHpFx !== false);
     }
     if (stats) {
       const merged = { ...loadStats(), ...stats };
