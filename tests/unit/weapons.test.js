@@ -12,8 +12,8 @@ import {
 import { ICONS } from '../../src/ui/icons.js';
 
 describe('weapon definitions', () => {
-  it('exposes five valid weapons in canonical order', () => {
-    expect(WEAPON_ORDER).toEqual(['fists', 'bat', 'slingshot', 'crowbar', 'stunRod']);
+  it('exposes six valid weapons in canonical order', () => {
+    expect(WEAPON_ORDER).toEqual(['fists', 'bat', 'slingshot', 'crowbar', 'boomerang', 'stunRod']);
     expect(Object.keys(WEAPONS).sort()).toEqual(WEAPON_ORDER.slice().sort());
 
     const ids = new Set();
@@ -26,7 +26,8 @@ describe('weapon definitions', () => {
       expect(typeof def.name).toBe('string');
       expect(def.name.length).toBeGreaterThan(0);
       expect(typeof def.sub).toBe('string');
-      expect(def.sub.startsWith(id === 'slingshot' ? '远程' : '近战')).toBe(true);
+      const ranged = id === 'slingshot' || id === 'boomerang';
+      expect(def.sub.startsWith(ranged ? '远程' : '近战')).toBe(true);
       expect(typeof def.desc).toBe('string');
       expect(def.desc.length).toBeGreaterThan(0);
       expect(typeof def.icon).toBe('string');
@@ -38,21 +39,29 @@ describe('weapon definitions', () => {
       expect(def.halfAngle).toBeGreaterThan(0);
       expect(def.knock).toBeGreaterThan(0);
       expect(def.stun).toBeGreaterThanOrEqual(0);
-      if (id === 'slingshot') {
+      if (ranged) {
         expect(def.ranged).toBe(true);
         expect(def.projectileSpeed).toBeGreaterThan(0);
       } else {
         expect(def.ranged).toBeUndefined();
       }
+      if (id === 'boomerang') {
+        expect(def.boomerang).toBe(true);
+        expect(def.returnSpeed).toBeGreaterThan(0);
+      } else {
+        expect(def.boomerang).toBeUndefined();
+        expect(def.returnSpeed).toBeUndefined();
+      }
     }
   });
 
-  it('matches the 4.8 balance table', () => {
+  it('matches the 4.10 balance table', () => {
     const rows = [
       ['fists', 0, 1, 0.34, 2.3, 0.95, 3.6, 0],
       ['bat', 240, 2, 0.50, 2.9, 1.00, 6.0, 0],
       ['slingshot', 360, 2, 0.55, 20, 0.35, 2.5, 0.35],
       ['crowbar', 420, 3, 0.62, 2.8, 0.92, 7.5, 0],
+      ['boomerang', 520, 2, 0.90, 16, 0.5, 3.5, 0.6],
       ['stunRod', 680, 2, 0.40, 2.6, 0.95, 2.2, 1.4],
     ];
     for (const [id, price, damage, cooldown, range, halfAngle, knock, stun] of rows) {
@@ -70,6 +79,16 @@ describe('weapon definitions', () => {
     expect(WEAPONS.slingshot.name).toBe('弹弓');
     expect(WEAPONS.slingshot.icon).toBe('slingshot');
     expect(WEAPONS.slingshot.desc).toContain('远程');
+    // Boomerang def (4.10).
+    const boom = WEAPONS.boomerang;
+    expect(boom.name).toBe('回旋镖');
+    expect(boom.sub).toBe('远程 · 回旋');
+    expect(boom.icon).toBe('boomerang');
+    expect(boom.ranged).toBe(true);
+    expect(boom.boomerang).toBe(true);
+    expect(boom.projectileSpeed).toBe(17);
+    expect(boom.returnSpeed).toBe(19);
+    expect(boom.desc).toContain('飞回');
     // progression sanity: pricier weapons hit harder / reach further or stun
     expect(WEAPONS.bat.damage).toBeGreaterThan(WEAPONS.fists.damage);
     expect(WEAPONS.crowbar.damage).toBeGreaterThan(WEAPONS.bat.damage);
@@ -77,8 +96,9 @@ describe('weapon definitions', () => {
     expect(WEAPONS.stunRod.stun).toBeGreaterThan(0);
     expect(WEAPONS.bat.price).toBeLessThan(WEAPONS.slingshot.price);
     expect(WEAPONS.slingshot.price).toBeLessThan(WEAPONS.crowbar.price);
-    expect(WEAPONS.crowbar.price).toBeLessThan(WEAPONS.stunRod.price);
-    expect(WEAPON_ORDER.map((id) => WEAPONS[id].price)).toEqual([0, 240, 360, 420, 680]);
+    expect(WEAPONS.crowbar.price).toBeLessThan(WEAPONS.boomerang.price);
+    expect(WEAPONS.boomerang.price).toBeLessThan(WEAPONS.stunRod.price);
+    expect(WEAPON_ORDER.map((id) => WEAPONS[id].price)).toEqual([0, 240, 360, 420, 520, 680]);
   });
 
   it('references icons that exist in the icon set', () => {
@@ -91,9 +111,13 @@ describe('weapon definitions', () => {
     expect(ICONS.bat).toBeTruthy();
     expect(ICONS.crowbar).toBeTruthy();
     expect(ICONS.slingshot).toBeTruthy();
+    expect(ICONS.boomerang).toBeTruthy();
     expect(ICONS.bat).not.toBe(ICONS.crowbar);
     expect(ICONS.slingshot).not.toBe(ICONS.bat);
     expect(ICONS.slingshot).not.toBe(ICONS.crowbar);
+    expect(ICONS.boomerang).not.toBe(ICONS.bat);
+    expect(ICONS.boomerang).not.toBe(ICONS.slingshot);
+    expect(ICONS.boomerang).not.toBe(ICONS.crowbar);
   });
 });
 
@@ -101,6 +125,8 @@ describe('isRangedWeapon', () => {
   it('is true only for ranged weapon defs / ids', () => {
     expect(isRangedWeapon(WEAPONS.slingshot)).toBe(true);
     expect(isRangedWeapon('slingshot')).toBe(true);
+    expect(isRangedWeapon(WEAPONS.boomerang)).toBe(true);
+    expect(isRangedWeapon('boomerang')).toBe(true);
     for (const id of ['fists', 'bat', 'crowbar', 'stunRod']) {
       expect(isRangedWeapon(WEAPONS[id])).toBe(false);
       expect(isRangedWeapon(id)).toBe(false);
@@ -191,6 +217,33 @@ describe('normalizeWeapons', () => {
     });
   });
 
+  it('keeps old 4.9 saves without boomerang working and accepts boomerang in new saves', () => {
+    const oldSave = { owned: ['fists', 'bat', 'slingshot', 'crowbar', 'stunRod'], active: 'stunRod' };
+    const snapshot = JSON.parse(JSON.stringify(oldSave));
+    expect(normalizeWeapons(oldSave)).toEqual({
+      owned: ['fists', 'bat', 'slingshot', 'crowbar', 'stunRod'],
+      active: 'stunRod',
+    });
+    expect(oldSave).toEqual(snapshot); // never mutates the old save
+    // Boomerang is never invented for an old save.
+    expect(normalizeWeapons(oldSave).owned).not.toContain('boomerang');
+    // An old save whose active was only valid because boomerang didn't exist still works.
+    expect(normalizeWeapons({ owned: ['fists', 'bat'], active: 'boomerang' }).active).toBe('fists');
+    // New save owning boomerang keeps it in price order (before stunRod).
+    expect(normalizeWeapons({ owned: ['stunRod', 'boomerang', 'crowbar', 'fists'], active: 'boomerang' })).toEqual({
+      owned: ['fists', 'crowbar', 'boomerang', 'stunRod'],
+      active: 'boomerang',
+    });
+    expect(normalizeWeapons(['boomerang', 'bat'])).toEqual({
+      owned: ['fists', 'bat', 'boomerang'],
+      active: 'fists',
+    });
+    expect(normalizeWeapons({ owned: ['boomerang', 'boomerang'], active: 'boomerang' })).toEqual({
+      owned: ['fists', 'boomerang'],
+      active: 'boomerang',
+    });
+  });
+
   it('falls back to fists when active is not owned or not a string', () => {
     expect(normalizeWeapons({ owned: ['fists', 'bat'], active: 'crowbar' }).active).toBe('fists');
     expect(normalizeWeapons({ owned: ['bat'], active: 'crowbar' }).active).toBe('fists');
@@ -234,6 +287,10 @@ describe('ownedWeaponIds', () => {
     ]);
     expect(ownedWeaponIds({ owned: ['crowbar', 'bat'] })).toEqual(['fists', 'bat', 'crowbar']);
     expect(ownedWeaponIds({ owned: ['slingshot', 'bat'] })).toEqual(['fists', 'bat', 'slingshot']);
+    expect(ownedWeaponIds({ owned: ['stunRod', 'boomerang', 'slingshot', 'crowbar', 'bat', 'fists'] })).toEqual([
+      'fists', 'bat', 'slingshot', 'crowbar', 'boomerang', 'stunRod',
+    ]);
+    expect(ownedWeaponIds({ owned: ['boomerang', 'crowbar'] })).toEqual(['fists', 'crowbar', 'boomerang']);
     expect(ownedWeaponIds({ owned: ['bat', 'bat'] })).toEqual(['fists', 'bat']);
   });
 
@@ -275,6 +332,41 @@ describe('cycleWeapon', () => {
     expect(cycleWeapon(w, -1)).toBe('bat');
     expect(cycleWeapon(w, -1)).toBe('fists');
     expect(w.active).toBe('fists');
+  });
+
+  it('cycles through all six weapons including the boomerang', () => {
+    const w = {
+      owned: ['fists', 'bat', 'slingshot', 'crowbar', 'boomerang', 'stunRod'],
+      active: 'fists',
+    };
+    expect(cycleWeapon(w, 1)).toBe('bat');
+    expect(cycleWeapon(w, 1)).toBe('slingshot');
+    expect(cycleWeapon(w, 1)).toBe('crowbar');
+    expect(cycleWeapon(w, 1)).toBe('boomerang');
+    expect(cycleWeapon(w, 1)).toBe('stunRod');
+    expect(cycleWeapon(w, 1)).toBe('fists');
+    expect(cycleWeapon(w, -1)).toBe('stunRod');
+    expect(cycleWeapon(w, -1)).toBe('boomerang');
+    expect(cycleWeapon(w, -1)).toBe('crowbar');
+    expect(cycleWeapon(w, -1)).toBe('slingshot');
+    expect(cycleWeapon(w, -1)).toBe('bat');
+    expect(cycleWeapon(w, -1)).toBe('fists');
+    expect(w.active).toBe('fists');
+  });
+
+  it('skips the boomerang when an old save does not own it', () => {
+    const oldSave = {
+      owned: ['fists', 'bat', 'slingshot', 'crowbar', 'stunRod'],
+      active: 'crowbar',
+    };
+    expect(cycleWeapon(oldSave, 1)).toBe('stunRod');
+    expect(cycleWeapon(oldSave, -1)).toBe('crowbar');
+    expect(cycleWeapon(oldSave, -1)).toBe('slingshot');
+    expect(oldSave.active).toBe('slingshot');
+    // New save owning only boomerang + fists toggles between the two.
+    const duo = { owned: ['fists', 'boomerang'], active: 'fists' };
+    expect(cycleWeapon(duo, 1)).toBe('boomerang');
+    expect(cycleWeapon(duo, 1)).toBe('fists');
   });
 
   it('cycles an old save without slingshot and skips unowned slingshot', () => {
@@ -367,6 +459,15 @@ describe('weaponStatsText', () => {
     // Melee weapons keep 距离.
     expect(weaponStatsText(WEAPONS.stunRod)).toContain('距离');
     expect(weaponStatsText(WEAPONS.fists)).not.toContain('射程');
+  });
+
+  it('formats the boomerang with 射程 and its stun', () => {
+    const expected = '伤害 2 · 冷却 0.9s · 射程 16m · 麻痹 0.6s';
+    expect(weaponStatsText(WEAPONS.boomerang)).toBe(expected);
+    expect(weaponStatsText('boomerang')).toBe(expected);
+    expect(weaponStatsText(WEAPONS.boomerang)).not.toContain('距离');
+    expect(weaponStatsText(WEAPONS.boomerang)).toContain('射程 16m');
+    expect(weaponStatsText(WEAPONS.boomerang)).toContain('麻痹 0.6s');
   });
 
   it('resolves id strings and falls back to fists for junk', () => {

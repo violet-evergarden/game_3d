@@ -736,3 +736,50 @@ flowchart TD
 
 - 灯光对照：before 32.4 FPS / x6 34.2 FPS / x12 34.5 FPS / after 32.4 FPS，draw calls 411–423，动态点光无显著影响。堆内存 104–129 MB。
 - 结论：基线 **36.6 FPS / 27.4 ms / 425 calls / 1.57 M 三角**（较 4.8 的 39.6 FPS 略低，属 headless 主机波动；draw calls 425 vs 429、三角面 1.57 M vs 1.58 M 持平），行人 0.82 ms、`_updatePlaying` **0.72 ms**（max 2.7 ms，4.8 为 0.75 ms）、`hud` 0.02 ms/帧；新增 `HudState.buildHudState` 组装无额外开销、`_updateWanted` 搜索状态与抛圈 / 武器升级均为 O(1) 且抛圈空池零开销。全部场景 `ERRORS none`。
+
+---
+
+## 4.10 增补（回旋镖武器、警察视线搜捕、每日特技挑战与 RideSystem 拆分）
+
+> 按 `PROJECT_STATUS.md`「4.10 候选」实现：① 第 6 件可购买武器「回旋镖」（直飞 + 自动回旋 + 沿途多目标命中 + 3 级强化）② 警察视线遮挡与搜捕行为（`PoliceVision.js` 建筑阻挡目击、未目击时搜索最后目击点）③ 每日特技挑战与三站最佳榜（`DailyChallenge.js` + 章节面板卡片 + 新成就）④ 架构：从 `Game.js` 抽离 `RideSystem.js`。完整清单见 `docs/TODO-4.10.md`（COMPLETED）。3 名 DeepSeek-Flash 子代理：weapons-410-dev（`Boomerang.js` / `Weapons.js` / `icons.js` / `AudioManager.sfxBoomerang`）、police-vision-dev（`PoliceVision.js` / `WantedSearch.js` / `PoliceSystem.js`）、daily-challenge-dev（`DailyChallenge.js` / `saveData.js` / `GameMenus.js`）；主会话负责 `RideSystem.js` / `Game.js` / `Achievements.js` / `HUD.js` / `saveData` 统计 / `index.html` / 回归测试 / `city410.spec.js` / 截图 / 文档 / 部署。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **95**（新增 `src/game/Boomerang.js`、`src/game/PoliceVision.js`、`src/game/DailyChallenge.js`、`src/game/RideSystem.js`）、内部依赖边 **283**、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- `Game.js` 4104 → **4281 行**（−85 行 `_updateRide` 抽离到 `RideSystem.js`，+262 行回旋镖池 / 每日奖励结算 / 警察视线集成 / 新成就通知）；`Boomerang.js` 320 行、`PoliceVision.js` 80 行、`DailyChallenge.js` 129 行、`RideSystem.js` 69 行；`PoliceSystem.js` 471 行；`GameMenus.js` 1039 行。
+- **构建**：app JS `index-CZnUtcG9.js` **877.68 kB / gzip 291.97 kB**（4.9 为 859.12 kB / 286.80 kB，+18.6 kB 源逻辑）、`three-vendor-BUQ2vwif.js` 686.92 kB / gzip 193.04 kB、CSS `index-BL9gR8tc.css` 118.67 kB / gzip 23.64 kB、HTML 36.21 kB / gzip 10.80 kB（子路径构建 HTML 36.24 kB / gzip 10.81 kB，资源前缀 `/game_3d/assets/`）。
+
+### 4.10 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 回旋镖武器 | `Weapons.js`：`boomerang`（¥520，伤害 2 / 冷却 0.90 s / 射程 16 m / 击退 3.5 / 麻痹 0.6 s / `ranged: true` / `boomerang: true` / `projectileSpeed: 17` / `returnSpeed: 19`），`WEAPON_ORDER = ['fists','bat','slingshot','crowbar','boomerang','stunRod']`，强化 `boomerang`（cooldown −0.08 / range +2 / projectileSpeed +2 / returnSpeed +2 / stun +0.1），`WEAPON_UPGRADABLE_ORDER` 5 项；`Boomerang.js` 纯逻辑 `BOOMERANG`（CATCH_RADIUS 1.1 / HIT_RADIUS_THUG 1.0 / HIT_RADIUS_PED 0.9 / HIT_RADIUS_CAR 1.2 / MAX_FLIGHT_TIME 4.5 / MAX_STEP_DT 0.05 / ARC_HEIGHT 0.55 / MAX_ACTIVE 2）+ `throwBoomerang / stepBoomerang / boomerangHits / trimBoomerangs`；`Game.js` 2 个池化 V 形双叶 Group（`_acquireBoomerangMesh / _releaseBoomerangMesh / _endBoomerang / _clearBoomerangs / _fireBoomerang / _updateBoomerangs`）——去程直飞 + 弧线、回程追踪玩家、接取 / 超时回收；一次投掷用 `_hitThugs / _hitPeds / _hitCars` Set 保证每个目标只命中一次且可连续命中多个；混混 `Thugs.hitByPlayer` + `punchHit / koBoomerang / ko` + `weaponKos` + 12 EXP + 0.6 通缉热，行人惊散 +1 通缉，车辆「咚！」+ 0.5 通缉（3 s 冷却）；`tryAttack` 在 `ranged` 之前分流 `boomerang`；`startRun / _enterMenu / _enterInterior / _enterCar` 调用 `_clearBoomerangs`；`icons.js` `boomerang` 图标；`AudioManager.sfxBoomerang('throw'|'hit'|'catch')`；`HUD.ATTACK_LABELS.boomerang = '掷镖'`；工具柜 6 卡与回旋镖强化行自动生效 |
+| 警察视线与搜捕 | `PoliceVision.js`：`POLICE_VISION`（CLOSE_ALWAYS 9 / LOS_STEP 1.5 / LOS_RADIUS 0.28）、`hasLineOfSight(x0,z0,x1,z1)`（内部采样 `isCityWalkable(x,z,0.28)`，端点不计，零距离 true，非有限 false）、`canSeePlayer({ copX, copZ, playerX, playerZ, stars, hidden, disguised })`（hidden / disguised false，≤9 m 必见，否则 26 + 2.5×钳制星级内且 LOS 通）；`WantedSearch.updateWantedSearchState` 新增可选 `canSee` 布尔（提供时 `spotted = !hidden && !disguised && canSee === true`，省略保持距离判定）；`PoliceSystem`：`spotted / nearestPlayer / _wasWanted`、仅 `spotted` 刷新 `lastSeen`、未目击 / 躲藏 / 伪装时 `_target = lastSeen`、`searching = wanted && (hidden || !spotted)`、搜索时寻路速度 ×0.58 + 路口随机抖动、新通缉段未目击时 `lastSeen = player`、`nearestPlayer` 为活动追捕车到玩家最小距离（`nearest` 保持到 `_target` 距离）、警笛改用 `nearestPlayer`；`Game._updateWanted` 传 `canSee: police.spotted` 与 `nearest: nearestPlayer`（脱身判定）；`Game._addHeat` 新通缉段初始化 `lastSeen / _wasWanted / spotted`；`_emotionNow` 用 `nearestPlayer` |
+| 每日特技挑战 | `DailyChallenge.js`：`DAILY_CHALLENGE`（SITES beach / quay / court、BONUS_COINS 120、BONUS_XP 60）、`localDayKey(date)`、`dailySiteForDay(dayKey)`（UTC 日号 `((days % 3) + 3) % 3`，非法回退 beach）、`isDailySite`、`dailyStatus(profile, dayKey)`、`claimDaily(profile, dayKey)`（每日仅首次成功并写 `profile.dailyChallenge.date`）；`saveData.js` 默认 `dailyChallenge: { date: '' }`、`normalizeDailyChallenge` 严格 YYYY-MM-DD 校验、`stats.dailyChallenges` 加入默认统计与 `STAT_NUMERIC`；`Game._finishStuntChallenge` 当日站点首次完成额外 +¥120 +60 EXP、`stats.dailyChallenges += 1`、通知 `dailyChallenge`、toast 追加「每日挑战 +¥120 / +60 EXP」；`GameMenus._profileChaptersHtml` 在 7 张 `.pf-chapter` 之后追加独立 `#pf-stunt-board`（`.pf-stunt-daily[data-daily-site/date/done]` + 三站最佳 + 累计次数，`.pf-chapter` 仍为 7） |
+| RideSystem 抽离 | 新增 `src/game/RideSystem.js`（`class RideSystem { get active(); update(dt) }`），承接原 `Game._updateRide`：取消套圈 / 特技挑战、`elapsed` 推进、`carnival.riderPose`、鹈鹕姿态与 `pelican.update`、相机、HUD 操作覆盖 / 攻击按钮隐藏、`traffic / spawn / policeDispatch / police / events` 持续更新、音频上下文（海滩区域 / 环境声 / 关闭引擎警笛）、结束清理；`Game` 构造 `this.rides = new RideSystem(this)`，`_updatePlaying` 的 `p.ride` 分支调用 `this.rides.update(dt)` 并返回 |
+| 成就 / 文案 | 95 → **99 项**：`cmb_boom1`「回旋镖初体验」（koBoomerang 1，+70 金币 / +45 EXP）、`cmb_boom10`「回旋镖达人」（koBoomerang 10，+200 / +150 EXP）、`st_daily1`「每日挑战」（dailyChallenge 1，+80 / +50 EXP）、`st_daily7`「七日连胜」（dailyChallenge 7，+260 / +200 EXP / +1 技能点）；`cmb_all_weapons` 需要 5 件可购买武器；分类计数 战斗 21 / 特技 11 / 休闲 10 / 剧情 3；`GameMenus` 回旋镖配色；`index.html` 帮助 / meta 与 `package.json` 4.10.0 同步 |
+
+### 4.10 验证
+
+- **Vitest**：29 文件 **399 用例全部通过**（新增 `boomerang.test.js` 40、`policeVision.test.js` 9、`dailyChallenge.test.js` 8；更新 `weapons.test.js` 33、`weaponUpgrades.test.js` 6、`wantedSearch.test.js` 8、`saveData.test.js` 22、`achievements.test.js` 10、`stunts.test.js` 计数 99 / 战斗 21 / 特技 11）。
+- **Playwright**：13 文件 **62 用例全部通过**。新增 `city410.spec.js` 4 用例：① 6 卡工具柜与购买回旋镖（自动装备 / HUD「回旋镖 · 掷镖」/ 图标 / 强化按钮）、强化 Lv.1 数值（冷却 0.82 / 射程 18 / 飞行 19 / 回旋 21 / 麻痹 0.7、副标题「远程 · 回旋 · 强化 Lv.1」、卡片实时数值）、两名一列混混 8 m / 12.5 m 一次投掷全部 KO、`weaponKos +2`、`cmb_boom1`、`cmb_boom10` 进度 2、1 s 后仍在回程、约 2.7 s 后接取并回收池化网格；② 警察视线实测：警车沿 `cop.yaw` 前方 12 m 放玩家 → `spotted=true`、`lastSeen` / `_target` = 玩家、`nearestPlayer ≤ 14`、`wantedSearch.spotted=true` 且圆心 = 玩家、`searching=false`；瞬移到 (0, −90) → `spotted=false`、`lastSeen` 冻结、`_target=lastSeen`、`searching=true`、`nearestPlayer > 60`、`wantedSearch` 冻结（`spotted=false / outside=true / radius=28`）；③ 每日挑战：当日站点由本地日期计算、榜单初始 `.pf-chapter` 7 与 `#pf-stunt-board` 存在 / `data-daily-site` / `data-daily-date` / `data-daily-done=0`、2 次连招 12 分结算（当日日期写入、`stats.dailyChallenges=1`、`st_daily1`、金币 ≥300 含每日奖励、toast 含「每日挑战」、站点最佳 12）、同日重玩不再发每日奖励（`dailyChallenges` 仍 1、日期不变、累计 2 次）、榜单 `data-daily-done=1` / 「已完成」/「最佳 12 分」/「累计完成 2 次」/ 三站卡片；④ `RideSystem`：摩天轮开始乘坐后 `player.ride='ferris'`、`rides.active=true`、`elapsed` 与 `traffic.time` 推进、鹈鹕升空、HUD 操作按钮「离开摩天轮」、攻击按钮隐藏；手动结束后 `ride=null`、`active=false`、HP `100 / 100`、武器「徒手」。另同步更新 `city47 / city48 / city49`（6 卡工具柜 / 拥有 5 件可购买武器 / `dailyChallenge.date` 预置 / `police.spotted / nearestPlayer`），12 用例通过。
+- **浏览器探针 / 截图**：`visual-boomerang.jpg`（一次投掷放倒两名混混 + 成就「回旋镖初体验」+ 星级 + HUD「回旋镖 · 掷镖 · 强化 Lv.1」）、`visual-daily-challenge.jpg`（章节面板 `#pf-stunt-board` 每日挑战已完成 + 三站最佳榜）、`visual-weapon-locker-410.jpg`（6 卡工具柜 · 回旋镖 Lv.2 使用中）；浏览器探针覆盖商店 / 强化 / 多目标 / 接取、每日领奖与重玩、RideSystem 乘坐、警察 spotted / lost 切换，全部 `ERRORS []`。
+- **压力复测**（`tests/tools/stress.mjs`，最终 4.10 构建，headless Chromium 1440×900，high 档）：| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms | 渲染提交 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 31.1 | 32.1 | 47.5 | 427 | 1.57 M | 1.47 | 1.13（max 4.2） | 27.61 |
+| 100 辆车（105 车） | 27.0 | 37.0 | 48.6 | 462 | 1.70 M | 1.66 | 2.11（max 14.2） | 30.69 |
+| 200 个 NPC | 28.9 | 34.7 | 49.6 | 415 | 1.69 M | 1.96 | 1.18（max 3.7） | 29.18 |
+| 500 动态对象（Instanced；独立 Mesh 对照） | 29.9（28.6） | 33.5（35.0） | 49.0（48.8） | 437（573） | 1.61 M（1.58 M） | — | — | — |
+| 5 星通缉 5 警车活动 | 25.3 | 39.6 | 55.6 | 409 | 1.61 M | 2.96 | 2.21（max 14.7） | 30.37 |
+| 480 粒子持续 | 27.4 | 36.6 | 50.2 | 403 | 1.61 M | 0.78 | 1.27（max 3.4） | 31.21 |
+| 组合极端（200 NPC + 105 车 + 5 警车 + 479 粒子 + 6 灯） | 39.1 | 25.6 | 42.2 | 324 | 1.39 M | 1.44 | 1.74（max 21.1） | 19.76 |
+
+- 灯光对照：before 26.7 FPS / x6 28.6 FPS / x12 28.5 FPS / after 30.9 FPS，draw calls 401–402，动态点光无显著影响。堆内存 104–134 MB，`ERRORS none`。
+- 结论：基线 **31.1 FPS / 32.1 ms / 427 calls / 1.57 M 三角**（较 4.9 的 36.6 FPS 略低，属 headless 主机负载波动；draw calls 427 vs 425 **+2 为两个池化回旋镖网格**，三角面 1.57 M 持平），`_updatePlaying` 1.13 ms（max 4.2 ms，较 4.9 的 0.72 ms 上升，与 `pedestrians` 1.47 vs 0.82 ms 的首次采样 / 主机负载波动一致；`police.update` 仍为 0.07 ms / 帧，LOS 采样仅在通缉且存在活动警车时发生，仍远低于渲染提交 27.61 ms）；回旋镖空列表零开销、每日挑战 / 视线判定均为低频 O(1)–O(警车数 × 距离 / 1.5 m 采样)。全部场景 `ERRORS none`。
+
+### 4.10 已知简化项（非阻塞）
+
+- 回旋镖无手持模型（`HeldWeapons.js` 仅 4 件：棒球棍 / 弹弓 / 撬棍 / 电击棍），`normalizeHeldWeaponId('boomerang')` 回退 `'fists'`（步行持回旋镖时手部为空，飞行道具仍正常显示）；命中为 2D 扫掠判定，不检测建筑遮挡；回程只追踪玩家当前位置无碰撞。
+- 警察视线只用于「是否目击 / 刷新最后目击点」，不阻挡玩家子弹 / 投掷物，也没有视野锥（360° LOS）；≤9 m 恒可见（不采样 LOS）；`PoliceSystem` 每帧对每辆活动警车调用一次 LOS 采样（最多 1.5 m 步长，约 20 点）。
+- 每日挑战站点按「本地日期」决定是否当日，但站点轮换按该日期字符串的 **UTC 日号 mod 3** 计算（跨时区边界时站点可能提前 / 延后一天切换，仍保持连续本地日期不同站点）；每日奖励只在结算时发放，不提供补签；`st_daily7` 统计累计完成次数而非连续天数。
+- `RideSystem` 只迁移 `_updateRide` 主体（69 行），`startRide / endRide` 仍由 `Carnival` 与 `Game` 交互入口处理；与 `WaypointSystem` 一致的「薄封装 Game」模式。

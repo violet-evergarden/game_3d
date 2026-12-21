@@ -4,6 +4,7 @@ import { clamp } from '../utils/math.js';
 import { GeometryBatch } from '../utils/three.js';
 import { groundHeightAt } from './walkArea.js';
 import { SpikeStrips } from './SpikeStrips.js';
+import { canSeePlayer } from './PoliceVision.js';
 
 const MAX_LIGHT_CARS = 12;
 
@@ -13,7 +14,9 @@ const MAX_LIGHT_CARS = 12;
  *  - on a wanted level, nearby patrols convert to chasers + backup spawns
  *    (up to 4 cars, faster & bolder at higher stars);
  *  - greedy lane routing (with U-turns near the player) and ramming contact;
- *  - when the pelican hides indoors the cruisers search the last known spot;
+ *  - 4.10: cruisers need line of sight (PoliceVision.js) to spot the player; the
+ *    last-seen point only refreshes while spotted, and when the player is out
+ *    of view (hidden, disguised or behind buildings) chasers search that spot;
  *  - roadblocks are set up ahead of the player at 3+ stars;
  *  - spike strips (`this.spikes`, SpikeStrips.js) are dropped ahead of the player at 3+ stars;
  *  - changing vehicles while wanted briefly fools them (disguise).
@@ -36,6 +39,9 @@ export class PoliceSystem {
     this.blockadeTimer = 0;
     this.searching = false;
     this._wasHidden = false;
+    this.spotted = false;
+    this.nearestPlayer = Infinity;
+    this._wasWanted = false;
 
     const geo = new THREE.BoxGeometry(0.36, 0.15, 0.27);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
@@ -55,7 +61,13 @@ export class PoliceSystem {
     this.cars.length = 0;
     this.spawnTimer = 0;
     this.nearest = Infinity;
+    this.nearestPlayer = Infinity;
     this.searching = false;
+    this.spotted = false;
+    this._wasWanted = false;
+    this._wasHidden = false;
+    this.lastSeen.x = 0;
+    this.lastSeen.z = 0;
     for (const b of [...this.blockades]) this._removeBlockade(b);
     this.blockades.length = 0;
     this.blockadeTimer = 0;
@@ -254,13 +266,45 @@ export class PoliceSystem {
   update(dt, elapsed, player, stars) {
     const hidden = Boolean(player.inside);
     const disguised = (this.game._disguiseT || 0) > 0;
-    if (!hidden) { this.lastSeen.x = player.x; this.lastSeen.z = player.z; }
-    if (hidden && !this._wasHidden && stars > 0) {
+    const wanted = stars > 0;
+
+    // 4.10: any active cruiser (patrolling or chasing) that isn't wrecked can
+    // spot the player — needs open air, sight range and an unobstructed LOS.
+    let rawSpotted = false;
+    if (wanted && !hidden && !disguised) {
+      for (let i = 0; i < this.cars.length; i++) {
+        const c = this.cars[i];
+        if (!c.active || c.spent) continue;
+        if (canSeePlayer({ copX: c.x, copZ: c.z, playerX: player.x, playerZ: player.z, stars, hidden, disguised })) {
+          rawSpotted = true;
+          break;
+        }
+      }
+    }
+    // A fresh wanted episode seeds the last-seen point at the crime scene
+    // (the player's position) unless a cruiser already has eyes on them.
+    if (wanted && !this._wasWanted && !rawSpotted) {
+      this.lastSeen.x = player.x;
+      this.lastSeen.z = player.z;
+    }
+    this._wasWanted = wanted;
+    this.spotted = wanted && !hidden && !disguised && rawSpotted;
+    // Only refresh the last-seen point while actually spotted; hidden,
+    // disguised or out-of-view keeps the previous spot frozen.
+    if (this.spotted) {
+      this.lastSeen.x = player.x;
+      this.lastSeen.z = player.z;
+    }
+    if (hidden && !this._wasHidden && wanted) {
       this.searching = true;
     }
     this._wasHidden = hidden;
-    this._target.x = hidden ? this.lastSeen.x : player.x;
-    this._target.z = hidden ? this.lastSeen.z : player.z;
+    // Searching whenever the player is not in sight: cruisers head for the
+    // last-seen spot, slow down and wander around it (see _chooseEdge).
+    this.searching = wanted && (hidden || !this.spotted);
+    const offSight = hidden || !this.spotted;
+    this._target.x = offSight ? this.lastSeen.x : player.x;
+    this._target.z = offSight ? this.lastSeen.z : player.z;
 
     let target = stars > 0 ? Math.min(4, stars) : 0;
     if (disguised && target > 1) target -= 1;
@@ -309,6 +353,7 @@ export class PoliceSystem {
     this.spikes?.update(dt, elapsed);
 
     let nearest = Infinity;
+    let nearestPlayer = Infinity;
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       if (!c.active) { this.cars.splice(i, 1); this.pool.push(c); continue; }
@@ -317,7 +362,9 @@ export class PoliceSystem {
         // chaser
         if (!c.spent) {
           if (dist < nearest) nearest = dist;
-          const urgency = hidden ? 0.58 : (stars >= 4 ? 1.14 : dist < 24 ? 1.1 : 1.0);
+          const playerDist = Math.hypot(c.x - player.x, c.z - player.z);
+          if (playerDist < nearestPlayer) nearestPlayer = playerDist;
+          const urgency = this.searching ? 0.58 : (stars >= 4 ? 1.14 : dist < 24 ? 1.1 : 1.0);
           c.baseSpeed = (6.8 + 0.55 * stars) * urgency * (player.mode === 'car' ? 0.9 : 1);
           c.update(dt, elapsed, 1);
           if (c.active && !c.skidded && !hidden && !disguised) {
@@ -356,13 +403,15 @@ export class PoliceSystem {
         // patrol cruiser
         c.update(dt, elapsed, 1);
         // Give up patrol duty when the player is far away or interior
-        if (dist > 120 || hidden) {
+        const playerDist = Math.hypot(c.x - player.x, c.z - player.z);
+        if (playerDist > 120 || hidden) {
           c.leaveT = (c.leaveT || 0) + dt;
           if (c.leaveT > 6) { this._retire(c); continue; }
         } else c.leaveT = 0;
       }
     }
     this.nearest = nearest;
+    this.nearestPlayer = nearestPlayer;
     this._updateLights(elapsed);
     // 4.0: red / blue strobe flare particles on nearby cruisers
     const fx = this.game.effects;
@@ -377,8 +426,8 @@ export class PoliceSystem {
         }
       }
     }
-    const sirenOn = stars > 0 && nearest < 85;
-    this.game.audio.setSiren(sirenOn, clamp(1 - nearest / 60, 0, 1));
+    const sirenOn = stars > 0 && nearestPlayer < 85;
+    this.game.audio.setSiren(sirenOn, clamp(1 - nearestPlayer / 60, 0, 1));
   }
 
   /** 4.4: active (untriggered) spike strips for radar markers / HUD: [{ x, z }]. */

@@ -108,6 +108,40 @@ describe('wanted search circle (4.9)', () => {
     expect(canEscapeWanted(null, { calm: 4.5, nearest: 13, disguised: true })).toBe(true);
   });
 
+  it('canSee boolean overrides the distance check (4.10 line-of-sight spotting)', () => {
+    // canSee=true → spotted even when the nearest cruiser is far beyond sight range
+    const s = createWantedSearchState();
+    updateWantedSearchState(s, { stars: 2, px: 0, pz: 0, nearest: 5, dt: 0.1 });
+    expect(s).toMatchObject({ x: 0, z: 0, spotted: true, searchT: 0 });
+    updateWantedSearchState(s, { stars: 2, px: 12, pz: -8, nearest: 999, canSee: true, dt: 0.5 });
+    expect(s).toMatchObject({ x: 12, z: -8, spotted: true, outside: false, searchT: 0 });
+
+    // canSee=false → not spotted even when nearest = 1; circle freezes & timer grows
+    updateWantedSearchState(s, { stars: 2, px: 20, pz: -8, nearest: 1, canSee: false, dt: 0.5 });
+    expect(s).toMatchObject({ x: 12, z: -8, spotted: false, searchT: 0.5 });
+    updateWantedSearchState(s, { stars: 2, px: 41, pz: -8, nearest: 0, canSee: false, dt: 1 });
+    expect(s).toMatchObject({ x: 12, z: -8, spotted: false, outside: true });
+    expect(s.searchT).toBeCloseTo(1.5);
+
+    // canSee=true still cannot spot a hidden or disguised player
+    updateWantedSearchState(s, { stars: 2, px: 0, pz: 0, nearest: 0, canSee: true, hidden: true, dt: 0.25 });
+    expect(s).toMatchObject({ x: 12, z: -8, spotted: false, searchT: 1.75 });
+    updateWantedSearchState(s, { stars: 2, px: 0, pz: 0, nearest: 0, canSee: true, disguised: true, dt: 0.25 });
+    expect(s).toMatchObject({ x: 12, z: -8, spotted: false, searchT: 2 });
+
+    // non-boolean canSee falls back to the 4.9 distance check
+    const fb = createWantedSearchState();
+    updateWantedSearchState(fb, { stars: 2, px: 10, pz: 0, nearest: 10, canSee: undefined, dt: 0.1 });
+    expect(fb).toMatchObject({ x: 10, z: 0, spotted: true, searchT: 0 });
+    updateWantedSearchState(fb, { stars: 2, px: 30, pz: 0, nearest: 10, canSee: null, dt: 0.2 });
+    expect(fb).toMatchObject({ x: 30, z: 0, spotted: true, searchT: 0 });
+    updateWantedSearchState(fb, { stars: 2, px: 44, pz: 0, nearest: 10, canSee: 'true', dt: 0.2 });
+    expect(fb).toMatchObject({ x: 44, z: 0, spotted: true, searchT: 0 });
+    updateWantedSearchState(fb, { stars: 2, px: 80, pz: 0, nearest: 40, canSee: 1, dt: 0.2 });
+    expect(fb).toMatchObject({ x: 44, z: 0, spotted: false });
+    expect(fb.searchT).toBeCloseTo(0.2);
+  });
+
   it('tolerates malformed state / options without throwing', () => {
     const fresh = updateWantedSearchState(null, { stars: 2, px: 5, pz: 5, nearest: 10, dt: 0.1 });
     expect(fresh).toMatchObject({ active: true, x: 5, z: 5, radius: 28, spotted: true });

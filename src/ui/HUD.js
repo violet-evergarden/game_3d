@@ -3,7 +3,7 @@ import { clamp } from '../utils/math.js';
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_MAX_HP = 100;
-const ATTACK_LABELS = { fists: '出拳', bat: '挥棍', slingshot: '弹射', crowbar: '劈击', stunRod: '电击' };
+const ATTACK_LABELS = { fists: '出拳', bat: '挥棍', slingshot: '弹射', crowbar: '劈击', boomerang: '掷镖', stunRod: '电击' };
 const POWERUP_META = {
   boost: { label: '冲刺', color: '#fb923c', icon: 'bolt' },
   shield: { label: '护盾', color: '#38bdf8', icon: 'shield' },

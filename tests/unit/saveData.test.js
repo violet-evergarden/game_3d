@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   defaultProfile, migrateProfile, normalizeProfile, parseImportPayload, buildExportPayload,
   SAVE_VERSION, MAX_LEVEL, EXPORT_SIGNATURE, defaultStats, defaultRecords,
-  normalizeStuntChallengeBests, STUNT_CHALLENGE_SITES,
+  normalizeStuntChallengeBests, STUNT_CHALLENGE_SITES, normalizeDailyChallenge,
 } from '../../src/game/saveData.js';
 
 describe('saveData', () => {
@@ -342,5 +342,89 @@ describe('saveData 4.9 weapon upgrades', () => {
     const parsed = parseImportPayload(JSON.stringify(payload));
     expect(parsed.profile.weaponUpgrades).toEqual({ bat: 2, crowbar: 1 });
     expect(normalizeProfile(JSON.parse(JSON.stringify(parsed.profile))).weaponUpgrades).toEqual({ bat: 2, crowbar: 1 });
+  });
+});
+
+describe('saveData 4.10 daily stunt challenge', () => {
+  it('defaults dailyChallenge to { date: "" } (fresh object per profile)', () => {
+    const d = defaultProfile();
+    expect(d.dailyChallenge).toEqual({ date: '' });
+    expect(d.saveVersion).toBe(4);
+    d.dailyChallenge.date = '2026-12-21';
+    expect(defaultProfile().dailyChallenge).toEqual({ date: '' });
+    expect(normalizeProfile({ coins: 10 }).dailyChallenge).toEqual({ date: '' });
+  });
+
+  it('adds the default for old saves through every migration path', () => {
+    for (const raw of [
+      { coins: 10 },
+      { coins: 10, saveVersion: 2 },
+      { coins: 10, saveVersion: 3 },
+      { coins: 10, saveVersion: 4 },
+      { coins: 10, saveVersion: 99 },
+    ]) {
+      expect(migrateProfile(raw).dailyChallenge).toEqual({ date: '' });
+    }
+    expect(parseImportPayload(JSON.stringify({ coins: 10, saveVersion: 3 })).profile.dailyChallenge).toEqual({ date: '' });
+  });
+
+  it('normalizeDailyChallenge keeps only strict real calendar day keys', () => {
+    expect(normalizeDailyChallenge({ date: '2026-12-21' })).toEqual({ date: '2026-12-21' });
+    expect(normalizeDailyChallenge({ date: '2026-01-01' })).toEqual({ date: '2026-01-01' });
+    expect(normalizeDailyChallenge({ date: '2024-02-29' })).toEqual({ date: '2024-02-29' }); // leap day
+    expect(normalizeDailyChallenge({ date: '2025-12-31', extra: 'x' })).toEqual({ date: '2025-12-31' });
+    // malformed / impossible / dirty dates → ''
+    for (const bad of [
+      { date: 20261221 }, { date: 42 }, { date: true }, { date: null }, { date: undefined },
+      { date: {} }, { date: [] }, { date: '<script>alert(1)</script>' }, { date: '' },
+      { date: '2026-13-99' }, { date: '2026-13-01' }, { date: '2026-00-10' }, { date: '2026-12-00' },
+      { date: '2026-02-30' }, { date: '2025-02-29' }, { date: '2026-04-31' },
+      { date: '2026-2-3' }, { date: '26-12-21' }, { date: '2026-12-21T00:00:00Z' },
+      { date: ' 2026-12-21 ' }, { date: '2026/12/21' }, { date: '2026-12-211' },
+    ]) {
+      expect(normalizeDailyChallenge(bad)).toEqual({ date: '' });
+    }
+    // non-object / primitive inputs → default
+    for (const bad of [null, undefined, '2026-12-21', 42, true, ['2026-12-21'], 'bad']) {
+      expect(normalizeDailyChallenge(bad)).toEqual({ date: '' });
+    }
+  });
+
+  it('normalizeProfile sanitises dirty dailyChallenge values and preserves valid ones', () => {
+    expect(normalizeProfile({ coins: 10, dailyChallenge: { date: '2026-12-21' } }).dailyChallenge)
+      .toEqual({ date: '2026-12-21' });
+    for (const bad of [
+      { date: 20261221 }, { date: '<script>alert(1)</script>' }, { date: '2026-13-99' },
+      { date: {} }, { date: '2026-02-30' }, {}, { date: 'bad', extra: 'x' },
+      '2026-12-21', 42, true, ['2026-12-21'], null, undefined,
+    ]) {
+      expect(normalizeProfile({ coins: 10, dailyChallenge: bad }).dailyChallenge).toEqual({ date: '' });
+    }
+    // normalising twice is stable and only the whitelisted date survives
+    const dirty = normalizeProfile({ coins: 10, dailyChallenge: { date: '2026-12-21', injected: '<b>x</b>' } });
+    expect(dirty.dailyChallenge).toEqual({ date: '2026-12-21' });
+    expect(normalizeProfile(JSON.parse(JSON.stringify(dirty))).dailyChallenge).toEqual({ date: '2026-12-21' });
+    // valid date survives migration too
+    expect(migrateProfile({ coins: 10, saveVersion: 4, dailyChallenge: { date: '2026-12-21' } }).dailyChallenge)
+      .toEqual({ date: '2026-12-21' });
+  });
+
+  it('export → import round-trip keeps dailyChallenge (valid kept, dirty sanitised)', () => {
+    const profile = normalizeProfile({ coins: 777, dailyChallenge: { date: '2026-12-21' } });
+    expect(profile.dailyChallenge).toEqual({ date: '2026-12-21' });
+    const payload = buildExportPayload({ profile });
+    expect(payload.profile.dailyChallenge).toEqual({ date: '2026-12-21' });
+    const parsed = parseImportPayload(JSON.stringify(payload));
+    expect(parsed.profile.dailyChallenge).toEqual({ date: '2026-12-21' });
+    expect(parsed.profile.coins).toBe(777);
+    expect(parsed.profile.saveVersion).toBe(4);
+
+    // dirty dailyChallenge inside an imported payload is sanitised
+    const dirtyPayload = buildExportPayload({ profile: { ...defaultProfile(), dailyChallenge: { date: '2026-13-99' } } });
+    expect(parseImportPayload(JSON.stringify(dirtyPayload)).profile.dailyChallenge).toEqual({ date: '' });
+    const rawImport = JSON.stringify({
+      game: EXPORT_SIGNATURE, saveVersion: 4, profile: { coins: 50, dailyChallenge: { date: '<img src=x onerror=alert(1)>' } },
+    });
+    expect(parseImportPayload(rawImport).profile.dailyChallenge).toEqual({ date: '' });
   });
 });

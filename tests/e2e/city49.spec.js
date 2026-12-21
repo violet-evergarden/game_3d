@@ -87,7 +87,7 @@ test.describe('Pelican City Ride 4.9 — weapon upgrades, wanted search circle, 
       return out;
     });
 
-    expect(res.before).toEqual({ upBtns: 0, cards: 5, buys: ['bat', 'slingshot', 'crowbar', 'stunRod'] });
+    expect(res.before).toEqual({ upBtns: 0, cards: 6, buys: ['bat', 'slingshot', 'crowbar', 'boomerang', 'stunRod'] });
     expect(res.afterBuy.upIds).toEqual(['bat']);
     expect(res.afterBuy.upText).toBe('强化 ¥140');
     expect(res.afterBuy.batCard).toContain('强化 0/3');
@@ -142,30 +142,30 @@ test.describe('Pelican City Ride 4.9 — weapon upgrades, wanted search circle, 
       g._resetWanted();
       g.player.mode = 'foot'; g.player.inside = null; g.player.x = 0; g.player.z = 0;
       g.wantedStars = 3; g.heat = 3.9; g.lastCrimeT = g.elapsed; g._wantedEngaged = true; g._policePressureT = g.elapsed - 20;
-      g.police.nearest = 10;
+      g.police.nearest = 10; g.police.nearestPlayer = 10; g.police.spotted = true;
       g._updateWanted(0.1);
       out.spotted = { ...g.wantedSearch, max: g._wantedMaxStars };
-      g.player.x = 50; g.police.nearest = 60;
+      g.player.x = 50; g.police.nearest = 60; g.police.nearestPlayer = 60; g.police.spotted = false;
       g._updateWanted(1);
       out.frozen = { ...g.wantedSearch, told: g._searchOutsideTold, toast: toastText().includes('已离开搜捕圈') };
       // inside circle with calm → no decay (escape gated by outside)
       g._resetWanted();
       g.player.x = 0; g.player.z = 0;
       g.wantedStars = 3; g.heat = 3.9; g.lastCrimeT = g.elapsed - 20; g._wantedEngaged = true; g._policePressureT = g.elapsed - 20;
-      g.police.nearest = 50; // outside sight range: centre stays on the player → player inside
+      g.police.nearest = 50; g.police.nearestPlayer = 50; g.police.spotted = false; // no LOS: centre stays on the player → player inside
       g._updateWanted(0.1);
       const heatInsideBefore = g.heat;
       g._updateWanted(1);
       out.insideGate = { outside: g.wantedSearch.outside, heatBefore: heatInsideBefore, heatAfter: g.heat };
       // now step outside the circle → decay begins
-      g.player.x = 40; g.police.nearest = 50;
+      g.player.x = 40; g.police.nearest = 50; g.police.nearestPlayer = 50; g.police.spotted = false;
       g._updateWanted(1);
       out.outsideDecay = { outside: g.wantedSearch.outside, heat: g.heat };
       // --- disguise shortens the requirement (calm > 4 & nearest > 12, no outside needed) ---
       g._resetWanted();
       g.player.x = 0; g.player.z = 0;
       g.wantedStars = 2; g.heat = 2.9; g.lastCrimeT = g.elapsed - 20; g._wantedEngaged = true; g._policePressureT = g.elapsed - 20;
-      g._disguiseT = 10; g.police.nearest = 20;
+      g._disguiseT = 10; g.police.nearest = 20; g.police.nearestPlayer = 20; g.police.spotted = false;
       g._updateWanted(0.1);
       const heatDisguise = g.heat;
       g._updateWanted(1);
@@ -176,10 +176,10 @@ test.describe('Pelican City Ride 4.9 — weapon upgrades, wanted search circle, 
       g._resetWanted();
       g.player.x = 0; g.player.z = 0;
       g.wantedStars = 5; g.heat = 5.6; g.lastCrimeT = g.elapsed; g._wantedEngaged = true; g._policePressureT = g.elapsed;
-      g.police.nearest = 5;
+      g.police.nearest = 5; g.police.nearestPlayer = 5; g.police.spotted = true;
       g._updateWanted(0.1);
       const maxStars = g._wantedMaxStars;
-      g.player.x = 60; g.police.nearest = 60;
+      g.player.x = 60; g.police.nearest = 60; g.police.nearestPlayer = 60; g.police.spotted = false;
       g._updateWanted(1);
       const outside5 = { ...g.wantedSearch };
       g.lastCrimeT = g.elapsed - 20; g._policePressureT = g.elapsed - 20;
@@ -361,7 +361,7 @@ test.describe('Pelican City Ride 4.9 — weapon upgrades, wanted search circle, 
       };
     });
     expect(mobile.overflow).toBeLessThanOrEqual(0);
-    expect(mobile.cards).toBe(5);
+    expect(mobile.cards).toBe(6);
     expect(mobile.upBtns).toBe(1); // bat is owned & upgradable (Lv2 → next button)
     expect(mobile.inView).toBe(true);
     expect(mobile.upInView).toBe(true);

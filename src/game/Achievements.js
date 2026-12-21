@@ -76,12 +76,15 @@ export const ACHIEVEMENTS = [
   // 4.8 slingshot, full armory & shield absorption
   A('cmb_sling1', 'combat', '弹弓初体验', '用弹弓击倒 1 个街头混混', 'koSlingshot', 1, { coins: 60, xp: 40, icon: 'slingshot' }),
   A('cmb_sling10', 'combat', '弹弓达人', '用弹弓击倒 10 个街头混混', 'koSlingshot', 10, { coins: 180, xp: 130, icon: 'slingshot' }),
-  A('cmb_all_weapons', 'combat', '武器收藏家', '拥有全部 4 件可购买武器（棒球棍 / 弹弓 / 撬棍 / 电击棍）', 'weaponBuy', 4, { coins: 220, xp: 160, icon: 'trophy' }),
+  A('cmb_all_weapons', 'combat', '武器收藏家', '拥有全部 5 件可购买武器（棒球棍 / 弹弓 / 撬棍 / 回旋镖 / 电击棍）', 'weaponBuy', 5, { coins: 220, xp: 160, icon: 'trophy' }),
   A('cmb_shield100', 'combat', '铜墙铁壁', '用护盾累计吸收 100 点伤害', 'shieldAbsorb', 100, { coins: 150, xp: 100, icon: 'shield' }),
   // 4.9 weapon upgrades + five-star escape
   A('cmb_wpn_up1', 'combat', '武器强化', '完成 1 次武器强化', 'weaponUpgrade', 1, { coins: 60, xp: 40, icon: 'wrench' }),
   A('cmb_wpn_up9', 'combat', '神兵利器', '累计完成 9 次武器强化', 'weaponUpgrade', 9, { coins: 220, xp: 160, sp: 1, icon: 'trophy' }),
   A('cmb_escape5star', 'combat', '五星逃脱', '在 ★★★★★ 通缉下成功脱身', 'escaped5', 1, { coins: 260, xp: 200, sp: 1, icon: 'star' }),
+  // 4.10 boomerang
+  A('cmb_boom1', 'combat', '回旋镖初体验', '用回旋镖击倒 1 个街头混混', 'koBoomerang', 1, { coins: 70, xp: 45, icon: 'boomerang' }),
+  A('cmb_boom10', 'combat', '回旋镖达人', '用回旋镖击倒 10 个街头混混', 'koBoomerang', 10, { coins: 200, xp: 150, icon: 'boomerang' }),
 
   /* ------------------------------ 收集 collect ----------------------------- */
   A('col_fish10', 'collect', '小鱼收集者', '累计收集 10 条鱼', 'fish', 10, { coins: 40, xp: 25, icon: 'fish' }),
@@ -127,6 +130,9 @@ export const ACHIEVEMENTS = [
   // 4.8 three-site stunt challenges
   A('st_challenge_3', 'stunt', '特技挑战常客', '累计完成 3 次特技挑战（任意站点）', 'stuntChallenge', 3, { coins: 140, xp: 100, icon: 'medal' }),
   A('st_challenge_all', 'stunt', '三地挑战王', '完成沙滩 / 码头 / 球场三处特技挑战', 'stuntChallengeAll', 1, { coins: 300, xp: 220, sp: 1, icon: 'crown' }),
+  // 4.10 daily stunt challenge
+  A('st_daily1', 'stunt', '每日挑战', '完成 1 次每日特技挑战', 'dailyChallenge', 1, { coins: 80, xp: 50, icon: 'medal' }),
+  A('st_daily7', 'stunt', '七日连胜', '累计完成 7 次每日特技挑战', 'dailyChallenge', 7, { coins: 260, xp: 200, sp: 1, icon: 'crown' }),
 
   /* ------------------------------ 休闲 fun (4.2) ----------------------------- */
   A('fun_ferris', 'fun', '云端眺望', '乘坐一次海滨嘉年华的摩天轮', 'ferrisRide', 1, { coins: 50, xp: 35, icon: 'trophy' }),

@@ -1098,6 +1098,40 @@ export class AudioManager {
     this._tone({ freq: 170, freqEnd: 64, type: 'triangle', dur: 0.11, vol: 0.13, attack: 0.003, delay: 0.012, filter: 'lowpass', cutoff: 600 });
   }
 
+  /**
+   * 4.10 boomerang: `kind` selects the cue —
+   *   'throw' (default): spinning whoosh as it leaves the hand;
+   *   'hit': woody / hard knock when it clips a thug;
+   *   'catch': short wooden clack when it is caught back.
+   * Unknown kinds fall back to 'throw'.
+   */
+  sfxBoomerang(kind = 'throw') {
+    if (!this._canSfx()) return;
+    const k = kind === 'hit' || kind === 'catch' ? kind : 'throw';
+
+    if (k === 'hit') {
+      // Wooden / hard knock: brief crack + low woody body + soft thud.
+      this._noise({ dur: 0.06, vol: 0.08, type: 'bandpass', freq: 1400, freqEnd: 500, q: 1.0 });
+      this._tone({ freq: 260, freqEnd: 120, type: 'triangle', dur: 0.12, vol: 0.2, attack: 0.002, filter: 'lowpass', cutoff: 900 });
+      this._tone({ freq: 640, freqEnd: 320, type: 'square', dur: 0.045, vol: 0.05, attack: 0.002, filter: 'lowpass', cutoff: 1500 });
+      this._noise({ dur: 0.07, vol: 0.14, type: 'lowpass', freq: 900, freqEnd: 300, delay: 0.006 });
+      return;
+    }
+
+    if (k === 'catch') {
+      // Catch: short crisp "clack" into the palm + tiny wooden tail.
+      this._noise({ dur: 0.035, vol: 0.1, type: 'bandpass', freq: 1900, freqEnd: 900, q: 1.8 });
+      this._tone({ freq: 420, freqEnd: 260, type: 'triangle', dur: 0.075, vol: 0.12, attack: 0.002, filter: 'lowpass', cutoff: 1100 });
+      this._noise({ dur: 0.05, vol: 0.07, type: 'lowpass', freq: 700, delay: 0.012 });
+      return;
+    }
+
+    // Throw: rotating blade whoosh — swirling air + wobbling spin tone.
+    this._noise({ dur: 0.3, vol: 0.1, type: 'bandpass', freq: 520, freqEnd: 1500, q: 1.1, attack: 0.03 });
+    this._noise({ dur: 0.22, vol: 0.06, type: 'bandpass', freq: 1800, freqEnd: 700, q: 1.6, attack: 0.02, delay: 0.05 });
+    this._tone({ freq: 240, freqEnd: 360, type: 'triangle', dur: 0.26, vol: 0.035, attack: 0.03, vib: 38, vibRate: 22, filter: 'lowpass', cutoff: 900 });
+  }
+
   /** Car explosion: deep boom + crackling noise tail. */
   sfxExplosion() {
     if (!this._canSfx()) return;

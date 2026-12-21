@@ -70,8 +70,8 @@ test.describe('Pelican City Ride 4.8 — slingshot, held weapon props, three-sit
       return out;
     });
 
-    expect(res.menu.cards).toBe(5);
-    expect(res.menu.buys).toEqual(['bat', 'slingshot', 'crowbar', 'stunRod']);
+    expect(res.menu.cards).toBe(6);
+    expect(res.menu.buys).toEqual(['bat', 'slingshot', 'crowbar', 'boomerang', 'stunRod']);
     expect(res.menu.slingText).toContain('弹弓');
     expect(res.menu.slingText).toContain('射程 20m');
     expect(res.bought.weapon).toEqual({ owned: ['fists', 'slingshot'], active: 'slingshot' });
@@ -326,7 +326,7 @@ test.describe('Pelican City Ride 4.8 — slingshot, held weapon props, three-sit
       // own all four buyable weapons
       g.economy.data.coins = 3000; g.economy.save();
       const buys = [];
-      for (const id of ['bat', 'slingshot', 'crowbar', 'stunRod']) buys.push(g.buyWeapon(id).ok);
+      for (const id of ['bat', 'slingshot', 'crowbar', 'boomerang', 'stunRod']) buys.push(g.buyWeapon(id).ok);
       out.weapons = { buys, owned: [...g.economy.data.weapons.owned], armory: g.achievements.isUnlocked('cmb_armory'), all: g.achievements.isUnlocked('cmb_all_weapons'), prog: g.achievements.progressOf('cmb_all_weapons') };
       return out;
     });
@@ -335,9 +335,9 @@ test.describe('Pelican City Ride 4.8 — slingshot, held weapon props, three-sit
     expect(res.ring).toEqual({ perfects: 3, perfect3: true, rings3: true, active: false, attack: '出拳' });
     expect(res.draw10).toEqual({ draws: 10, ach: true, prog: 10 });
     expect(res.weapons).toEqual({
-      buys: [true, true, true, true],
-      owned: ['fists', 'bat', 'slingshot', 'crowbar', 'stunRod'],
-      armory: true, all: true, prog: 4,
+      buys: [true, true, true, true, true],
+      owned: ['fists', 'bat', 'slingshot', 'crowbar', 'boomerang', 'stunRod'],
+      armory: true, all: true, prog: 5,
     });
     expect(errors).toEqual([]);
   });

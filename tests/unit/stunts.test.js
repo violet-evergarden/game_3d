@@ -144,13 +144,13 @@ describe('street stunts (4.2)', () => {
 
   it('adds stunt / fun / story categories, achievements and save defaults', () => {
     expect(ACH_CATEGORIES.stunt && ACH_CATEGORIES.fun && ACH_CATEGORIES.story).toBeTruthy();
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(19);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(9);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(21);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(11);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'fun').length).toBe(10);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'story').length).toBe(3);
     expect(ACHIEVEMENT_BY_ID.st_combo2.metric).toBe('max');
     expect(ACHIEVEMENT_BY_ID.story_all.target).toBe(6);
-    expect(ACHIEVEMENTS.length).toBe(95);
+    expect(ACHIEVEMENTS.length).toBe(99);
     const p = defaultProfile();
     expect(p.stats).toMatchObject({ stunts: 0, trickSpins: 0, trickFlips: 0, trickBestCombo: 0, carnivalRides: 0, carnivalSnacks: 0 });
     expect(p.records.trickScore).toBe(0);

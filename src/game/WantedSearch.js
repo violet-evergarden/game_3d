@@ -91,7 +91,10 @@ export function resetWantedSearchState(state) {
  * options / fields are sanitized.
  *
  * Options: { stars = 0, px = 0, pz = 0, hidden = false, disguised = false,
- *            nearest = Infinity, dt = 0 }
+ *            nearest = Infinity, dt = 0, canSee }
+ * `canSee` (4.10): when it is a boolean (police line-of-sight result) it alone
+ * decides whether the player is spotted (no distance check); when omitted /
+ * non-boolean the 4.9 distance-based check (`nearest <= sightRange`) is kept.
  */
 export function updateWantedSearchState(state, options = {}) {
   const target = state !== null && typeof state === 'object' ? state : createWantedSearchState();
@@ -128,9 +131,15 @@ export function updateWantedSearchState(state, options = {}) {
   const sightRange = sightRangeForStars(starsInt);
 
   // Police refresh the last-seen point only when the player is in the open
-  // (not hiding indoors, not disguised in a swapped vehicle) and a cruiser is
-  // within sight range. Otherwise the circle stays frozen where it was.
-  const spotted = !hidden && !disguised && strictFinite(nearest) && nearest <= sightRange;
+  // (not hiding indoors, not disguised in a swapped vehicle) and is spotted:
+  // a boolean `canSee` (line-of-sight result from PoliceSystem) overrides the
+  // distance check; otherwise a cruiser within sight range counts as spotted.
+  // When not spotted the circle stays frozen where it was.
+  const spotted = !hidden && !disguised && (
+    typeof opts.canSee === 'boolean'
+      ? opts.canSee === true
+      : strictFinite(nearest) && nearest <= sightRange
+  );
   if (spotted) {
     target.x = px;
     target.z = pz;

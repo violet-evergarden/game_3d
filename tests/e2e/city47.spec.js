@@ -91,8 +91,8 @@ test.describe('Pelican City Ride 4.7 — melee weapons, beach stunt challenge & 
     expect(res.start.attack).toBe('出拳');
     expect(res.start.key).toBe('J');
     expect(res.locker.open).toBe(true);
-    expect(res.locker.cards).toBe(5); // 4.8: slingshot joins the locker
-    expect(res.locker.buys).toEqual(['bat', 'slingshot', 'crowbar', 'stunRod']);
+    expect(res.locker.cards).toBe(6); // 4.10: boomerang joins the locker
+    expect(res.locker.buys).toEqual(['bat', 'slingshot', 'crowbar', 'boomerang', 'stunRod']);
     expect(res.locker.batOff).toBe(false);
     expect(res.locker.stunOff).toBe(true); // 540 starting coins can't afford the ¥680 stun rod
     expect(res.bat.weapon.owned).toEqual(['fists', 'bat']);
@@ -127,6 +127,8 @@ test.describe('Pelican City Ride 4.7 — melee weapons, beach stunt challenge & 
       g.events.trySpawnAuto = () => false;
       for (const ev of [...(g.events.events || [])]) g.events.finish(ev, 'expired');
       g.startRun(); await sleep(360);
+      // 4.10: mark today's daily stunt bonus as already claimed so the exact beach payout stays deterministic
+      { const d = new Date(); g.economy.data.dailyChallenge = { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }; }
       g.player.x = 294.8; g.player.z = 180.4; g.player.yaw = 0;
       await sleep(260);
     });

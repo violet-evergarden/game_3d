@@ -71,6 +71,7 @@ import { StuntManager, TRICK } from './Stunts.js';
 import { STUNT_CHALLENGES, STUNT_CHALLENGE, StuntChallengeState, challengeById } from './StuntChallenge.js';
 import { RING_TOSS, RingTossRound } from './RingToss.js';
 import { PROJECTILE, slingshotShot, stepShot, shotHits } from './Projectiles.js';
+import { BOOMERANG, throwBoomerang, stepBoomerang, boomerangHits } from './Boomerang.js';
 import { weaponDef, ownedWeaponIds, cycleWeapon, resolveWeaponStats } from './Weapons.js';
 import { createWantedSearchState, resetWantedSearchState, updateWantedSearchState, canEscapeWanted } from './WantedSearch.js';
 import { ChaptersManager } from './Chapters.js';
@@ -78,6 +79,8 @@ import { WaypointSystem, radarRangeForMode } from './WaypointSystem.js';
 import { applyDamage, grantShield, secondWindRevive, tickHealth } from './Health.js';
 import { SaveSystem } from './SaveSystem.js';
 import { buildHudState } from './HudState.js';
+import { RideSystem } from './RideSystem.js';
+import { dailyStatus, claimDaily, localDayKey } from './DailyChallenge.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
 import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
 import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
@@ -151,6 +154,7 @@ export class Game {
     // 4.1/4.4 custom waypoint (click the radar to set / clear) — extracted to WaypointSystem
     this._listeners = [];
     this._waypoints = new WaypointSystem(this);
+    this.rides = new RideSystem(this);
     this._wpGroup = this._waypoints.group;
     this._wpChip = this._waypoints.chip;
     this._wpDist = this._waypoints.distEl;
@@ -202,6 +206,28 @@ export class Game {
         m.userData.busy = false;
         this.sm.scene.add(m);
         this._shotMeshes.push(m);
+      }
+    }
+    // 4.10: boomerang throws (pooled V-shaped props; pure motion in Boomerang.js)
+    this.boomerangs = [];
+    this._boomerangMeshes = [];
+    {
+      const armGeo = new THREE.BoxGeometry(0.46, 0.075, 0.13);
+      const armMat = new THREE.MeshStandardMaterial({ color: 0xe0a458, roughness: 0.55, metalness: 0.15, emissive: 0x4a2a00, emissiveIntensity: 0.3 });
+      for (let i = 0; i < BOOMERANG.MAX_ACTIVE; i++) {
+        const grp = new THREE.Group();
+        grp.name = `Boomerang_${i}`;
+        const a = new THREE.Mesh(armGeo, armMat);
+        a.position.set(0.17, 0, 0.17);
+        a.rotation.y = -Math.PI / 4;
+        const b = new THREE.Mesh(armGeo, armMat);
+        b.position.set(0.17, 0, -0.17);
+        b.rotation.y = Math.PI / 4;
+        grp.add(a, b);
+        grp.visible = false;
+        grp.userData.busy = false;
+        this.sm.scene.add(grp);
+        this._boomerangMeshes.push(grp);
       }
     }
     this.saveSystem = new SaveSystem(this);
@@ -554,6 +580,7 @@ export class Game {
     this._cancelStuntChallenge({ silent: true });
     this._cancelRingToss({ silent: true });
     this._clearShots();
+    this._clearBoomerangs();
     this.carnival?.clearRingFx?.();
     this._setAppState(GameState.MENU);
     this.audio.setScene('MENU');
@@ -689,6 +716,7 @@ export class Game {
     this.ringToss?.cancel?.();
     this.ringStall = null;
     this._clearShots();
+    this._clearBoomerangs();
     this.carnival?.clearRingFx?.();
     this.interiors.leave();
     this.menus.close();
@@ -1168,6 +1196,170 @@ export class Game {
   }
 
   /* ------------------------------------------------------------------ */
+  /* 4.10 boomerang throws                                                */
+  /* ------------------------------------------------------------------ */
+
+  _acquireBoomerangMesh(shot) {
+    const m = this._boomerangMeshes.find((mesh) => !mesh.userData.busy);
+    if (!m) return;
+    m.userData.busy = true;
+    m.visible = true;
+    m.position.set(shot.x, shot.y, shot.z);
+    shot.mesh = m;
+  }
+
+  _releaseBoomerangMesh(shot) {
+    if (!shot?.mesh) return;
+    shot.mesh.userData.busy = false;
+    shot.mesh.visible = false;
+    shot.mesh = null;
+  }
+
+  _endBoomerang(shot) {
+    if (!shot) return;
+    shot.active = false;
+    this._releaseBoomerangMesh(shot);
+  }
+
+  _clearBoomerangs() {
+    if (!this.boomerangs) return;
+    for (const shot of this.boomerangs) this._endBoomerang(shot);
+    this.boomerangs = [];
+  }
+
+  _fireBoomerang(wDef, fx, fz) {
+    const p = this.player;
+    const shot = throwBoomerang({
+      x: p.x + fx * 0.5,
+      z: p.z + fz * 0.5,
+      groundY: p.groundY || 0,
+      yaw: p.yaw,
+      def: wDef,
+    });
+    shot._hitThugs = new Set();
+    shot._hitPeds = new Set();
+    shot._hitCars = new Set();
+    this._acquireBoomerangMesh(shot);
+    this.boomerangs.push(shot);
+    while (this.boomerangs.length > BOOMERANG.MAX_ACTIVE) {
+      this._endBoomerang(this.boomerangs.shift());
+    }
+    this.audio?.sfxBoomerang?.('throw');
+    this.cameraCtrl?.addShake?.(0.08);
+    this.effects?.ring?.(this._v.hit.set(p.x + fx * 0.5, (p.groundY || 0) + 1.1, p.z + fz * 0.5), [0xffd447, 0xfff3df], 0.9, 6);
+  }
+
+  _updateBoomerangs(dt) {
+    if (!this.boomerangs.length) return;
+    const p = this.player;
+    for (const shot of this.boomerangs) {
+      if (!shot.active) continue;
+      const step = stepBoomerang(shot, dt, p);
+      if (shot.mesh) {
+        shot.mesh.position.set(shot.x, shot.y, shot.z);
+        shot.mesh.rotation.y += dt * 17;
+        shot.mesh.rotation.z = 0.22 * Math.sin(shot.age * 18);
+      }
+      if (step.caught) {
+        this.audio?.sfxBoomerang?.('catch');
+        this.effects?.ring?.(this._v.hit.set(p.x, (p.groundY || 0) + 1.1, p.z), [0xffd447, 0xffffff], 1.0, 6);
+        this._endBoomerang(shot);
+        continue;
+      }
+      if (!shot.active) { this._endBoomerang(shot); continue; }
+
+      // 1) thugs — every thug is hit at most once per throw, but the boomerang keeps flying
+      for (const thug of this.thugs.list) {
+        if (thug.state === 'ko' || shot._hitThugs.has(thug)) continue;
+        if (!boomerangHits(shot, thug, BOOMERANG.HIT_RADIUS_THUG)) continue;
+        shot._hitThugs.add(thug);
+        const inv = 1 / (Math.hypot(shot.vx, shot.vz) || 1);
+        const res = this.thugs.hitByPlayer(thug, shot.vx * inv, shot.vz * inv, shot.damage, { knock: shot.knock, stun: shot.stun });
+        this.achievements?.notify?.('punchHit', 1);
+        this.audio?.sfxBoomerang?.('hit');
+        this.cameraCtrl?.addShake?.(0.14);
+        this.effects?.burst?.(this._v.hit.set(thug.x, 1.15, thug.z), { count: 10, colors: [0xffd447, 0xffffff, 0xd98b4a], speed: [2, 4.5], up: 3, size: [0.12, 0.24], life: [0.25, 0.45], gravity: 6, radius: 0.3 });
+        this._floaterWorld?.({
+          text: res.ko ? '回旋镖放倒！' : '回旋命中！',
+          sub: res.ko ? '混混被击倒 · +12 EXP' : (shot.stun > 0 ? `回旋镖命中 · 麻痹 ${shot.stun}s` : '回旋镖命中'),
+          variant: res.ko ? 'golden' : 'score',
+          world: new THREE.Vector3(thug.x, 1.5, thug.z), lift: 1.0,
+        });
+        if (res.ko) {
+          this.audio?.sfxStunt?.();
+          this.audio?.sfxHorn?.(0.2, false, 0, true);
+          this.pedestrians.alarm(thug.x, thug.z, 9);
+          this._addHeat(0.6, '街头斗殴！');
+          this.economy.bump('ko', 1);
+          this.missions?.notify?.('ko', 1);
+          this.achievements?.notify?.('ko', 1);
+          this.achievements?.notify?.('koBoomerang', 1);
+          const st = this.economy.data.stats || (this.economy.data.stats = {});
+          st.weaponKos = (st.weaponKos || 0) + 1;
+          this.economy.save?.();
+          this.addXp(12, 'ko');
+        } else {
+          this.pedestrians.alarm(thug.x, thug.z, 7);
+        }
+      }
+
+      // 2) pedestrians (once per throw)
+      if (this.pedestrians) {
+        const ped = this.pedestrians.hitTest(shot.x, shot.z, BOOMERANG.HIT_RADIUS_PED + 0.15)
+          || (Math.hypot(shot.x - shot.px, shot.z - shot.pz) > 0.5
+            ? this.pedestrians.hitTest((shot.x + shot.px) / 2, (shot.z + shot.pz) / 2, BOOMERANG.HIT_RADIUS_PED + 0.15)
+            : null);
+        if (ped && !shot._hitPeds.has(ped)) {
+          shot._hitPeds.add(ped);
+          ped.fleeT = 5.5;
+          ped.hitCd = 3;
+          this.audio?.sfxBoomerang?.('hit');
+          this.effects?.burst?.(this._v.hit.set(ped.wx, 1.15, ped.wz), { count: 8, colors: [0xffd447, 0xffffff], speed: [2, 4], up: 3, size: [0.12, 0.24], life: [0.25, 0.45], gravity: 6, radius: 0.3 });
+          this.pedestrians.alarm(ped.wx, ped.wz, 10, 6);
+          this._floaterWorld?.({ text: '回旋镖打路人！', variant: 'danger', world: new THREE.Vector3(ped.wx, 1.5, ped.wz), lift: 1.2 });
+          this._addHeat(1, '殴打路人！');
+          this.achievements?.notify?.('punchHit', 1);
+        }
+      }
+
+      // 3) parked cars / live traffic (once per vehicle per throw)
+      for (const pc of this.parkedCars.list) {
+        if (pc.taken || shot._hitCars.has(pc)) continue;
+        if (Math.abs(pc.x - shot.x) > 3 || Math.abs(pc.z - shot.z) > 3) continue;
+        if (!boomerangHits(shot, pc, BOOMERANG.HIT_RADIUS_CAR)) continue;
+        shot._hitCars.add(pc);
+        this.audio?.sfxBoomerang?.('hit');
+        this.audio?.sfxHorn?.(0.2, pc.type === 'bus' || pc.type === 'delivery', 0, true);
+        this.effects?.ring?.(this._v.hit.set(shot.x, 0.9, shot.z), [0xffd447, 0xffffff], 1.0, 6);
+        if (this.elapsed - (this._carHitCd.get(`p${pc.id}`) || -9) > 3) {
+          this._carHitCd.set(`p${pc.id}`, this.elapsed);
+          this._addHeat(0.5, '砸车泄愤！');
+          this.achievements?.notify?.('punchHit', 1);
+        }
+        this._floaterWorld?.({ text: '咚！', variant: 'score', world: new THREE.Vector3(pc.x, 1.4, pc.z), lift: 1.0 });
+      }
+      for (const c of this.spawn.cars) {
+        if (!c.active || c.skidded || shot._hitCars.has(c)) continue;
+        if (Math.abs(c.x - shot.x) > 4 || Math.abs(c.z - shot.z) > 4) continue;
+        if (!boomerangHits(shot, c, BOOMERANG.HIT_RADIUS_CAR)) continue;
+        shot._hitCars.add(c);
+        this.audio?.sfxBoomerang?.('hit');
+        this.audio?.sfxHorn?.(0.22, c.type === 'bus' || c.type === 'delivery', 0, true);
+        if (this.elapsed - (this._carHitCd.get(`t${c.id}`) || -9) > 3) {
+          this._carHitCd.set(`t${c.id}`, this.elapsed);
+          this._addHeat(0.5, '砸车泄愤！');
+          this.achievements?.notify?.('punchHit', 1);
+        }
+        this._floaterWorld?.({ text: '咚！', variant: 'score', world: new THREE.Vector3(c.x, 1.4, c.z), lift: 1.0 });
+      }
+    }
+    if (this.boomerangs.some((sh) => !sh.active)) {
+      for (const sh of this.boomerangs) if (!sh.active) this._releaseBoomerangMesh(sh);
+      this.boomerangs = this.boomerangs.filter((sh) => sh.active);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
   /* 4.7 beach stunt combo challenge                                      */
   /* ------------------------------------------------------------------ */
 
@@ -1265,6 +1457,20 @@ export class Game {
     st.stuntChallengeBest = Math.max(st.stuntChallengeBest || 0, score);
     if (res.coins > 0) this.economy.addCoins(res.coins);
     if (res.xp > 0) this.addXp(res.xp, 'stunt');
+    // 4.10: daily stunt challenge — first completion of today's featured site pays a bonus
+    let dailyClaimed = null;
+    const todayKey = localDayKey();
+    const dailyNow = dailyStatus(this.economy.data, todayKey);
+    if (dailyNow.siteId === cfg.id && !dailyNow.done) {
+      const claim = claimDaily(this.economy.data, todayKey);
+      if (claim.ok) {
+        dailyClaimed = claim;
+        this.economy.addCoins(claim.bonusCoins);
+        this.addXp(claim.bonusXp, 'stunt');
+        st.dailyChallenges = (st.dailyChallenges || 0) + 1;
+        this.achievements?.notify?.('dailyChallenge', 1);
+      }
+    }
     this.economy.save();
     this.achievements?.notify?.('stuntChallenge', 1);
     if (res.tierId === 'gold') this.achievements?.notify?.('stuntChallengeGold', 1);
@@ -1278,9 +1484,10 @@ export class Game {
       this.effects?.celebrate?.(pos);
       this.effects?.ring?.(pos, [res.tier.color, 0xffe066, 0xffffff], 3.2, 20);
       this.effects?.confetti?.(pos, [res.tier.color, 0xffd447, 0xfff3df]);
+      const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP` : '';
       this.hud.toast({
         title: `${cfg.name} · ${res.name}！`,
-        sub: `${score} 分${recordTxt} · +¥${res.coins} · +${res.xp} EXP`,
+        sub: `${score} 分${recordTxt} · +¥${res.coins} · +${res.xp} EXP${dailyTxt}`,
         icon: res.tierId === 'gold' ? 'trophy' : 'medal',
         variant: 'golden', duration: 3200,
       });
@@ -1288,9 +1495,10 @@ export class Game {
     } else {
       this.audio?.sfxMissionFail?.();
       const bronzeMin = Math.min(...cfg.tiers.map((t) => t.min));
+      const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP` : '';
       this.hud.toast({
         title: `${cfg.name}结束`,
-        sub: `${score} 分${recordTxt} · 铜牌需要 ${bronzeMin} 分，再来一次吧`,
+        sub: `${score} 分${recordTxt} · 铜牌需要 ${bronzeMin} 分，再来一次吧${dailyTxt}`,
         icon: 'bolt', variant: 'banana', duration: 2600,
       });
     }
@@ -1579,53 +1787,6 @@ export class Game {
   }
 
   /** 4.2: per-frame update while riding a carnival ride (Ferris wheel / carousel). */
-  _updateRide(dt) {
-    const p = this.player;
-    const ride = p.ride;
-    if (this.ringToss?.active) this._cancelRingToss({ silent: true });
-    if (this.stuntChallenge?.active) this._cancelStuntChallenge({ silent: true });
-    this.elapsed += dt;
-    const pose = this.carnival.riderPose(ride, dt);
-    if (!pose) { this.carnival.endRide('done'); return; }
-    if (!p.ride) return; // ride ended inside riderPose
-    p.x = pose.x;
-    p.z = pose.z;
-    p.groundY = pose.y;
-    p.jumpY = 0;
-    p.jumpVel = 0;
-    p.speed = 0;
-    p.steerVis = 0;
-    p.yaw = pose.yaw;
-    this.pelican.root.scale.setScalar(PELICAN_SCALE);
-    this.pelican.root.position.set(p.x, p.groundY, p.z);
-    this.pelican.root.rotation.set(0, p.yaw, 0);
-    this.pelican.root.visible = true;
-    this.pelican.update(dt, {
-      onFoot: true, sitting: ride.id === 'ferris', speed: 0, steer: 0, accel: 0,
-      boosting: false, shield: p.shieldT > 0, crashed: false, grounded: true, jumpVel: 0,
-      emotion: 'happy', swimming: false, tumble: false,
-    });
-    this.cameraCtrl.update(dt, this._viewState(0, 0));
-    this.hud.setActionOverride?.(ride.id === 'ferris' ? '离开摩天轮' : '离开旋转木马', 'heart');
-    this.hud.setPunchVisible?.(false);
-    // 4.5: keep the city alive while riding — traffic, ambient spawns, dynamic events and police patrols continue
-    this.traffic?.update(dt, this.elapsed, p, { peds: this.pedestrians?.list });
-    this.spawn?.update(dt, this.elapsed, p, {
-      magnet: false, overhead: this.cameraCtrl.overhead,
-      night: Math.max(this.sky.night, this.sky.storm * 0.55), halos: this.sm.preset.halos,
-      wet: this.weatherFx.wetLevel, effects: this.effects,
-    });
-    this.policeDispatch?.update(dt, this.elapsed);
-    this.police?.update(dt, this.elapsed, p, this.wantedStars);
-    this.events?.update(dt, this.elapsed);
-    this.audio.setRiding(false, 0, 0);
-    this.audio.setEngine(false, 'car', 0, 0);
-    this.audio.setSiren(false, 0);
-    this.audio.setMusicContext({ region: 'beach', night: this.sky.night, chase: 0, race: this.races?.isActive() ? 1 : 0 });
-    this.audio.setAmbient(dt, this.sky, 0, { region: 'beach' });
-    if (pose.done) this.carnival.endRide('done');
-  }
-
   onPauseKey() {
     if (this.menus.isOpen()) {
       if (this.menus.kind === 'bail') { this.audio.sfxClick(); return; }
@@ -1896,7 +2057,7 @@ export class Game {
     if (this.dying || this.pelican.anim.hitT > 0) return 'hurt';
     if (this.elapsed - this.lastHappyT < 1.8) return 'happy';
     if (this.elapsed - this.lastAttackT < 0.6) return 'angry';
-    if (this.wantedStars > 0 && this.police.nearest < 26) return 'scared';
+    if (this.wantedStars > 0 && (this.police.nearestPlayer ?? this.police.nearest) < 26) return 'scared';
     if (p.swimming) return 'happy';
     if (p.sitting) return 'happy';
     if (this.sky && this.sky.night > 0.7 && p.mode === 'foot' && Math.abs(p.speed) < 0.2) return 'sleepy';
@@ -1990,7 +2151,7 @@ export class Game {
 
   _updatePlaying(dt) {
     const p = this.player;
-    if (p.ride) { this._updateRide(dt); return; }
+    if (p.ride) { this.rides.update(dt); return; }
     const d = this.difficulty;
     const simDt = this.dying ? dt * 0.55 : dt;
     if (!this.dying) this.elapsed += dt;
@@ -2023,6 +2184,7 @@ export class Game {
     }
     if (this.ringToss?.active) this._updateRingToss(dt);
     if (this.shots.length) this._updateShots(dt);
+    if (this.boomerangs.length) this._updateBoomerangs(dt);
 
     // ---------- Jump physics ----------
     if (!p.grounded) {
@@ -2573,6 +2735,7 @@ export class Game {
     this._cancelStuntChallenge({ silent: true });
     this._cancelRingToss({ silent: true });
     this._clearShots();
+    this._clearBoomerangs();
     this.carnival?.clearRingFx?.();
     const spot = this.interiors.enter(id);
     if (!spot) return;
@@ -2960,6 +3123,7 @@ export class Game {
     this._cancelStuntChallenge({ silent: true });
     this._cancelRingToss({ silent: true });
     this._clearShots();
+    this._clearBoomerangs();
     p.actionCooldown = 0.45;
     let dc;
     let newlyStolen = true;
@@ -3521,6 +3685,7 @@ export class Game {
     this.lastAttackT = this.elapsed;
     const fx = Math.sin(p.yaw);
     const fz = Math.cos(p.yaw);
+    if (wDef.boomerang) { this._fireBoomerang(wDef, fx, fz); return; }
     if (wDef.ranged) { this._fireSlingshot(wDef, fx, fz); return; }
     const hitColors = wid === 'stunRod' ? [0x7be8ff, 0xffe066, 0xffffff]
       : wid === 'crowbar' ? [0xff8a5c, 0xffe066, 0xffffff]
@@ -3638,6 +3803,14 @@ export class Game {
       this._wantedVehicleKey = v ? `${v.parkedId}:${v.type}:${v.variant}` : 'foot';
       this._disguiseT = 0;
       this._hiddenT = 0;
+      // 4.10: a new wanted episode starts tracking from the crime scene
+      if (this.police) {
+        if (!this.police.lastSeen) this.police.lastSeen = { x: this.player.x, z: this.player.z };
+        this.police.lastSeen.x = this.player.x;
+        this.police.lastSeen.z = this.player.z;
+        this.police._wasWanted = false;
+        this.police.spotted = false;
+      }
     }
     const stars = Math.min(5, Math.max(prevStars, Math.floor(this.heat + 1e-4)));
     if (stars > prevStars) {
@@ -3664,6 +3837,7 @@ export class Game {
     this._disguiseT = 0;
     this._wantedVehicleKey = null;
     if (this.wantedSearch) resetWantedSearchState(this.wantedSearch);
+    if (this.police) { this.police.spotted = false; this.police._wasWanted = false; }
     this._wantedMaxStars = 0;
     this._searchOutsideTold = false;
     this.hud.setWanted(0);
@@ -3684,8 +3858,11 @@ export class Game {
     if (this.wantedStars > 0) this._wantedMaxStars = Math.max(this._wantedMaxStars || 0, this.wantedStars);
     // 4.9: last-seen search circle — cruisers refresh it only while the player is
     // in the open and within sight range; hiding / disguise freezes the circle.
+    const nearestPlayer = this.police?.nearestPlayer ?? this.police?.nearest ?? Infinity;
     const ws = updateWantedSearchState(this.wantedSearch, {
-      stars: this.wantedStars, px: p.x, pz: p.z, hidden, disguised, nearest: this.police?.nearest ?? Infinity, dt,
+      stars: this.wantedStars, px: p.x, pz: p.z, hidden, disguised,
+      canSee: this.police ? Boolean(this.police.spotted) : undefined,
+      nearest: nearestPlayer, dt,
     });
     if (this.wantedStars > 0 && !hidden && !disguised) {
       if (ws.outside && !ws.spotted && !this._searchOutsideTold) {
@@ -3724,7 +3901,7 @@ export class Game {
       return;
     }
     this._hiddenT = 0;
-    const nearest = this.police.nearest;
+    const nearest = this.police?.nearestPlayer ?? this.police?.nearest ?? Infinity;
     // Police pressure: while a cruiser is closing in (or already on you) the
     // escape timer is frozen, so a wanted level never cools down before the
     // first responders actually arrive, nor while they keep you in sight.

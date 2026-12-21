@@ -62,6 +62,8 @@ const STAT_NUMERIC = [
   'ringTossGames', 'ringTossRings', 'ringTossPerfects',
   // 4.8 shield damage absorption (stuntChallengeBests is normalised separately as a whitelisted object)
   'shieldAbsorbed',
+  // 4.10 daily stunt challenge completions
+  'dailyChallenges',
 ];
 const RECORD_NUMERIC = [
   'driftBest', 'totalEarned', 'ko', 'deliveries', 'arrests', 'bailPaid', 'bestSpeed',
@@ -95,6 +97,8 @@ export function defaultStats() {
     // 4.8 three-site stunt challenge bests (beach / quay / court) & shield absorption
     stuntChallengeBests: { beach: 0, quay: 0, court: 0 },
     shieldAbsorbed: 0,
+    // 4.10 daily stunt challenge completions
+    dailyChallenges: 0,
   };
 }
 
@@ -122,6 +126,32 @@ export function normalizeStuntChallengeBests(raw) {
     out[site] = toScore(v);
   }
   return out;
+}
+
+const DAY_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** True for a strict "YYYY-MM-DD" key that names a real calendar date (UTC round-trip). */
+function isValidDayKey(v) {
+  if (typeof v !== 'string') return false;
+  const m = DAY_KEY_RE.exec(v);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const ms = Date.UTC(y, mo - 1, d);
+  if (!Number.isFinite(ms)) return false;
+  const dt = new Date(ms);
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+/**
+ * 4.10: normalise the daily stunt challenge claim marker to `{ date: 'YYYY-MM-DD' | '' }`.
+ * Only strict, real calendar day keys survive; missing / malformed / dirty values
+ * (objects, numbers, markup, impossible dates) fall back to `{ date: '' }`.
+ */
+export function normalizeDailyChallenge(raw) {
+  const src = isObj(raw) ? raw : {};
+  return { date: isValidDayKey(src.date) ? src.date : '' };
 }
 
 export function defaultRecords() {
@@ -156,6 +186,8 @@ export function defaultProfile() {
     raceRecords: {}, // id -> { best, bestRank, wins, runs }
     // 4.2 city chapters: completed chapters + the latest earned title
     chapters: { completed: {}, title: '' },
+    // 4.10 daily stunt challenge: last claimed local day key ('YYYY-MM-DD' or '')
+    dailyChallenge: { date: '' },
   };
 }
 
@@ -304,6 +336,8 @@ export function normalizeProfile(input) {
     completed: isObj(ch.completed) ? clone(ch.completed) : {},
     title: typeof ch.title === 'string' ? ch.title : '',
   };
+  // 4.10: daily stunt challenge claim marker (strict day key whitelist; old saves → { date: '' })
+  out.dailyChallenge = normalizeDailyChallenge(p.dailyChallenge);
   return out;
 }
 

@@ -7,9 +7,11 @@ import { RACES } from '../game/RaceManager.js';
 import { JOBS } from '../game/JobsManager.js';
 import { CHEST_DEFS, SOUVENIR_DEFS, SPECIAL_VEHICLE_DEFS, FISH_BOOK } from '../game/Collectibles.js';
 import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER, BIKE_UPGRADES, BIKE_UPGRADE_ORDER, bikeUpgradeLevels, resolveBikeStats } from '../game/BikeTypes.js';
-import { SAVE_VERSION, SLOT_COUNT } from '../game/saveData.js';
+import { SAVE_VERSION, SLOT_COUNT, normalizeStuntChallengeBests } from '../game/saveData.js';
 import { SLOT_NAME_MAX } from '../game/SaveSystem.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
+import { STUNT_CHALLENGES, challengeTier } from '../game/StuntChallenge.js';
+import { DAILY_CHALLENGE, dailySiteForDay, dailyStatus, localDayKey } from '../game/DailyChallenge.js';
 import {
   WEAPON_ORDER, WEAPON_UPGRADES, WEAPON_UPGRADE_MAX,
   weaponDef, weaponStatsText, weaponUpgradeLevel, weaponUpgradeCost, resolveWeaponStats,
@@ -193,6 +195,7 @@ export class GameMenus {
       bat: { bg: 'linear-gradient(135deg, #f59e0b, #92400e)', fg: '#fff3d6' },
       slingshot: { bg: 'linear-gradient(135deg, #34d399, #065f46)', fg: '#ecfdf5' },
       crowbar: { bg: 'linear-gradient(135deg, #94a3b8, #334155)', fg: '#f1f5f9' },
+      boomerang: { bg: 'linear-gradient(135deg, #facc15, #b45309)', fg: '#fffbeb' },
       stunRod: { bg: 'linear-gradient(135deg, #38bdf8, #6366f1)', fg: '#f0f9ff' },
     };
     const upgrades = eco.data?.weaponUpgrades || {};
@@ -605,7 +608,62 @@ export class GameMenus {
         <div class="pf-ch-goals">${ch.progress.goals.map(goalRow).join('')}</div>
         <div class="pf-ch-foot"><span class="pf-ch-title-rw">头衔「${esc(cdef.titleReward)}」</span><span class="pf-reward">${rewardText(cdef.reward)}</span></div>
       </div>`;
-    return hero + `<div class="pf-chapters">${cards}${challengeCard}</div><p class="pf-note">💡 章节目标与角色档案同步保存；按顺序完成 6 章后获得头衔「港城传说」，全部通关后解锁挑战周目「${esc(cdef.title)}」——达成后获得头衔「${esc(cdef.titleReward)}」与丰厚奖励。特技玩法：骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算特技连击与经验。</p>`;
+    return hero + `<div class="pf-chapters">${cards}${challengeCard}</div><p class="pf-note">💡 章节目标与角色档案同步保存；按顺序完成 6 章后获得头衔「港城传说」，全部通关后解锁挑战周目「${esc(cdef.title)}」——达成后获得头衔「${esc(cdef.titleReward)}」与丰厚奖励。特技玩法：骑车腾空时按住 A/D 转体 360°、按住 S 后空翻，落地结算特技连击与经验。</p>` + this._profileStuntBoardHtml();
+  }
+
+  /**
+   * 4.10: daily stunt challenge + three-site best score board shown at the end
+   * of the chapters tab. Display-only (no buttons / actions). Uses the separate
+   * `.pf-stunt-board` class so the 7 `.pf-chapter` cards stay untouched.
+   */
+  _profileStuntBoardHtml() {
+    const g = this.game;
+    const profile = g.economy?.data || null;
+    const stats = profile?.stats || {};
+    const today = localDayKey();
+    const daily = dailyStatus(profile, today);
+    const dailySite = STUNT_CHALLENGES.find((s) => s.id === daily.siteId)
+      || STUNT_CHALLENGES.find((s) => s.id === dailySiteForDay(today))
+      || STUNT_CHALLENGES[0];
+    const col = esc(dailySite.color || '#ffd447');
+    const bonusCoins = daily.bonusCoins ?? DAILY_CHALLENGE.BONUS_COINS;
+    const bonusXp = daily.bonusXp ?? DAILY_CHALLENGE.BONUS_XP;
+    const bests = normalizeStuntChallengeBests(stats.stuntChallengeBests);
+    const completed = Number.isFinite(Number(stats.stuntChallenges))
+      ? Math.max(0, Math.floor(Number(stats.stuntChallenges))) : 0;
+    const dailyCard = `<div class="pf-stunt-daily" data-daily-site="${esc(daily.siteId)}" data-daily-date="${esc(daily.dayKey)}" data-daily-done="${daily.done ? '1' : '0'}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 10px;border-radius:12px;background:${col}18;border:1.5px solid ${col}66">
+        <span class="pf-stunt-daily-site" style="font-family:var(--font-display);font-weight:900;font-size:13px;color:${col}">${esc(dailySite.name)}</span>
+        <span class="pf-tag" style="font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:${col}22;color:${col};border:1px solid ${col}55">${esc(dailySite.shortName)}</span>
+        <span class="pf-stunt-daily-date" style="font-size:11px;font-weight:800;color:rgba(214,230,250,.78)" title="今日日期">${esc(daily.dayKey || '—')}</span>
+        <span class="pf-stunt-daily-state" style="font-size:11px;font-weight:900;padding:1px 7px;border-radius:999px;background:${daily.done ? 'rgba(83,194,107,.18)' : 'rgba(255,255,255,.08)'};color:${daily.done ? '#86efac' : 'rgba(214,230,250,.82)'};border:1px solid ${daily.done ? 'rgba(83,194,107,.5)' : 'rgba(255,255,255,.16)'}">${daily.done ? '已完成' : '未完成'}</span>
+        <span class="pf-reward pf-stunt-daily-reward" style="margin-left:auto;font-family:var(--font-display);font-weight:900;font-size:13px;color:#ffd447;white-space:nowrap">+¥${bonusCoins} · +${bonusXp} EXP</span>
+      </div>`;
+    const siteCards = STUNT_CHALLENGES.map((s) => {
+      const best = bests[s.id] || 0;
+      const goldLine = Math.max(0, ...s.tiers.map((t) => (Number.isFinite(Number(t?.min)) ? Number(t.min) : 0)));
+      const medal = challengeTier(best, s);
+      const medalName = medal ? medal.name : '未获奖';
+      const medalCol = medal && Number.isFinite(Number(medal.color)) ? hex(Number(medal.color)) : 'rgba(214,230,250,.62)';
+      const sc = esc(s.color || '#ffd447');
+      return `<div class="pf-stunt-best" data-stunt-site="${esc(s.id)}" data-best="${best}" data-gold="${goldLine}" data-medal="${medal ? esc(medal.id) : 'none'}" style="padding:9px 10px;border-radius:12px;background:rgba(255,255,255,.045);border:1.5px solid ${sc}55;display:flex;flex-direction:column;gap:5px;font-size:11.5px;line-height:1.4">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <b class="pf-stunt-best-name" style="font-size:12.5px;color:${sc}">${esc(s.name)}</b>
+          <span class="pf-tag" style="font-size:10px;font-weight:800;color:${sc}">${esc(s.shortName)}</span>
+          <span class="pf-stunt-medal" style="margin-left:auto;font-size:10px;font-weight:900;padding:1px 7px;border-radius:999px;border:1px solid ${esc(medalCol)};color:${esc(medalCol)};white-space:nowrap">${esc(medalName)}</span>
+        </div>
+        <div class="pf-statline">
+          <span>最佳 <b>${best} 分</b></span>
+          <span>金牌线 <b>${goldLine} 分</b></span>
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="pf-stunt-board" id="pf-stunt-board" style="display:flex;flex-direction:column;gap:9px;margin-top:10px;padding:11px 13px;border-radius:15px;background:rgba(255,255,255,.045);border:1.5px solid rgba(255,255,255,.09)">
+      <div class="pf-sec"><h4>🎯 今日每日特技挑战</h4><span class="pf-count">每日 0 点刷新</span></div>
+      ${dailyCard}
+      <p class="pf-stunt-hint" style="margin:0;font-size:11px;font-weight:700;color:rgba(214,230,250,.75)">完成当日站点挑战即可领取（每天一次）</p>
+      <div class="pf-sec"><h4>🏆 三站最佳成绩</h4><span class="pf-count">累计完成 ${completed} 次</span></div>
+      <div class="pf-grid">${siteCards}</div>
+    </div>`;
   }
 
   _profileCollectionHtml() {

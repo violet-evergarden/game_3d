@@ -107,7 +107,7 @@ describe('achievements', () => {
     const expected = [
       ['cmb_sling1', 'combat', 'koSlingshot', 1],
       ['cmb_sling10', 'combat', 'koSlingshot', 10],
-      ['cmb_all_weapons', 'combat', 'weaponBuy', 4],
+      ['cmb_all_weapons', 'combat', 'weaponBuy', 5],
       ['cmb_shield100', 'combat', 'shieldAbsorb', 100],
       ['st_challenge_3', 'stunt', 'stuntChallenge', 3],
       ['st_challenge_all', 'stunt', 'stuntChallengeAll', 1],
@@ -121,9 +121,9 @@ describe('achievements', () => {
       expect(def.event).toBe(event);
       expect(def.target).toBe(target);
     }
-    expect(ACHIEVEMENTS.length).toBe(95);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(19);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(9);
+    expect(ACHIEVEMENTS.length).toBe(99);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(21);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(11);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'fun').length).toBe(10);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'story').length).toBe(3);
 
@@ -131,8 +131,10 @@ describe('achievements', () => {
     mgr.notify('koSlingshot', 1);
     expect(mgr.isUnlocked('cmb_sling1')).toBe(true);
     expect(mgr.progressOf('cmb_sling10')).toBe(1);
-    mgr.notify('weaponBuy', 1); mgr.notify('weaponBuy', 1); mgr.notify('weaponBuy', 1); mgr.notify('weaponBuy', 1);
+    for (let i = 0; i < 4; i++) mgr.notify('weaponBuy', 1);
     expect(mgr.isUnlocked('cmb_armory')).toBe(true);
+    expect(mgr.isUnlocked('cmb_all_weapons')).toBe(false); // 4.10: 5 buyable weapons
+    mgr.notify('weaponBuy', 1);
     expect(mgr.isUnlocked('cmb_all_weapons')).toBe(true);
     mgr.notify('shieldAbsorb', 60);
     expect(mgr.progressOf('cmb_shield100')).toBe(60);
@@ -166,9 +168,9 @@ describe('achievements', () => {
     }
     expect(ACHIEVEMENT_BY_ID.cmb_wpn_up9.reward.sp).toBe(1);
     expect(ACHIEVEMENT_BY_ID.cmb_escape5star.reward.sp).toBe(1);
-    expect(ACHIEVEMENTS.length).toBe(95);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(19);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(9);
+    expect(ACHIEVEMENTS.length).toBe(99);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(21);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(11);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'fun').length).toBe(10);
 
     const { mgr } = makeManager();
@@ -183,5 +185,40 @@ describe('achievements', () => {
     expect(mgr.isUnlocked('cmb_escape5star')).toBe(false);
     mgr.notify('escaped5', 1);
     expect(mgr.isUnlocked('cmb_escape5star')).toBe(true);
+  });
+
+  it('4.10: adds 4 achievements (total 99) for boomerang KOs & daily stunt challenges', () => {
+    const expected = [
+      ['cmb_boom1', 'combat', 'koBoomerang', 1],
+      ['cmb_boom10', 'combat', 'koBoomerang', 10],
+      ['st_daily1', 'stunt', 'dailyChallenge', 1],
+      ['st_daily7', 'stunt', 'dailyChallenge', 7],
+    ];
+    for (const [id, cat, event, target] of expected) {
+      const def = ACHIEVEMENT_BY_ID[id];
+      expect(def).toBeTruthy();
+      expect(def.cat).toBe(cat);
+      expect(def.event).toBe(event);
+      expect(def.target).toBe(target);
+    }
+    expect(ACHIEVEMENT_BY_ID.cmb_all_weapons.target).toBe(5);
+    expect(ACHIEVEMENT_BY_ID.st_daily7.reward.sp).toBe(1);
+    expect(ACHIEVEMENTS.length).toBe(99);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(21);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(11);
+
+    const { mgr } = makeManager();
+    mgr.notify('koBoomerang', 1);
+    expect(mgr.isUnlocked('cmb_boom1')).toBe(true);
+    expect(mgr.progressOf('cmb_boom10')).toBe(1);
+    for (let i = 0; i < 8; i++) mgr.notify('koBoomerang', 1);
+    expect(mgr.isUnlocked('cmb_boom10')).toBe(false);
+    mgr.notify('koBoomerang', 1);
+    expect(mgr.isUnlocked('cmb_boom10')).toBe(true);
+    mgr.notify('dailyChallenge', 1);
+    expect(mgr.isUnlocked('st_daily1')).toBe(true);
+    expect(mgr.progressOf('st_daily7')).toBe(1);
+    for (let i = 0; i < 6; i++) mgr.notify('dailyChallenge', 1);
+    expect(mgr.isUnlocked('st_daily7')).toBe(true);
   });
 });
