@@ -224,4 +224,56 @@ describe('Economy (save v4)', () => {
     expect(reloaded.buyWeapon('stunRod').ok).toBe(true);
     expect(reloaded.data.weapons).toEqual({ owned: ['fists', 'stunRod'], active: 'stunRod' });
   });
+
+  it('4.9 weapon upgrades: costs, validation, persistence and stat resolution', () => {
+    const eco = new Economy();
+    expect(eco.weaponUpgradeLevel('bat')).toBe(0);
+    expect(eco.weaponUpgradeCost('bat')).toBe(140);
+    // cannot upgrade an unowned / non-upgradable / unknown weapon
+    expect(eco.upgradeWeapon('bat')).toEqual({ ok: false, reason: '尚未拥有这件武器' });
+    expect(eco.upgradeWeapon('fists').ok).toBe(false);
+    expect(eco.upgradeWeapon('nope').ok).toBe(false);
+    expect(eco.upgradeWeapon('__proto__').ok).toBe(false);
+    expect(eco.coins).toBe(500);
+
+    // buy bat (240) → 260 coins, upgrade once (140) → 120 coins; second level (260) unaffordable
+    expect(eco.buyWeapon('bat').ok).toBe(true);
+    const up1 = eco.upgradeWeapon('bat');
+    expect(up1).toMatchObject({ ok: true, id: 'bat', level: 1, cost: 140, maxed: false });
+    expect(up1.def).toMatchObject({ id: 'bat', cooldown: 0.46, knock: 7.2, upgradeLevel: 1 });
+    expect(eco.coins).toBe(120);
+    expect(eco.weaponUpgradeLevel('bat')).toBe(1);
+    expect(eco.weaponUpgradeCost('bat')).toBe(260);
+    expect(eco.data.weaponUpgrades).toEqual({ bat: 1 });
+    const saved = JSON.parse(storage.getItem(SAVE_KEY));
+    expect(saved.weaponUpgrades).toEqual({ bat: 1 });
+    const poor = eco.upgradeWeapon('bat');
+    expect(poor).toEqual({ ok: false, reason: '金币不足' });
+    expect(eco.coins).toBe(120);
+
+    // give coins and max out the bat
+    eco.addCoins(2000);
+    const up2 = eco.upgradeWeapon('bat');
+    expect(up2).toMatchObject({ ok: true, level: 2, cost: 260, maxed: false });
+    const up3 = eco.upgradeWeapon('bat');
+    expect(up3).toMatchObject({ ok: true, level: 3, cost: 420, maxed: true });
+    expect(up3.def).toMatchObject({ cooldown: 0.38, knock: 9.6, upgradeLevel: 3 });
+    expect(eco.weaponUpgradeLevel('bat')).toBe(3);
+    expect(eco.weaponUpgradeCost('bat')).toBeNull();
+    expect(eco.upgradeWeapon('bat')).toEqual({ ok: false, reason: '已经强化到满级' });
+    // upgrades are independent per weapon
+    eco.buyWeapon('slingshot');
+    expect(eco.weaponUpgradeLevel('slingshot')).toBe(0);
+    const sl = eco.upgradeWeapon('slingshot');
+    expect(sl.def).toMatchObject({ cooldown: 0.50, projectileSpeed: 29, range: 22, stun: 0.40, upgradeLevel: 1 });
+
+    // reload from localStorage keeps both weapons & upgrades
+    const reloaded = new Economy();
+    expect(reloaded.data.weaponUpgrades).toEqual({ bat: 3, slingshot: 1 });
+    expect(reloaded.weaponUpgradeLevel('bat')).toBe(3);
+    // malformed weaponUpgrades data is handled safely
+    reloaded.data.weaponUpgrades = undefined;
+    expect(reloaded.weaponUpgradeLevel('bat')).toBe(0);
+    expect(reloaded.weaponUpgradeCost('bat')).toBe(140);
+  });
 });

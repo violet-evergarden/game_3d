@@ -9,7 +9,7 @@
  *   pelican_roundabout_profile_v2   ← legacy 2.x / 3.x profile, migrated on first load
  */
 import { BIKE_TYPES, BIKE_UPGRADE_ORDER, normalizeBikeUpgrades } from './BikeTypes.js';
-import { normalizeWeapons } from './Weapons.js';
+import { normalizeWeapons, normalizeWeaponUpgrades } from './Weapons.js';
 
 export const SAVE_KEY = 'pelican_roundabout_profile_v4';
 export const BACKUP_KEY = 'pelican_roundabout_profile_v4_backup';
@@ -143,6 +143,8 @@ export function defaultProfile() {
     outfits: ['classic'],
     // 4.7 melee weapons: always owns fists; active must be an owned weapon id
     weapons: { owned: ['fists'], active: 'fists' },
+    // 4.9 per-weapon upgrade levels (sparse map: weapon id -> 1..3)
+    weaponUpgrades: {},
     missions: {}, // id -> { done, times, best }
     records: defaultRecords(),
     stats: defaultStats(),
@@ -267,6 +269,8 @@ export function normalizeProfile(input) {
   if (!out.bikes.ridden.standard) out.bikes.ridden.standard = true;
   // 4.7: melee weapons (old saves → fists only; unknown / duplicate ids filtered, active must be owned)
   out.weapons = normalizeWeapons(p.weapons);
+  // 4.9: sparse per-weapon upgrade levels (only buyable weapons, 1..3; junk stripped)
+  out.weaponUpgrades = normalizeWeaponUpgrades(p.weaponUpgrades);
   // collection
   const col = isObj(p.collection) ? p.collection : {};
   out.collection = {

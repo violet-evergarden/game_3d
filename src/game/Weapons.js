@@ -121,3 +121,120 @@ export function weaponStatsText(def) {
   const text = `伤害 ${d.damage} · 冷却 ${d.cooldown}s · ${reachLabel} ${d.range}m`;
   return stun > 0 ? `${text} · 麻痹 ${stun}s` : text;
 }
+
+/* ---------------------------- 4.9 weapon upgrades ---------------------------- */
+
+/** Maximum upgrade level for each buyable weapon (0 = base, 3 = max). */
+export const WEAPON_UPGRADE_MAX = 3;
+
+/** Coin cost for each upgrade step: 0→1 / 1→2 / 2→3. */
+export const WEAPON_UPGRADE_COSTS = Object.freeze([140, 260, 420]);
+
+/**
+ * Upgrade description + per-level stat deltas for the four buyable weapons.
+ * `fists` cannot be upgraded and therefore has no entry.
+ * Deltas are applied as `base + delta × level` by `resolveWeaponStats`.
+ */
+export const WEAPON_UPGRADES = Object.freeze({
+  bat:       Object.freeze({ id:'bat',       name:'棒球棍强化', icon:'bat',       perLevel:'冷却 -0.04s · 击退 +1.2',                    deltas: Object.freeze({ cooldown: -0.04, knock: 1.2 }) }),
+  slingshot: Object.freeze({ id:'slingshot', name:'弹弓强化',   icon:'slingshot', perLevel:'冷却 -0.05s · 石子速度 +3 · 射程 +2m · 麻痹 +0.05s', deltas: Object.freeze({ cooldown: -0.05, projectileSpeed: 3, range: 2, stun: 0.05 }) }),
+  crowbar:   Object.freeze({ id:'crowbar',   name:'撬棍强化',   icon:'crowbar',   perLevel:'冷却 -0.05s · 击退 +1.5',                    deltas: Object.freeze({ cooldown: -0.05, knock: 1.5 }) }),
+  stunRod:   Object.freeze({ id:'stunRod',   name:'电击棍强化', icon:'bolt',      perLevel:'冷却 -0.03s · 麻痹 +0.4s · 击退 +0.4',        deltas: Object.freeze({ cooldown: -0.03, stun: 0.4, knock: 0.4 }) }),
+});
+
+/** Display / iteration order of upgradable weapons (fists excluded). */
+export const WEAPON_UPGRADABLE_ORDER = ['bat', 'slingshot', 'crowbar', 'stunRod'];
+
+/** True only for a known upgradable weapon id (guards against prototype keys). */
+function isUpgradableId(id) {
+  return typeof id === 'string' && HAS_OWN.call(WEAPON_UPGRADES, id);
+}
+
+/** Coerce a raw upgrade level (finite number or numeric string) to an integer 1..3, or 0 when invalid / ≤ 0. */
+function coerceUpgradeLevel(v) {
+  let n;
+  if (typeof v === 'number') n = v;
+  else if (typeof v === 'string' && v.trim() !== '') n = Number(v);
+  else return 0;
+  if (!Number.isFinite(n)) return 0;
+  const lv = Math.floor(n);
+  if (lv < 1) return 0;
+  return lv > WEAPON_UPGRADE_MAX ? WEAPON_UPGRADE_MAX : lv;
+}
+
+/**
+ * Normalise saved weapon upgrades into a fresh sparse map `{ [weaponId]: level(1..3) }`.
+ * - Only the four buyable weapons are kept; fists / unknown / prototype keys are ignored.
+ * - Levels are coerced from finite numbers or numeric strings, floored to integers and
+ *   clamped to 1..3; 0 / invalid values are omitted.
+ * - Never mutates the input; null / arrays / strings / junk → `{}`.
+ */
+export function normalizeWeaponUpgrades(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const id of WEAPON_UPGRADABLE_ORDER) {
+    if (!HAS_OWN.call(raw, id)) continue;
+    const lv = coerceUpgradeLevel(raw[id]);
+    if (lv > 0) out[id] = lv;
+  }
+  return out;
+}
+
+/** Upgrade level 0..3 for a weapon id (fists / unknown / invalid → 0). `upgrades` may be undefined. */
+export function weaponUpgradeLevel(upgrades, id) {
+  if (!isUpgradableId(id)) return 0;
+  if (!upgrades || typeof upgrades !== 'object' || Array.isArray(upgrades)) return 0;
+  if (!HAS_OWN.call(upgrades, id)) return 0;
+  return coerceUpgradeLevel(upgrades[id]);
+}
+
+/** Cost in coins for the next upgrade level, or null when maxed (level >= 3) / not upgradable. */
+export function weaponUpgradeCost(upgrades, id) {
+  if (!isUpgradableId(id)) return null;
+  const lv = weaponUpgradeLevel(upgrades, id);
+  if (lv >= WEAPON_UPGRADE_MAX) return null;
+  return WEAPON_UPGRADE_COSTS[lv] ?? null;
+}
+
+/** Round to 2 decimals to avoid floating-point noise (e.g. 0.35 + 0.05). */
+function round2(v) {
+  return Math.round(v * 100) / 100;
+}
+
+/**
+ * Return a NEW def object (same shape as `WEAPONS[id]` plus `upgradeLevel`) with stats
+ * upgraded for the given sparse upgrades map. `idOrDef` may be an id string or a weapon
+ * def; unknown / junk falls back to fists (fists ignores upgrades, upgradeLevel 0).
+ * Never mutates `WEAPONS` or the input. Effects per level (= level × delta):
+ *   cooldown += delta.cooldown (clamped >= 0.1), knock += delta.knock,
+ *   stun += delta.stun (clamped >= 0), range += delta.range,
+ *   projectileSpeed += delta.projectileSpeed (ranged weapons only).
+ * Numbers are rounded to 2 decimals.
+ */
+export function resolveWeaponStats(idOrDef, upgrades = {}) {
+  let id = 'fists';
+  if (typeof idOrDef === 'string') {
+    if (isWeaponId(idOrDef)) id = idOrDef;
+  } else if (idOrDef && typeof idOrDef === 'object' && isWeaponId(idOrDef.id)) {
+    id = idOrDef.id;
+  }
+
+  const base = WEAPONS[id];
+  const resolved = { ...base, upgradeLevel: 0 };
+  if (!isUpgradableId(id)) return resolved;
+
+  const level = weaponUpgradeLevel(upgrades, id);
+  resolved.upgradeLevel = level;
+  if (level <= 0) return resolved;
+
+  const deltas = WEAPON_UPGRADES[id].deltas;
+  for (const key of Object.keys(deltas)) {
+    const baseVal = base[key];
+    if (typeof baseVal !== 'number' || !Number.isFinite(baseVal)) continue;
+    let v = baseVal + deltas[key] * level;
+    if (key === 'cooldown') v = Math.max(0.1, v);
+    else if (key === 'stun') v = Math.max(0, v);
+    resolved[key] = round2(v);
+  }
+  return resolved;
+}

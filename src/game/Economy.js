@@ -1,6 +1,9 @@
 import { CAR_PRICES, CAR_LABELS, VEHICLE_STATS } from '../entities/DriveCar.js';
 import { BIKE_TYPES, BIKE_UPGRADES, BIKE_UPGRADE_ORDER } from './BikeTypes.js';
-import { weaponDef, ownedWeaponIds, normalizeWeapons } from './Weapons.js';
+import {
+  weaponDef, ownedWeaponIds, normalizeWeapons, normalizeWeaponUpgrades,
+  resolveWeaponStats, weaponUpgradeLevel, weaponUpgradeCost, WEAPON_UPGRADE_MAX, WEAPON_UPGRADES,
+} from './Weapons.js';
 import {
   SAVE_KEY, BACKUP_KEY, LEGACY_KEYS, SAVE_VERSION, MAX_BACKUPS, ACTIVE_SLOT_KEY,
   normalizeSlot, slotSaveKey, slotBackupKey, defaultProfile, migrateProfile, normalizeProfile,
@@ -490,6 +493,43 @@ export class Economy {
     this.data.weapons = normalizeWeapons({ owned: cur.owned, active: id });
     this.save();
     return true;
+  }
+
+  /* ---------------- Weapon upgrades (4.9) ---------------- */
+
+  /** Current upgrade level (0..3) for a weapon id. */
+  weaponUpgradeLevel(id) {
+    return weaponUpgradeLevel(this.data.weaponUpgrades, id);
+  }
+
+  /** Coin cost of the next upgrade level, or null when maxed / not upgradable. */
+  weaponUpgradeCost(id) {
+    return weaponUpgradeCost(this.data.weaponUpgrades, id);
+  }
+
+  /**
+   * Upgrade an owned buyable weapon by one level (persisted). Returns
+   * { ok: true, id, level, cost, maxed, def } or { ok: false, reason }.
+   */
+  upgradeWeapon(id) {
+    if (typeof id !== 'string' || !WEAPON_UPGRADES[id] || weaponDef(id).id !== id) return { ok: false, reason: '无法强化这件武器' };
+    if (weaponDef(id).id === 'fists') return { ok: false, reason: '徒手无需强化' };
+    if (!this.ownsWeapon(id)) return { ok: false, reason: '尚未拥有这件武器' };
+    const cur = normalizeWeaponUpgrades(this.data.weaponUpgrades);
+    const lv = weaponUpgradeLevel(cur, id);
+    if (lv >= WEAPON_UPGRADE_MAX) return { ok: false, reason: '已经强化到满级' };
+    const cost = weaponUpgradeCost(cur, id);
+    if (!Number.isFinite(cost)) return { ok: false, reason: '已经强化到满级' };
+    if (!this.canAfford(cost)) return { ok: false, reason: '金币不足' };
+    if (!this.spend(cost)) return { ok: false, reason: '金币不足' };
+    const next = lv + 1;
+    this.data.weaponUpgrades = normalizeWeaponUpgrades({ ...cur, [id]: next });
+    this.save();
+    return {
+      ok: true, id, level: next, cost,
+      maxed: next >= WEAPON_UPGRADE_MAX,
+      def: resolveWeaponStats(id, this.data.weaponUpgrades),
+    };
   }
 
   /* ---------------- Missions ---------------- */

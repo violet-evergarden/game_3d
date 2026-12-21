@@ -41,7 +41,6 @@ import {
   BOOST_COOLDOWN,
   PLAYER_MAX_HP,
   SHIELD_MAX,
-  SHIELD_DURATION,
   DAMAGE,
   INVULNERABLE_TIME,
   JUMP_VELOCITY,
@@ -63,7 +62,7 @@ import { NPCScheduleManager } from './NPCScheduleManager.js';
 import { PoliceDispatchManager } from './PoliceDispatchManager.js';
 import { InteractionManager } from './InteractionManager.js';
 import { DynamicEventManager } from './DynamicEventManager.js';
-import { Progression, xpProgress } from './Progression.js';
+import { Progression } from './Progression.js';
 import { AchievementsManager } from './Achievements.js';
 import { CollectibleManager } from './Collectibles.js';
 import { RaceManager } from './RaceManager.js';
@@ -72,11 +71,13 @@ import { StuntManager, TRICK } from './Stunts.js';
 import { STUNT_CHALLENGES, STUNT_CHALLENGE, StuntChallengeState, challengeById } from './StuntChallenge.js';
 import { RING_TOSS, RingTossRound } from './RingToss.js';
 import { PROJECTILE, slingshotShot, stepShot, shotHits } from './Projectiles.js';
-import { weaponDef, ownedWeaponIds, cycleWeapon } from './Weapons.js';
+import { weaponDef, ownedWeaponIds, cycleWeapon, resolveWeaponStats } from './Weapons.js';
+import { createWantedSearchState, resetWantedSearchState, updateWantedSearchState, canEscapeWanted } from './WantedSearch.js';
 import { ChaptersManager } from './Chapters.js';
 import { WaypointSystem, radarRangeForMode } from './WaypointSystem.js';
 import { applyDamage, grantShield, secondWindRevive, tickHealth } from './Health.js';
 import { SaveSystem } from './SaveSystem.js';
+import { buildHudState } from './HudState.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
 import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
 import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
@@ -210,6 +211,10 @@ export class Game {
     this.heat = 0;
     this.wantedStars = 0;
     this.lastCrimeT = -99;
+    // 4.9: wanted search circle (last-seen area) + 5-star escape tracking
+    this.wantedSearch = createWantedSearchState();
+    this._wantedMaxStars = 0;
+    this._searchOutsideTold = false;
     this.lastHitCause = 'crash';
     this._carHitCd = new Map();
     this._lastHeatToastT = -9;
@@ -549,6 +554,7 @@ export class Game {
     this._cancelStuntChallenge({ silent: true });
     this._cancelRingToss({ silent: true });
     this._clearShots();
+    this.carnival?.clearRingFx?.();
     this._setAppState(GameState.MENU);
     this.audio.setScene('MENU');
     this.audio.setMusicContext?.({ region: 'city', night: 0, chase: 0, race: 0 });
@@ -683,6 +689,7 @@ export class Game {
     this.ringToss?.cancel?.();
     this.ringStall = null;
     this._clearShots();
+    this.carnival?.clearRingFx?.();
     this.interiors.leave();
     this.menus.close();
     this.missions.abandon(true);
@@ -937,7 +944,8 @@ export class Game {
   }
 
   _currentWeapon() {
-    return weaponDef(this.economy?.data?.weapons?.active);
+    // 4.9: return a resolved copy with the current weapon-upgrade level applied
+    return resolveWeaponStats(weaponDef(this.economy?.data?.weapons?.active), this.economy?.data?.weaponUpgrades);
   }
 
   _syncWeaponHud() {
@@ -945,7 +953,19 @@ export class Game {
     const owned = ownedWeaponIds(this.economy?.data?.weapons);
     this.pelican?.setWeapon?.(def.id);
     if (!this.hud?.setWeapon) return;
-    this.hud.setWeapon(def, { canCycle: owned.length > 1 });
+    const hudDef = def.upgradeLevel > 0 ? { ...def, sub: `${def.sub} · 强化 Lv.${def.upgradeLevel}` } : def;
+    this.hud.setWeapon(hudDef, { canCycle: owned.length > 1 });
+  }
+
+  /** 4.9: called from the garage weapon locker menu. */
+  upgradeWeapon(id) {
+    const eco = this.economy;
+    if (typeof eco.upgradeWeapon !== 'function') return { ok: false, reason: '商店暂不可用' };
+    const res = eco.upgradeWeapon(id);
+    if (!res?.ok) return res || { ok: false, reason: '强化失败' };
+    this.achievements?.notify?.('weaponUpgrade', 1);
+    this._syncWeaponHud();
+    return res;
   }
 
   /** 4.7: cycle through owned melee weapons (Q key / click the weapon chip). */
@@ -1344,6 +1364,11 @@ export class Game {
     p.attackCooldown = 0.32;
     this.pelican?.triggerPunch?.();
     this.audio?.sfxPunch?.(false, 'fists');
+    // 4.9: visible 3D ring flight from the pelican's hand to the stall pegs
+    this.carnival?.throwRingFx?.({
+      fromX: p.x, fromZ: p.z, fromY: (p.groundY || 0) + 1.1, result: res,
+      index: Math.max(0, RING_TOSS.rings - 1 - (rt.ringsLeft ?? 0)),
+    });
     const anchor = this._v.hit.set(
       this.ringStall?.x ?? p.x,
       1.35,
@@ -1921,6 +1946,8 @@ export class Game {
           race: this.races ? this.races.radarInfo() : null,
           job: this.jobs ? this.jobs.radarInfo() : null,
           challenge: this.stuntChallenge?.active ? { x: this.stuntChallenge.config.spot.x, z: this.stuntChallenge.config.spot.z, color: this.stuntChallenge.config.color } : null,
+          wantedSearch: this.wantedStars > 0 && this.wantedSearch?.active && this.wantedSearch.radius > 0
+            ? { x: this.wantedSearch.x, z: this.wantedSearch.z, radius: this.wantedSearch.radius } : null,
           waypoint: this.waypoint,
           spikes: this.police?.radarSpikes?.() || [],
           collectibles: this.collectibles ? this.collectibles.radarInfo(pl, pl.mode === 'car' ? 90 : 64) : null,
@@ -2299,65 +2326,10 @@ export class Game {
     this.cameraCtrl.update(dt, this._viewState(p.steerVis, p.boosting ? 1 : 0));
 
     // ---------- HUD ----------
-    const cdMax = BOOST_COOLDOWN * gm.boostCdMul;
-    const cdFracReady = p.boostCooldown > 0 ? 1 - p.boostCooldown / cdMax : 1;
-    const powerups = [];
-    if (p.boostT > 0) powerups.push({ type: 'boost', remaining: p.boostT, duration: BOOST_DURATION * gm.boostDurMul });
-    if (p.shieldT > 0) powerups.push({ type: 'shield', remaining: p.shieldT, duration: SHIELD_DURATION });
-    if (p.magnetT > 0) powerups.push({ type: 'magnet', remaining: p.magnetT, duration: MAGNET_DURATION });
     this._updateServicePrompt();
     const ev = p.mode === 'car' ? this.vehicle : null;
     const curSpd = ev ? Math.abs(ev.speed) : Math.abs(p.speed);
-    const xpInfo = xpProgress(this.progression.level, this.progression.xp);
-    this.hud.update({
-      time: this.elapsed,
-      speed: inCar && this.vehicle ? Math.abs(this.vehicle.speed) : Math.abs(p.speed),
-      phaseName: d.phase.name,
-      phaseHint: d.phase.hint,
-      phaseProgress: d.progress,
-      hp: p.hp,
-      maxHp: this.maxHp(),
-      armor: (p.shieldHp || 0) / SHIELD_MAX,
-      shieldActive: p.shieldT > 0,
-      boostReady: p.boostT <= 0 && p.boostCooldown <= 0,
-      boostCdFrac: cdFracReady,
-      boostCdRemaining: p.boostCooldown,
-      boostActive: p.boosting,
-      powerups,
-      mode: p.mode,
-      canSteal: Boolean(this._interactTarget) || Boolean(this._interiorPrompt) || Boolean(this._cityPrompt),
-      stealKind: this._interiorPrompt ? 'door' : (this._interactTarget ? (this._interactTarget.kind === 'bike' ? 'bike' : 'car') : 'bike'),
-      interactLabel: this._cityPrompt ? this._cityPrompt.label : (this._interiorPrompt && this._interiorPrompt.closed ? '已打烊' : null),
-      interactIcon: this._cityPrompt ? this._cityPrompt.icon : (this._interiorPrompt && this._interiorPrompt.closed ? 'door' : null),
-      event: this.events ? this.events.hudInfo() : null,
-      cityPhase: this.cityLife ? { phase: this.cityLife.phase, label: this.cityLife.info.label, buses: this.cityLife.info.buses, open: this.cityLife.shopsOpen } : null,
-      service: this._servicePrompt ? this._servicePrompt.label : null,
-      serviceKind: this._servicePrompt ? this._servicePrompt.kind : null,
-      fuel: ev ? ev.fuel / Math.max(1, ev.maxFuel) : null,
-      speedKmh: curSpd * 3.6,
-      maxSpeedKmh: inCar && this.vehicle ? (VEHICLE_STATS[this.vehicle.type]?.max || 14) * 3.6 : (p.mode === 'bike' ? this._bikeStats().max * 3.6 : 0),
-      carName: ev ? (CAR_LABELS[ev.type] || '汽车') : null,
-      bikeName: p.mode === 'bike' && p.currentBike ? bikeType(p.currentBike.type).name : null,
-      level: this.progression.level,
-      xpFrac: xpInfo.frac,
-      xpText: xpInfo.text,
-      race: this.races ? this.races.hudInfo() : null,
-      job: this.jobs ? this.jobs.hudInfo() : null,
-      challenge: this.stuntChallenge ? this.stuntChallenge.hudInfo() : null,
-      ringToss: this.ringToss ? this.ringToss.hudInfo() : null,
-      vehicleHp: ev ? ev.hp / ev.maxHp : null,
-      drift: ev ? clamp(ev.driftTime * 2, 0, 1) : 0,
-      coins: this.economy ? this.economy.coins : 0,
-      inside: this.player.inside || null,
-      mission: this.missions ? this.missions.hudInfo() : null,
-      clock: this.sky.hourLabel,
-      clock01: this.sky.clock01,
-      phaseLabel: this.sky.phaseLabel,
-      weather: this.sky.weatherDef,
-      weatherLabel: this.sky.weatherDef.label,
-      weatherIcon: this.sky.weatherDef.icon,
-      wanted: this.wantedStars,
-    });
+    this.hud.update(buildHudState(this));
 
     // ---------- Audio ambience ----------
     const spd = curSpd;
@@ -2601,6 +2573,7 @@ export class Game {
     this._cancelStuntChallenge({ silent: true });
     this._cancelRingToss({ silent: true });
     this._clearShots();
+    this.carnival?.clearRingFx?.();
     const spot = this.interiors.enter(id);
     if (!spot) return;
     const def = INTERIOR_BY_ID[id];
@@ -3690,14 +3663,38 @@ export class Game {
     this._hiddenT = 0;
     this._disguiseT = 0;
     this._wantedVehicleKey = null;
+    if (this.wantedSearch) resetWantedSearchState(this.wantedSearch);
+    this._wantedMaxStars = 0;
+    this._searchOutsideTold = false;
     this.hud.setWanted(0);
     this.audio.setSiren(false, 0);
   }
 
   _updateWanted(dt) {
-    if (this.wantedStars <= 0 && this.heat <= 0) return;
+    if (this.wantedStars <= 0 && this.heat <= 0) {
+      if (this.wantedSearch?.active) resetWantedSearchState(this.wantedSearch);
+      this._wantedMaxStars = 0;
+      this._searchOutsideTold = false;
+      return;
+    }
     if (this._disguiseT > 0) this._disguiseT = Math.max(0, this._disguiseT - dt);
-    const hidden = Boolean(this.player.inside);
+    const p = this.player;
+    const hidden = Boolean(p.inside);
+    const disguised = this._disguiseT > 0;
+    if (this.wantedStars > 0) this._wantedMaxStars = Math.max(this._wantedMaxStars || 0, this.wantedStars);
+    // 4.9: last-seen search circle — cruisers refresh it only while the player is
+    // in the open and within sight range; hiding / disguise freezes the circle.
+    const ws = updateWantedSearchState(this.wantedSearch, {
+      stars: this.wantedStars, px: p.x, pz: p.z, hidden, disguised, nearest: this.police?.nearest ?? Infinity, dt,
+    });
+    if (this.wantedStars > 0 && !hidden && !disguised) {
+      if (ws.outside && !ws.spotted && !this._searchOutsideTold) {
+        this._searchOutsideTold = true;
+        this.hud.toast({ title: '已离开搜捕圈', sub: '保持低调 7 秒即可脱身，或躲进室内更快', icon: 'star', variant: 'info', duration: 2300 });
+      } else if (ws.spotted) {
+        this._searchOutsideTold = false;
+      }
+    }
     const decay = (rate) => {
       this.heat = Math.max(0, this.heat - dt * rate);
       const stars = Math.min(this.wantedStars, Math.floor(this.heat + 1e-4));
@@ -3709,7 +3706,11 @@ export class Game {
           this.hud.toast({ title: '通缉解除！', sub: '风声过去了，继续在城市里自由行动吧', icon: 'check', variant: 'combo', duration: 2000 });
           this.audio.sfxClick();
           this.achievements?.notify('escaped', 1);
+          if ((this._wantedMaxStars || 0) >= 5) this.achievements?.notify('escaped5', 1);
           this.economy.bump('escapes', 1);
+          resetWantedSearchState(this.wantedSearch);
+          this._wantedMaxStars = 0;
+          this._searchOutsideTold = false;
         }
       }
     };
@@ -3738,12 +3739,11 @@ export class Game {
       if (anyCop || this.elapsed - this.lastCrimeT < 12) return;
       this._wantedEngaged = true;
     }
-    // Both the crime timer and the police-pressure timer must have been quiet for 7s
-    // (a successful vehicle swap / disguise shortens this to 4s and keeps cruisers further away).
+    // 4.7/4.9: calm 7s (4s while disguised), distance from the nearest cruiser,
+    // and outside the last-seen search circle (disguise waives the circle check).
     const calm = Math.min(this.elapsed - this.lastCrimeT, this.elapsed - this._policePressureT);
-    const need = this._disguiseT > 0 ? 4 : 7;
-    if (calm > need && nearest > (this._disguiseT > 0 ? 12 : 16)) {
-      decay(this.player.mode === 'car' ? 0.09 : 0.13);
+    if (canEscapeWanted(ws, { calm, disguised, nearest, hidden: false })) {
+      decay(p.mode === 'car' ? 0.09 : 0.13);
     }
   }
 

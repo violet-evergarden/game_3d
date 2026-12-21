@@ -10,7 +10,10 @@ import { BIKE_TYPES, BIKE_ORDER, BIKE_SHOP_ORDER, BIKE_UPGRADES, BIKE_UPGRADE_OR
 import { SAVE_VERSION, SLOT_COUNT } from '../game/saveData.js';
 import { SLOT_NAME_MAX } from '../game/SaveSystem.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
-import { WEAPON_ORDER, weaponDef, weaponStatsText } from '../game/Weapons.js';
+import {
+  WEAPON_ORDER, WEAPON_UPGRADES, WEAPON_UPGRADE_MAX,
+  weaponDef, weaponStatsText, weaponUpgradeLevel, weaponUpgradeCost, resolveWeaponStats,
+} from '../game/Weapons.js';
 import { iconSvg, hydrateIcons } from './icons.js';
 
 const fmt = (n) => `¥${Math.floor(n)}`;
@@ -192,17 +195,35 @@ export class GameMenus {
       crowbar: { bg: 'linear-gradient(135deg, #94a3b8, #334155)', fg: '#f1f5f9' },
       stunRod: { bg: 'linear-gradient(135deg, #38bdf8, #6366f1)', fg: '#f0f9ff' },
     };
+    const upgrades = eco.data?.weaponUpgrades || {};
     const cards = WEAPON_ORDER.map((id) => {
       const def = weaponDef(id);
       const owned = eco.ownsWeapon(id);
       const isCur = activeId === id;
       const sw = swatch[id] || swatch.fists;
       const freeTxt = def.price === 0 ? ' · 免费' : '';
+      const lv = weaponUpgradeLevel(upgrades, id);
+      const resolved = resolveWeaponStats(def, upgrades);
+      const upInfo = WEAPON_UPGRADES[id] || null;
+      const upCost = upInfo ? weaponUpgradeCost(upgrades, id) : null;
       const act = isCur
         ? '<span class="o-cur">使用中</span>'
         : owned
           ? `<button class="v2-btn" data-w="equip" data-id="${def.id}">装备</button>`
           : `<button class="v2-btn ${eco.canAfford(def.price) ? '' : 'off'}" data-w="buy" data-id="${def.id}">${fmt(def.price)}</button>`;
+      let upRow = '';
+      if (owned && upInfo) {
+        const pips = Array.from({ length: WEAPON_UPGRADE_MAX }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+        const upAct = upCost == null
+          ? '<em style="font-style:normal;font-size:11px;color:#ffd447;font-weight:800">已满级</em>'
+          : `<button class="v2-btn sm ${eco.canAfford(upCost) ? '' : 'off'}" data-w="upgrade" data-id="${id}" style="padding:3px 9px;font-size:11px">强化 ${fmt(upCost)}</button>`;
+        upRow = `<div class="wp-up-row" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px">
+          <span style="font-size:10.5px;font-weight:800;color:#9fd8ff">强化 ${lv}/${WEAPON_UPGRADE_MAX}</span>
+          <span class="g-pips">${pips}</span>
+          <small style="display:inline;font-size:10px;color:rgba(200,224,250,.78);font-weight:700">${esc(upInfo.perLevel)}</small>
+          ${upAct}
+        </div>`;
+      }
       return `<div class="o-card ${isCur ? 'active' : ''}">
         <div class="o-swatch" style="display:flex;align-items:center;justify-content:center;background:${sw.bg};color:${sw.fg};font-size:27px">
           <span data-icon="${def.icon}" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))"></span>
@@ -210,12 +231,13 @@ export class GameMenus {
         <div class="o-info">
           <b>${esc(def.name)} <small style="display:inline;opacity:.72;font-weight:700">${esc(def.sub)}</small></b>
           <small>${esc(def.desc)}</small>
-          <small style="color:#ffd447;font-weight:700">${esc(weaponStatsText(def))}${freeTxt}</small>
+          <small style="color:#ffd447;font-weight:700">${esc(weaponStatsText(resolved))}${freeTxt}${lv > 0 ? ` · 强化 Lv.${lv}` : ''}</small>
+          ${upRow}
         </div>
         <div class="o-act">${act}</div>
       </div>`;
     }).join('');
-    this._show('weapons', '五金工具柜 · 武器', '修车厂工具墙 —— 购买并装备近战 / 远程武器，出门按 Q 或点击右下武器芯片切换', `<div class="o-list">${cards}</div>`);
+    this._show('weapons', '五金工具柜 · 武器', '修车厂工具墙 —— 购买、装备并强化近战 / 远程武器，出门按 Q 或点击右下武器芯片切换', `<div class="o-list">${cards}</div>`);
     hydrateIcons(this.bodyEl);
     this.bodyEl.querySelectorAll('button[data-w]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -240,6 +262,24 @@ export class GameMenus {
             return;
           }
           g.audio.sfxButton();
+          this.openWeapons();
+        } else if (btn.dataset.w === 'upgrade') {
+          const res = g.upgradeWeapon(id);
+          if (!res?.ok) {
+            g.hud.toast({ title: '强化失败', sub: res?.reason || '金币不足', icon: 'coin', variant: 'banana', duration: 1500 });
+            g.audio.sfxClick();
+            return;
+          }
+          const baseDef = weaponDef(id);
+          const info = WEAPON_UPGRADES[id];
+          g.audio.sfxCash();
+          g.audio.sfxPowerUp?.('boost');
+          g.lastHappyT = g.elapsed;
+          g.hud.toast({
+            title: `${baseDef.name} 强化 Lv.${res.level}${res.maxed ? ' · 已满级' : ''}`,
+            sub: info?.perLevel || '',
+            icon: info?.icon || 'wrench', variant: 'combo', duration: 2000,
+          });
           this.openWeapons();
         }
       });

@@ -14,6 +14,7 @@ describe('saveData', () => {
     expect(p.progression).toEqual({ level: 1, xp: 0, skillPoints: 0, skills: {} });
     expect(p.bikes).toEqual({ owned: ['standard'], active: 'standard', ridden: { standard: true }, upgrades: {} });
     expect(p.weapons).toEqual({ owned: ['fists'], active: 'fists' });
+    expect(p.weaponUpgrades).toEqual({});
     expect(p.collection).toEqual({ chests: {}, souvenirs: {}, specialVehicles: {} });
     expect(p.achievements).toEqual({});
     expect(p.raceRecords).toEqual({});
@@ -308,5 +309,38 @@ describe('saveData', () => {
     // normalising twice is stable
     expect(normalizeProfile(JSON.parse(JSON.stringify(p))).stats.stuntChallengeBests)
       .toEqual({ beach: 21, quay: 0, court: 0 });
+  });
+});
+
+describe('saveData 4.9 weapon upgrades', () => {
+  it('defaults weaponUpgrades to {} and keeps it across migrations', () => {
+    expect(defaultProfile().weaponUpgrades).toEqual({});
+    expect(normalizeProfile({ coins: 10 }).weaponUpgrades).toEqual({});
+    expect(migrateProfile({ coins: 10, saveVersion: 2 }).weaponUpgrades).toEqual({});
+    expect(migrateProfile({ coins: 10, saveVersion: 3 }).weaponUpgrades).toEqual({});
+    expect(migrateProfile({ coins: 10, saveVersion: 4 }).weaponUpgrades).toEqual({});
+  });
+
+  it('normalizes dirty weaponUpgrades via normalizeWeaponUpgrades', () => {
+    const dirty = normalizeProfile({
+      coins: 10,
+      weaponUpgrades: { bat: 3, slingshot: '2', crowbar: 0, stunRod: 9, fists: 3, hack: 2, __proto__: 1, constructor: 2 },
+    });
+    expect(dirty.weaponUpgrades).toEqual({ bat: 3, slingshot: 2, stunRod: 3 });
+    for (const bad of [null, 'bat', 42, true, ['bat'], { bat: 'x' }, { bat: -1 }, { bat: 1.9 }]) {
+      const out = normalizeProfile({ weaponUpgrades: bad });
+      expect(out.weaponUpgrades).toBeTypeOf('object');
+      expect(Array.isArray(out.weaponUpgrades)).toBe(false);
+    }
+    expect(normalizeProfile({ weaponUpgrades: null }).weaponUpgrades).toEqual({});
+    expect(normalizeProfile({ weaponUpgrades: { bat: 1.9, crowbar: '2.8' } }).weaponUpgrades).toEqual({ bat: 1, crowbar: 2 });
+  });
+
+  it('export → import round-trip keeps normalized weaponUpgrades', () => {
+    const profile = normalizeProfile({ coins: 999, weaponUpgrades: { bat: 2, crowbar: 1, junk: 9 } });
+    const payload = buildExportPayload({ profile });
+    const parsed = parseImportPayload(JSON.stringify(payload));
+    expect(parsed.profile.weaponUpgrades).toEqual({ bat: 2, crowbar: 1 });
+    expect(normalizeProfile(JSON.parse(JSON.stringify(parsed.profile))).weaponUpgrades).toEqual({ bat: 2, crowbar: 1 });
   });
 });

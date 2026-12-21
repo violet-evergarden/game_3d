@@ -121,8 +121,8 @@ describe('achievements', () => {
       expect(def.event).toBe(event);
       expect(def.target).toBe(target);
     }
-    expect(ACHIEVEMENTS.length).toBe(92);
-    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(16);
+    expect(ACHIEVEMENTS.length).toBe(95);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(19);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(9);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'fun').length).toBe(10);
     expect(ACHIEVEMENTS.filter((a) => a.cat === 'story').length).toBe(3);
@@ -149,5 +149,39 @@ describe('achievements', () => {
     expect(mgr.isUnlocked('fun_ring_perfect')).toBe(false);
     mgr.notify('ringTossPerfect3', 1);
     expect(mgr.isUnlocked('fun_ring_perfect')).toBe(true);
+  });
+
+  it('4.9: adds 3 combat achievements (total 95) for weapon upgrades & five-star escape', () => {
+    const expected = [
+      ['cmb_wpn_up1', 'combat', 'weaponUpgrade', 1],
+      ['cmb_wpn_up9', 'combat', 'weaponUpgrade', 9],
+      ['cmb_escape5star', 'combat', 'escaped5', 1],
+    ];
+    for (const [id, cat, event, target] of expected) {
+      const def = ACHIEVEMENT_BY_ID[id];
+      expect(def).toBeTruthy();
+      expect(def.cat).toBe(cat);
+      expect(def.event).toBe(event);
+      expect(def.target).toBe(target);
+    }
+    expect(ACHIEVEMENT_BY_ID.cmb_wpn_up9.reward.sp).toBe(1);
+    expect(ACHIEVEMENT_BY_ID.cmb_escape5star.reward.sp).toBe(1);
+    expect(ACHIEVEMENTS.length).toBe(95);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'combat').length).toBe(19);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'stunt').length).toBe(9);
+    expect(ACHIEVEMENTS.filter((a) => a.cat === 'fun').length).toBe(10);
+
+    const { mgr } = makeManager();
+    expect(mgr.isUnlocked('cmb_wpn_up1')).toBe(false);
+    mgr.notify('weaponUpgrade', 1);
+    expect(mgr.isUnlocked('cmb_wpn_up1')).toBe(true);
+    expect(mgr.progressOf('cmb_wpn_up9')).toBe(1);
+    for (let i = 0; i < 7; i++) mgr.notify('weaponUpgrade', 1);
+    expect(mgr.isUnlocked('cmb_wpn_up9')).toBe(false);
+    mgr.notify('weaponUpgrade', 1);
+    expect(mgr.isUnlocked('cmb_wpn_up9')).toBe(true);
+    expect(mgr.isUnlocked('cmb_escape5star')).toBe(false);
+    mgr.notify('escaped5', 1);
+    expect(mgr.isUnlocked('cmb_escape5star')).toBe(true);
   });
 });

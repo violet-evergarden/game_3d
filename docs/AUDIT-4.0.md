@@ -696,3 +696,43 @@ flowchart TD
 
 - 灯光对照（基线同场景）：before 33.5 FPS / x6 36.8 FPS / x12 35.0 FPS / after 32.2 FPS，draw calls 399–407，动态点光无显著影响（波动内）。堆内存 103–132 MB。
 - 结论：本次复测回到 4.6 水平（基线 **39.6 FPS / 25.3 ms**，4.7 复测时因主机热节流为 31.5 FPS），`sm.render` 22.04 ms 仍为 headless 主要瓶颈。draw calls 429 vs 4.7 的 426（**+3 为三块特技挑战牌的贴图面**，符合设计），三角面 1.58 M vs 1.57 M 持平；行人更新 0.88 ms、`_updatePlaying` 0.75 ms（4.7 为 1.17 ms），新增手持道具仅挂在右手层级随动画矩阵更新、石子投射物在 `shots` 为空时零开销、HUD 0.02 ms/帧；全部场景 `ERRORS none`。
+
+---
+
+## 4.9 增补（通缉搜捕圈、武器强化、3D 抛圈与 HudState 抽离）
+
+> 按 `PROJECT_STATUS.md`「4.9 候选」实现：① GTA 风格通缉搜捕圈（最后目击区域 + 雷达圆环 + 逃脱判定 + 五星逃脱成就）② 武器强化系统（4 件可购买武器 × 3 级）③ 嘉年华套圈 3D 抛圈飞行 ④ 纯 `HudState.js` HUD 状态构建器抽离。完整清单见 `docs/TODO-4.9.md`（COMPLETED）。原计划 3 名 DeepSeek-Flash 子代理因 Token Plan 429 额度上限中断，仅留下 `WantedSearch.js` 与 `Weapons.js` 强化纯逻辑初稿；其余 ~90% 实现、单测、e2e、截图与文档由主会话直接完成。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **91**（新增纯模块 `src/game/WantedSearch.js`、`src/game/HudState.js`）、内部依赖边 **275**、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- `Game.js` **4104 行**（与 4.8 持平：抽离 ~75 行内联 HUD 状态，同时加入通缉搜捕 / 武器强化解析 / 抛圈调用）；`HudState.js` 155 行；`WantedSearch.js` 175 行。
+- **构建**：app JS `index-BPYPbd7F.js` 859.12 kB / gzip 286.80 kB（4.8 为 845.91 kB / 282.54 kB，+13.2 kB 源逻辑）、`three-vendor-BUQ2vwif.js` 686.92 kB / gzip 193.04 kB、CSS `index-BL9gR8tc.css` 118.67 kB / gzip 23.64 kB、HTML 35.67 kB / gzip 10.49 kB；子路径构建输出相同 chunk 名。
+
+### 4.9 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 通缉搜捕圈 | `WantedSearch.js`：`WANTED_SEARCH`（BASE_RADIUS 16 / PER_STAR 6 / MAX_RADIUS 48 / SIGHT_BASE 26 / SIGHT_PER_STAR 2.5 / ESCAPE_CALM 7 / DISGUISE_CALM 4 / ESCAPE_NEAR 16 / DISGUISE_NEAR 12）、`searchRadiusForStars`（22/28/34/40/46）、`sightRangeForStars`（28.5–38.5）、`createWantedSearchState / resetWantedSearchState / updateWantedSearchState`（目击才刷新圆心；躲藏 / 伪装 / 超目击范围冻结，`searchT` 累加，`outside` 判定）、`canEscapeWanted`（普通需圈外 + calm>7 + nearest>16；伪装 calm>4 + nearest>12；hidden false）；`Game._updateWanted` 集成 + 首次出圈 toast「已离开搜捕圈」+ 本段最高星级 ≥5 脱身通知 `escaped5`；`Radar.js` 红蓝双虚线脉冲圆环 + 半透明填充 + 出界边缘菱形标记；`_resetWanted` 重置 |
+| 武器强化 | `Weapons.js`：`WEAPON_UPGRADE_MAX 3` / `WEAPON_UPGRADE_COSTS [140,260,420]` / `WEAPON_UPGRADES`（bat：cooldown −0.04、knock +1.2；slingshot：cooldown −0.05、projectileSpeed +3、range +2、stun +0.05；crowbar：cooldown −0.05、knock +1.5；stunRod：cooldown −0.03、stun +0.4、knock +0.4）/ `normalizeWeaponUpgrades / weaponUpgradeLevel / weaponUpgradeCost / resolveWeaponStats`；`saveData` 顶层 `weaponUpgrades` 稀疏对象归一化（`normalizeProfile` 调用 normalizeWeaponUpgrades，旧档 `{}`）；`Economy` `weaponUpgradeLevel / weaponUpgradeCost / upgradeWeapon`；`Game._currentWeapon` 解析升级后数值、`_syncWeaponHud` 追加 `· 强化 Lv.N`、`upgradeWeapon(id)` 通知 `weaponUpgrade`；`GameMenus.openWeapons`「强化 N/3」进度点 / 每级收益 / 强化按钮（¥140/260/420、已满级、`.off`）与点击处理；成就 `cmb_wpn_up1 / cmb_wpn_up9` |
+| 3D 抛圈飞行 | `Carnival.js`：`RING_FLIGHT`（DURATION 0.45 / SETTLE 0.45 / ARC 1.6 / MAX 3 / PEG_XS / PEG_Y 1.45 / STALL_Z 236.08 / MISS_Z 234.9 / LAND_Y 0.22）、`ringFlightPose`、`ringFlightTarget`、池化 3 个 Torus 圆环（青 / 黄 / 橙，`_ringPool`）、`throwRingFx / _updateRingFx / clearRingFx`；`Carnival.update` 末尾推进；`Game._throwRing` 按局内圈序号调用，`startRun / _enterMenu / _enterInterior` 清理 |
+| HudState 抽离 | 新增 `src/game/HudState.js`：`buildHudState(game)` 完整复刻 `HUD.update` state（time/speed/phase/hp/maxHp/armor/shield/boost/powerups/mode/steal/prompts/event/cityPhase/service/fuel/speedKmh/maxSpeedKmh/carName/bikeName/level/xp/race/job/challenge/ringToss/vehicleHp/drift/coins/inside/mission/sky/wanted）；`Game._updatePlaying` 改为 `this.hud.update(buildHudState(this))`；清理未使用导入 `xpProgress / SHIELD_DURATION` |
+| 成就 / 文案 | 92 → **95 项**：`cmb_wpn_up1`「武器强化」、`cmb_wpn_up9`「神兵利器」（`weaponUpgrade` 9，+1 技能点）、`cmb_escape5star`「五星逃脱」（`escaped5`，+1 技能点）；帮助弹窗 / README 同步武器强化、通缉搜捕圈、3D 抛圈、五星逃脱 |
+
+### 4.9 验证
+
+- **Vitest**：26 文件 **331 用例全部通过**（新增 `weaponUpgrades.test.js` 6、`wantedSearch.test.js` 7、`ringFlight.test.js` 4、`hudState.test.js` 6；更新 `saveData.test.js` +3、`economy.test.js` +1、`achievements.test.js` +1、`stunts.test.js` 计数 95 / combat 19）。
+- **Playwright**：12 文件 **58 用例全部通过**。新增 `city49.spec.js` 4 用例：① 工具柜 5 卡 / 未拥有无强化按钮 / 购买后出现「强化 ¥140」/ 点击强化 Lv.1（`stats.spent` +140、金币净 −80 含 `cmb_wpn_up1` +60、卡片 `冷却 0.46s`、`强化 1/3`、HUD 副标题 `· 强化 Lv.1`、localStorage `{bat:1}`、`_currentWeapon` 0.46 s / 7.2）/ 满级 Lv.3（0.38 s / 9.6、按钮消失显示「已满级」）/ 弹弓 Lv.1（0.50 s / 29 m/s / 22 m / 0.40 s）/ 累计 9 次解锁 `cmb_wpn_up9` / 装备按钮同步 HUD Lv.3 / 非法强化拒绝 / 升级后的弹弓实际发射石子 `maxRange 26 / speed 35 / damage 2 / stun 0.5`；② 通缉搜捕圈：目击刷新圆心（3★ 半径 34 / 目击 33.5 / `searchT 0`）→ 脱离目击后冻结圆心、`outside=true`、`searchT=1`、toast「已离开搜捕圈」；圈内即使冷静 20 s 也不降温；出圈后开始降温；伪装（圈内）calm>4 & nearest>12 可降温；5★ 通缉下脱身解锁 `cmb_escape5star` + `cmb_escape1` 且搜索状态清空；活循环 `radar.draw` 收到 `wantedSearch { x, z, radius }`；离屏圆心绘制不抛错；③ 池化 3 环初始隐藏；在套圈摊 F/直接开局后冻结指针投出完美：`ringFx=1`、1 环可见、`landed=true / tier=3`、起点 (295.6, 234.2)、目标柱 (295.05, 1.45, 236.08)、HUD 显示 & 攻击按钮「投圈」；200 ms 后弧线顶点 y > 1.9 且 z 推进；约 1.2 s 后全部回收隐藏；脱靶 `landed=false / tier=0 / toY=0.22 / toZ=234.9`；`startRun(true)` 清理池；④ 升级后 HUD：武器名「棒球棍」/ 副标题「近战 · 横扫 · 强化 Lv.2」/ 攻击「挥棍」/ `100 / 100` HP / `0%` 护甲 / 等级；骑车隐藏武器芯片显示速度表、下车恢复升级副标题；390×844 手机打开 5 卡武器柜（含 1 个强化按钮）无横向溢出、卡片与强化按钮均在视口内、数值为升级后 `冷却 0.42s`。
+- **浏览器探针 / 截图**：`visual-weapon-upgrades.jpg`（工具柜：棒球棍 Lv.2、弹弓 Lv.1 与强化按钮 / HUD `强化 Lv.2`）、`visual-wanted-search.jpg`（3★ 通缉雷达搜捕圈）、`visual-ring-flight.jpg`（套圈圆环弧线飞行 + 完美套中飘字 + 时机条）；无 console error / pageerror。
+- **压力复测**（`tests/tools/stress.mjs`，最终 4.9 构建，headless Chromium 1440×900，high 档）：| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms | 渲染提交 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 36.6 | 27.4 | 30.1 | 425 | 1.57 M | 0.82 | 0.72（max 2.7） | 24.33 |
+| 100 辆车（105 车） | 35.5 | 28.2 | 30.6 | 460 | 1.70 M | 0.93 | 1.15（max 3.6） | 24.60 |
+| 200 个 NPC | 34.8 | 28.7 | 30.8 | 413 | 1.69 M | 1.15 | 0.75（max 3.3） | 25.32 |
+| 500 动态对象（Instanced；独立 Mesh 对照） | 35.9（36.4） | 27.8（27.5） | 31.6（29.8） | 435（569） | 1.63 M（1.57 M） | — | — | — |
+| 5 星通缉 5 警车活动 | 34.7 | 28.8 | 60.8 | 416 | 1.63 M | 0.67 | 0.90（max 2.7） | 25.16 |
+| 480 粒子持续 | 33.4 | 29.9 | 33.0 | 403 | 1.62 M | 0.43 | 0.85（max 2.0） | 26.81 |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 43.2 | 23.2 | 29.9 | 321 | 1.39 M | 1.01 | 1.16（max 5.6） | 18.94 |
+
+- 灯光对照：before 32.4 FPS / x6 34.2 FPS / x12 34.5 FPS / after 32.4 FPS，draw calls 411–423，动态点光无显著影响。堆内存 104–129 MB。
+- 结论：基线 **36.6 FPS / 27.4 ms / 425 calls / 1.57 M 三角**（较 4.8 的 39.6 FPS 略低，属 headless 主机波动；draw calls 425 vs 429、三角面 1.57 M vs 1.58 M 持平），行人 0.82 ms、`_updatePlaying` **0.72 ms**（max 2.7 ms，4.8 为 0.75 ms）、`hud` 0.02 ms/帧；新增 `HudState.buildHudState` 组装无额外开销、`_updateWanted` 搜索状态与抛圈 / 武器升级均为 O(1) 且抛圈空池零开销。全部场景 `ERRORS none`。

@@ -78,6 +78,10 @@ export const ACHIEVEMENTS = [
   A('cmb_sling10', 'combat', '弹弓达人', '用弹弓击倒 10 个街头混混', 'koSlingshot', 10, { coins: 180, xp: 130, icon: 'slingshot' }),
   A('cmb_all_weapons', 'combat', '武器收藏家', '拥有全部 4 件可购买武器（棒球棍 / 弹弓 / 撬棍 / 电击棍）', 'weaponBuy', 4, { coins: 220, xp: 160, icon: 'trophy' }),
   A('cmb_shield100', 'combat', '铜墙铁壁', '用护盾累计吸收 100 点伤害', 'shieldAbsorb', 100, { coins: 150, xp: 100, icon: 'shield' }),
+  // 4.9 weapon upgrades + five-star escape
+  A('cmb_wpn_up1', 'combat', '武器强化', '完成 1 次武器强化', 'weaponUpgrade', 1, { coins: 60, xp: 40, icon: 'wrench' }),
+  A('cmb_wpn_up9', 'combat', '神兵利器', '累计完成 9 次武器强化', 'weaponUpgrade', 9, { coins: 220, xp: 160, sp: 1, icon: 'trophy' }),
+  A('cmb_escape5star', 'combat', '五星逃脱', '在 ★★★★★ 通缉下成功脱身', 'escaped5', 1, { coins: 260, xp: 200, sp: 1, icon: 'star' }),
 
   /* ------------------------------ 收集 collect ----------------------------- */
   A('col_fish10', 'collect', '小鱼收集者', '累计收集 10 条鱼', 'fish', 10, { coins: 40, xp: 25, icon: 'fish' }),

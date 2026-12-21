@@ -30,7 +30,8 @@ export class Radar {
   }
 
   /**
-   * state: { x, z, yaw, mode, range, bikes: [{x,z,taken}], cars: [{x,z,skidded}], elapsed }
+   * state: { x, z, yaw, mode, range, bikes: [{x,z,taken}], cars: [{x,z,skidded}], elapsed,
+   *          wantedSearch?: { x, z, radius } (4.9 last-seen search circle) }
    */
   draw(state) {
     const ctx = this.ctx;
@@ -154,6 +155,31 @@ export class Radar {
       ctx.moveTo(xr, -62);
       ctx.lineTo(xr, xr === 276 ? 230 : 184);
       ctx.stroke();
+    }
+
+    // 4.9 wanted search circle (police last-seen area): pulsing dashed red / blue ring
+    if (state.wantedSearch && Number.isFinite(state.wantedSearch.x) && Number.isFinite(state.wantedSearch.z) && state.wantedSearch.radius > 0) {
+      const ws = state.wantedSearch;
+      const t = state.elapsed || 0;
+      const pulse = 0.65 + 0.35 * Math.sin(t * 6);
+      const rad = ws.radius * (1 + 0.015 * Math.sin(t * 3.2));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ws.x, ws.z, rad, 0, TAU);
+      ctx.fillStyle = `rgba(255, 70, 70, ${0.07 + 0.03 * pulse})`;
+      ctx.fill();
+      ctx.setLineDash([4.5, 3.2]);
+      ctx.lineDashOffset = -t * 6;
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = `rgba(255, 90, 90, ${0.55 + 0.3 * pulse})`;
+      ctx.stroke();
+      ctx.setLineDash([2.2, 6.5]);
+      ctx.lineDashOffset = t * 5;
+      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = `rgba(96, 165, 255, ${0.45 + 0.3 * pulse})`;
+      ctx.stroke();
+      ctx.restore();
+      ctx.setLineDash([]);
     }
 
     // Traffic dots (tiny)
@@ -417,6 +443,35 @@ export class Radar {
       ctx.strokeStyle = `rgba(92, 225, 255, ${0.5 * pulse})`;
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(mx, my, 10 + (1 - pulse) * 7, 0, TAU); ctx.stroke();
+    }
+    // 4.9 wanted search rim marker when the last-seen centre is off the radar
+    if (state.wantedSearch && Number.isFinite(state.wantedSearch.x) && Number.isFinite(state.wantedSearch.z) && state.wantedSearch.radius > 0) {
+      const ws = state.wantedSearch;
+      const ddx = ws.x - px, ddz = ws.z - pz;
+      const dist = Math.hypot(ddx, ddz);
+      if (dist > range * 0.92) {
+        let sdx = ddx * rX + ddz * rZ;
+        let sdy = ddx * bX + ddz * bZ;
+        const lim = R - 18;
+        const len = Math.hypot(sdx, sdy) || 1;
+        sdx = (sdx / len) * lim;
+        sdy = (sdy / len) * lim;
+        const mx = R + sdx, my = R + sdy;
+        const t = state.elapsed || 0;
+        const pulse = 0.65 + 0.35 * Math.sin(t * 7);
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(Math.PI / 4);
+        const rr = 4.6 + pulse * 1.4;
+        ctx.fillStyle = `rgba(255, 80, 80, ${0.78 + 0.2 * pulse})`;
+        ctx.strokeStyle = 'rgba(120, 180, 255, 0.9)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.rect(-rr, -rr, rr * 2, rr * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     // Soft vignette ring
     const grad = ctx.createRadialGradient(R, R, R * 0.62, R, R, R);

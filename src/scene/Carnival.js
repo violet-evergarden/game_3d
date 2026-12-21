@@ -76,6 +76,58 @@ export function rollLuckyPrize(rand = Math.random) {
   return LUCKY_PRIZES[LUCKY_PRIZES.length - 1];
 }
 
+/* ------------------------- 4.9 ring-toss 3D flight ------------------------- */
+
+export const RING_FLIGHT = Object.freeze({
+  DURATION: 0.45,        // flight time (seconds)
+  SETTLE_DURATION: 0.45, // landing bounce / settle time (seconds)
+  ARC_HEIGHT: 1.6,       // extra parabola height above the straight line (metres)
+  MAX_RINGS: 3,          // pooled flying rings
+  PEG_XS: Object.freeze([295.05, 295.6, 296.15]),
+  PEG_Y: 1.45,           // local height on a peg (carnival group is offset +0.12 y)
+  STALL_Z: 236.08,       // z of the ring-toss pegs
+  MISS_Z: 234.9,         // landing z in front of the stall on a miss
+  LAND_Y: 0.22,          // local ground height for a miss
+});
+
+const fin = (v, fb = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
+
+/**
+ * Pure parabola pose for normalized `t` (clamped 0..1).
+ * from / to: { x, y, z }; arcHeight: extra height at mid-flight.
+ * Returns { x, y, z, done } (done = t >= 1). Invalid numbers are sanitised.
+ */
+export function ringFlightPose(t, from, to, arcHeight = RING_FLIGHT.ARC_HEIGHT) {
+  const tt = Math.max(0, Math.min(1, fin(Number(t), 0)));
+  const f = from && typeof from === 'object' ? from : {};
+  const g = to && typeof to === 'object' ? to : {};
+  const fx = fin(f.x), fy = fin(f.y), fz = fin(f.z);
+  const tx = fin(g.x), ty = fin(g.y), tz = fin(g.z);
+  const arc = Number.isFinite(Number(arcHeight)) ? Number(arcHeight) : RING_FLIGHT.ARC_HEIGHT;
+  const lift = Math.sin(tt * Math.PI) * arc;
+  return {
+    x: fx + (tx - fx) * tt,
+    y: fy + (ty - fy) * tt + lift,
+    z: fz + (tz - fz) * tt,
+    done: tt >= 1,
+  };
+}
+
+/**
+ * Pure landing target for one ring result.
+ * A landed ring (result.landed === true or tier >= 1) rests on one of the three
+ * pegs; a miss drops in front of the stall. Invalid inputs fall back safely.
+ */
+export function ringFlightTarget(result, index = 0) {
+  const idxN = Number(index);
+  const idx = Number.isFinite(idxN) ? Math.max(0, Math.floor(idxN)) : 0;
+  const landed = Boolean(result && typeof result === 'object' && (result.landed === true || (Number.isFinite(Number(result.tier)) && Number(result.tier) >= 1)));
+  if (landed) {
+    return { x: RING_FLIGHT.PEG_XS[idx % 3], y: RING_FLIGHT.PEG_Y, z: RING_FLIGHT.STALL_Z, landed: true };
+  }
+  return { x: Math.round((295.6 + ((idx % 3) - 1) * 0.45) * 100) / 100, y: RING_FLIGHT.LAND_Y, z: RING_FLIGHT.MISS_Z, landed: false };
+}
+
 export class Carnival {
   constructor(game) {
     this.game = game;
@@ -86,7 +138,10 @@ export class Carnival {
     this.carouselAngle = 0;
     this.gondolaCount = CARNIVAL.ferris.count;
     this.rider = null; // { id, t, dur, gondola, exit }
+    this.ringFx = [];
+    this._ringPool = [];
     this._build();
+    this._buildRingFx();
     // 4.4: pooled night fireworks show (driven from update below; no Game.js wiring needed).
     this.fireworks = new Fireworks(this.game, { scene: this.scene });
   }
@@ -429,6 +484,158 @@ export class Carnival {
   /* Runtime                                                              */
   /* ------------------------------------------------------------------ */
 
+  /** 4.9: build the pooled flying ring meshes (hidden until a ring toss is thrown). */
+  _buildRingFx() {
+    const colors = [0x22d3ee, 0xffd447, 0xff8a5c];
+    const geo = new THREE.TorusGeometry(0.17, 0.035, 8, 18);
+    for (let i = 0; i < RING_FLIGHT.MAX_RINGS; i++) {
+      const col = colors[i % colors.length];
+      const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.45, metalness: 0.15, emissive: col, emissiveIntensity: 0.35 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = `RingFx_${i}`;
+      mesh.rotation.x = Math.PI / 2;
+      mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.userData.flying = false;
+      this.group.add(mesh);
+      this._ringPool.push(mesh);
+    }
+  }
+
+  /**
+   * 4.9: launch a visible ring from (fromX, fromY, fromZ) world coordinates toward
+   * the ring-toss pegs. `result` is a RingToss evaluateRing result ({ landed, tier, id }),
+   * `index` the 0-based throw index of the round. Returns true when a pooled ring was
+   * launched. Safe when called before the pool exists / with invalid coordinates.
+   */
+  throwRingFx({ fromX, fromZ, fromY = 1.1, result = null, index = 0 } = {}) {
+    const pool = this._ringPool;
+    if (!pool || !pool.length) return false;
+    const fx = Number.isFinite(fromX) ? fromX : 295.6;
+    const fz = Number.isFinite(fromZ) ? fromZ : 234.2;
+    const fyWorld = Number.isFinite(fromY) ? fromY : 1.1;
+    const fy = fyWorld - (this.group?.position?.y || 0);
+    const idx = Number.isFinite(Number(index)) ? Math.max(0, Math.floor(Number(index))) : 0;
+    let mesh = null;
+    const preferred = pool[idx % pool.length];
+    if (preferred && !preferred.userData.flying) mesh = preferred;
+    if (!mesh) mesh = pool.find((m) => !m.userData.flying) || null;
+    if (!mesh) {
+      let oldest = null;
+      for (const fl of this.ringFx) if (!oldest || fl.t < oldest.t) oldest = fl;
+      if (oldest) {
+        mesh = oldest.mesh;
+        const oi = this.ringFx.indexOf(oldest);
+        if (oi >= 0) this.ringFx.splice(oi, 1);
+      } else {
+        mesh = pool[0];
+      }
+    }
+    const to = ringFlightTarget(result, idx);
+    const from = { x: fx, y: fy, z: fz };
+    const landed = to.landed;
+    const tier = result && Number.isFinite(Number(result.tier)) ? Number(result.tier) : (landed ? 1 : 0);
+    mesh.userData.flying = true;
+    mesh.visible = true;
+    mesh.position.set(from.x, from.y, from.z);
+    mesh.rotation.set(Math.PI / 2, 0, 0);
+    if (mesh.material) mesh.material.emissiveIntensity = 0.35;
+    this.ringFx.push({
+      mesh, from, to, landed, tier,
+      t: 0, settle: 0,
+      spin: (idx % 2 ? -1 : 1) * (6 + idx * 1.5),
+      baseEmissive: 0.35,
+    });
+    while (this.ringFx.length > RING_FLIGHT.MAX_RINGS) {
+      const old = this.ringFx.shift();
+      if (old?.mesh) {
+        old.mesh.visible = false;
+        old.mesh.userData.flying = false;
+        if (old.mesh.material) old.mesh.material.emissiveIntensity = 0.35;
+      }
+    }
+    return true;
+  }
+
+  /** 4.9: advance all flying rings (called from update each frame). */
+  _updateRingFx(dt) {
+    const list = this.ringFx;
+    if (!list || !list.length) return;
+    const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const fl = list[i];
+      const mesh = fl.mesh;
+      if (!mesh) { list.splice(i, 1); continue; }
+      if (fl.t < 1) {
+        fl.t = Math.min(1, fl.t + step / RING_FLIGHT.DURATION);
+        const pose = ringFlightPose(fl.t, fl.from, fl.to, RING_FLIGHT.ARC_HEIGHT);
+        mesh.position.set(pose.x, pose.y, pose.z);
+        mesh.rotation.x = Math.PI / 2;
+        mesh.rotation.z = Math.sin(fl.t * Math.PI) * 0.22 * (fl.spin >= 0 ? 1 : -1);
+        mesh.rotation.y += step * fl.spin;
+        if (fl.t >= 1) {
+          fl.settle = 0;
+          if (mesh.material) {
+            const peak = fl.tier >= 3 ? 2.2 : fl.tier >= 2 ? 1.7 : fl.tier >= 1 ? 1.1 : 0.35;
+            mesh.material.emissiveIntensity = fl.landed ? peak : 0.35;
+          }
+          if (fl.landed && fl.tier >= 3 && this.game?.effects?.ring) {
+            const wpos = new THREE.Vector3(mesh.position.x, mesh.position.y + (this.group?.position?.y || 0), mesh.position.z);
+            this.game.effects.ring(wpos, [0xffd447, 0x22d3ee, 0xffffff], 1.6, 10);
+          }
+        }
+        continue;
+      }
+      fl.settle += step;
+      const k = Math.min(1, fl.settle / Math.max(0.001, RING_FLIGHT.SETTLE_DURATION));
+      if (fl.landed) {
+        const bounce = Math.abs(Math.sin(fl.settle * 11)) * 0.09 * Math.max(0, 1 - fl.settle / 0.35);
+        mesh.position.set(fl.to.x, fl.to.y + bounce, fl.to.z);
+        mesh.rotation.x = Math.PI / 2;
+        mesh.rotation.z *= Math.exp(-6 * step);
+        mesh.rotation.y += step * fl.spin * 0.35;
+      } else {
+        const roll = (1 - Math.exp(-5 * fl.settle)) * 0.35 * (fl.spin >= 0 ? 1 : -1);
+        mesh.position.set(fl.to.x + roll, fl.to.y, fl.to.z);
+        mesh.rotation.x = Math.PI / 2;
+        mesh.rotation.z = 0.14 * Math.sin(fl.settle * 14) * (1 - k);
+        mesh.rotation.y += step * fl.spin * 0.5;
+      }
+      if (mesh.material) {
+        const base = fl.baseEmissive ?? 0.35;
+        const peak = fl.tier >= 3 ? 2.2 : fl.tier >= 2 ? 1.7 : fl.tier >= 1 ? 1.1 : 0.35;
+        mesh.material.emissiveIntensity = fl.landed ? base + (peak - base) * (1 - k) * (1 - k) : base;
+      }
+      if (k >= 1) {
+        mesh.visible = false;
+        mesh.userData.flying = false;
+        if (mesh.material) mesh.material.emissiveIntensity = 0.35;
+        list.splice(i, 1);
+      }
+    }
+  }
+
+  /** 4.9: hide & recycle every flying ring immediately (menu / restart / interior). */
+  clearRingFx() {
+    if (this.ringFx && this.ringFx.length) {
+      for (const fl of this.ringFx) {
+        if (!fl.mesh) continue;
+        fl.mesh.visible = false;
+        fl.mesh.userData.flying = false;
+        if (fl.mesh.material) fl.mesh.material.emissiveIntensity = 0.35;
+      }
+      this.ringFx.length = 0;
+    }
+    if (this._ringPool) {
+      for (const m of this._ringPool) {
+        m.visible = false;
+        m.userData.flying = false;
+        if (m.material) m.material.emissiveIntensity = 0.35;
+      }
+    }
+  }
+
   update(dt, time, night = 0) {
     this.wheelAngle = (this.wheelAngle + dt * this.wheelSpeed) % TAU;
     this.wheelGroup.rotation.x = this.wheelAngle;
@@ -441,6 +648,7 @@ export class Carnival {
       this.lampMats[i].emissiveIntensity = base * (0.88 + 0.12 * Math.sin(time * 2.3 + i * 2.1));
     }
     this.fireworks?.update(dt, time, night);
+    this._updateRingFx(dt);
   }
 
   _updateGondolas(time) {
