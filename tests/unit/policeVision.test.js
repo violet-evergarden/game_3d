@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { POLICE_VISION, hasLineOfSight, canSeePlayer } from '../../src/game/PoliceVision.js';
+import { POLICE_VISION, hasLineOfSight, canSeePlayer, inVisionCone, searchWanderPoint } from '../../src/game/PoliceVision.js';
 import { isCityWalkable } from '../../src/game/walkArea.js';
 import { STREETS, BLOCK_CENTERS } from '../../src/game/cityLayout.js';
 
@@ -13,7 +13,9 @@ const PARK_FOUNTAIN = { x: 17, z: 17 };      // round basin, radius 3.05 at the 
 
 describe('police vision (4.10) — line of sight & spotting', () => {
   it('exposes the tuned constants', () => {
-    expect(POLICE_VISION).toEqual({ CLOSE_ALWAYS: 9, LOS_STEP: 1.5, LOS_RADIUS: 0.28 });
+    expect(POLICE_VISION).toEqual({ CLOSE_ALWAYS: 9, LOS_STEP: 1.5, LOS_RADIUS: 0.28, FOV_COS: 0.34 });
+    expect(POLICE_VISION.FOV_COS).toBeGreaterThan(0);
+    expect(POLICE_VISION.FOV_COS).toBeLessThan(1);
     expect(Object.isFrozen(POLICE_VISION)).toBe(true);
   });
 
@@ -131,5 +133,86 @@ describe('police vision (4.10) — line of sight & spotting', () => {
     expect(canSeePlayer({ copX: 0, copZ: 0, playerX: Infinity, playerZ: 0, stars: 5 })).toBe(false);
     expect(canSeePlayer({ copX: '0', copZ: 0, playerX: 1, playerZ: 0, stars: 5 })).toBe(false);
     expect(canSeePlayer({ copX: 0, copZ: 0, playerX: undefined, playerZ: 0, stars: 5 })).toBe(false);
+  });
+
+  it('4.11 vision cone: inVisionCone checks the forward half-cone around copYaw', () => {
+    // forward = (sin(yaw), cos(yaw)); yaw 0 faces +Z
+    expect(inVisionCone(0, -20, 0, 0, 0)).toBe(true);          // straight ahead (north)
+    expect(inVisionCone(0, -20, Math.PI, 0, 0)).toBe(false);   // facing away (south)
+    expect(inVisionCone(0, -20, Math.PI / 2, 0, 0)).toBe(false); // 90° to the side
+    expect(inVisionCone(0, -20, Math.PI / 2, 20, -20)).toBe(true); // east target, facing east
+    // ±60° off-axis is inside the ≈ ±70.1° cone; ±75° is outside (cos 60° = 0.5, cos 75° ≈ 0.259)
+    expect(inVisionCone(0, -20, Math.PI / 3, 0, 0)).toBe(true);
+    expect(inVisionCone(0, -20, -Math.PI / 3, 0, 0)).toBe(true);
+    expect(inVisionCone(0, -20, Math.PI * 0.4167, 0, 0)).toBe(false); // 75° off-axis
+    // zero distance is always in the cone
+    expect(inVisionCone(5, 5, Math.PI, 5, 5)).toBe(true);
+    // non-finite yaw → no facing restriction; invalid coords → false
+    expect(inVisionCone(0, -20, NaN, 0, 0)).toBe(true);
+    expect(inVisionCone(0, -20, undefined, 0, 0)).toBe(true);
+    expect(inVisionCone(NaN, 0, 0, 10, 0)).toBe(false);
+    expect(inVisionCone(0, 0, 0, Infinity, 0)).toBe(false);
+  });
+
+  it('4.11 canSeePlayer: beyond 9 m a cruiser must face the player; close range ignores facing', () => {
+    const base = { copX: 0, copZ: -20, playerX: 0, playerZ: 0, stars: 2 };
+    expect(canSeePlayer({ ...base, copYaw: 0 })).toBe(true);            // facing player, open street
+    expect(canSeePlayer({ ...base, copYaw: Math.PI })).toBe(false);     // back turned, LOS open
+    expect(canSeePlayer({ ...base, copYaw: Math.PI / 2 })).toBe(false); // side-on
+    expect(canSeePlayer({ ...base, copYaw: Math.PI / 3 })).toBe(true);  // 60° off-axis still visible
+    expect(canSeePlayer({ ...base, copYaw: Math.PI * 0.4167 })).toBe(false); // 75° off-axis
+    // opposite street positions: cop north of player facing north → player is behind → not seen
+    const north = { copX: 0, copZ: 20, playerX: 0, playerZ: 0, stars: 2 };
+    expect(canSeePlayer({ ...north, copYaw: 0 })).toBe(false);
+    expect(canSeePlayer({ ...north, copYaw: Math.PI })).toBe(true);
+    // within 9 m (CLOSE_ALWAYS) facing no longer matters
+    expect(canSeePlayer({ copX: 0, copZ: -5, copYaw: Math.PI, playerX: 0, playerZ: 0, stars: 2 })).toBe(true);
+    // omitted / non-finite copYaw keeps the 4.10 behaviour (no cone check)
+    expect(canSeePlayer(base)).toBe(true);
+    expect(canSeePlayer({ ...base, copYaw: NaN })).toBe(true);
+    expect(canSeePlayer({ ...base, copYaw: null })).toBe(true);
+    // cone does not bypass hidden / disguised
+    expect(canSeePlayer({ ...base, copYaw: 0, hidden: true })).toBe(false);
+    expect(canSeePlayer({ ...base, copYaw: 0, disguised: true })).toBe(false);
+    // cone is evaluated before sight range / LOS: facing away beyond range is still false
+    expect(canSeePlayer({ copX: 0, copZ: -60, copYaw: Math.PI, playerX: 0, playerZ: 0, stars: 5 })).toBe(false);
+  });
+
+  it('4.11 searchWanderPoint: rotating waypoints around the last-seen spot', () => {
+    const last = { x: 10, z: -5 };
+    const p0 = searchWanderPoint(last, { index: 0, elapsed: 0, radius: 10, count: 4 });
+    expect(p0.x).toBeCloseTo(20, 6);
+    expect(p0.z).toBeCloseTo(-5, 6);
+    // 4 cars spread evenly around the circle; all stay on the radius
+    const pts = [];
+    for (let i = 0; i < 4; i++) {
+      const p = searchWanderPoint(last, { index: i, elapsed: 0, radius: 10, count: 4 });
+      pts.push(p);
+      expect(Math.hypot(p.x - last.x, p.z - last.z)).toBeCloseTo(10, 6);
+    }
+    expect(pts[1].x).toBeCloseTo(10, 5);
+    expect(pts[1].z).toBeCloseTo(5, 5);
+    expect(pts[2].x).toBeCloseTo(0, 5);
+    expect(pts[2].z).toBeCloseTo(-5, 5);
+    expect(pts[3].x).toBeCloseTo(10, 5);
+    expect(pts[3].z).toBeCloseTo(-15, 5);
+    // distinct cars get distinct points; rotation advances with elapsed
+    expect(Math.hypot(pts[0].x - pts[1].x, pts[0].z - pts[1].z)).toBeGreaterThan(10);
+    const a = searchWanderPoint(last, { index: 0, elapsed: 1, radius: 8, count: 4 });
+    const b = searchWanderPoint(last, { index: 0, elapsed: 2, radius: 8, count: 4 });
+    expect(a.x).not.toBeCloseTo(b.x, 3);
+    expect(Math.hypot(b.x - last.x, b.z - last.z)).toBeCloseTo(8, 6);
+    // radius clamped to 4..24; missing radius defaults to 12
+    expect(Math.hypot(searchWanderPoint(last, { radius: 0.5 }).x - last.x, searchWanderPoint(last, { radius: 0.5 }).z - last.z)).toBeCloseTo(4, 6);
+    expect(Math.hypot(searchWanderPoint(last, { radius: 999 }).x - last.x, searchWanderPoint(last, { radius: 999 }).z - last.z)).toBeCloseTo(24, 6);
+    expect(Math.hypot(searchWanderPoint(last, { elapsed: 0 }).x - last.x, searchWanderPoint(last, { elapsed: 0 }).z - last.z)).toBeCloseTo(12, 6);
+    // malformed inputs stay finite / safe
+    expect(searchWanderPoint(null)).toEqual({ x: 0, z: 0 });
+    expect(searchWanderPoint(undefined)).toEqual({ x: 0, z: 0 });
+    expect(searchWanderPoint({ x: NaN, z: 0 })).toEqual({ x: 0, z: 0 });
+    const safe = searchWanderPoint(last, { index: NaN, elapsed: Infinity, radius: NaN, count: 0 });
+    expect(Number.isFinite(safe.x)).toBe(true);
+    expect(Number.isFinite(safe.z)).toBe(true);
+    expect(Math.hypot(safe.x - last.x, safe.z - last.z)).toBeCloseTo(12, 6);
   });
 });

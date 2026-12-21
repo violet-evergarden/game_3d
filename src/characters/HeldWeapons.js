@@ -4,7 +4,8 @@ import { roundedBox } from '../utils/three.js';
 import { smoothstep } from '../utils/math.js';
 
 /**
- * Pelican City Ride 4.8 — held weapon props for the pelican's right wing.
+ * Pelican City Ride 4.8/4.11 — held weapon props for the pelican's right wing.
+ * 4.11 adds the wooden V boomerang (5th prop) with a discus-style throw pose.
  *
  * Every prop hangs under one shared mount that is parented to the right
  * "mitten" hand (pelican.hands.R), so it automatically follows the IK arm swing
@@ -18,7 +19,7 @@ import { smoothstep } from '../utils/math.js';
  */
 
 /** Accepted ids (anything else normalises to 'fists'). */
-export const HELD_WEAPON_IDS = Object.freeze(['fists', 'bat', 'crowbar', 'stunRod', 'slingshot']);
+export const HELD_WEAPON_IDS = Object.freeze(['fists', 'bat', 'crowbar', 'stunRod', 'slingshot', 'boomerang']);
 const KNOWN_IDS = new Set(HELD_WEAPON_IDS);
 
 /** Normalize any weapon id: unknown / non-string / junk values become 'fists'. */
@@ -75,6 +76,10 @@ function makeHeldWeaponMaterials() {
     slingWood: std({ color: 0x8a5a2e, roughness: 0.62, metalness: 0.02 }), // slingshot Y fork
     slingBand: std({ color: 0x33261f, roughness: 0.86, metalness: 0.0 }),  // elastic bands
     slingPouch: std({ color: 0x5c3b28, roughness: 0.82, metalness: 0.0 }), // leather pouch
+    // 4.11 boomerang: warm maple arms, red-brown grip wrap, cream tip bands (matches the thrown prop palette)
+    boomWood: std({ color: 0xe0a458, roughness: 0.55, metalness: 0.12, emissive: 0x4a2a00, emissiveIntensity: 0.3 }),
+    boomGrip: std({ color: 0x6b2c1e, roughness: 0.85, metalness: 0.02 }),
+    boomStripe: std({ color: 0xfff3df, roughness: 0.6, metalness: 0.0 }),
   };
 }
 
@@ -208,6 +213,35 @@ function buildSlingshot(mats) {
   return { group, bandRoot };
 }
 
+/** Wooden V boomerang: two maple arms meeting at a wrapped grip + cream tip bands. */
+function buildBoomerang(mats) {
+  const group = new THREE.Group();
+  group.name = 'HeldWeapon_boomerang';
+
+  const armGeo = roundedBox(0.117, 0.075, 0.46, 0.03, 1);
+  const bandGeo = roundedBox(0.126, 0.088, 0.05, 0.022, 1);
+  const phi = Math.PI / 4;
+  const armLen = 0.22; // centre of each arm sits half-way along the V prong
+  for (const sx of [1, -1]) {
+    const arm = new THREE.Mesh(armGeo, mats.boomWood);
+    arm.position.set(sx * Math.sin(phi) * armLen, 0, Math.cos(phi) * armLen);
+    arm.rotation.y = sx * phi;
+    group.add(arm);
+    // Cream band near the tip of each prong
+    const band = new THREE.Mesh(bandGeo, mats.boomStripe);
+    const tipT = 0.365;
+    band.position.set(sx * Math.sin(phi) * tipT, 0, Math.cos(phi) * tipT);
+    band.rotation.y = sx * phi;
+    group.add(band);
+  }
+  // Grip wrap at the V vertex (near the mitten)
+  const grip = new THREE.Mesh(roundedBox(0.095, 0.095, 0.16, 0.03, 1), mats.boomGrip);
+  grip.position.set(0, 0, -0.012);
+  group.add(grip);
+
+  return { group };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Rig                                                                        */
 /* -------------------------------------------------------------------------- */
@@ -276,6 +310,7 @@ export class HeldWeaponRig {
       case 'crowbar': w = buildCrowbar(this.mats); break;
       case 'stunRod': w = buildStunRod(this.mats); break;
       case 'slingshot': w = buildSlingshot(this.mats); break;
+      case 'boomerang': w = buildBoomerang(this.mats); break;
       default: return null;
     }
     w.group.visible = false;
@@ -341,6 +376,17 @@ export class HeldWeaponRig {
       );
       this.mount.position.set(0, 0, -0.035 * wind + 0.03 * strike);
       if (w?.bandRoot) w.bandRoot.scale.z = 1 + 0.95 * wind;
+      return;
+    }
+
+    if (id === 'boomerang') {
+      // 4.11 discus-style throw: pull the V back & open to the right, then sweep it forward with a spin.
+      this.mount.rotation.set(
+        BASE_ROT.x - 0.35 * wind + 0.5 * strike,
+        BASE_ROT.y + 0.85 * wind - 1.15 * strike,
+        BASE_ROT.z + 0.45 * wind - 0.55 * strike,
+      );
+      this.mount.position.set(0, 0.02 * wind + 0.05 * strike, -0.05 * wind + 0.07 * strike);
       return;
     }
 

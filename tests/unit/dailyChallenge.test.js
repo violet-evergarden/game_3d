@@ -5,6 +5,7 @@ import {
   dailySiteForDay,
   isDailySite,
   dailyStatus,
+  dailyStreak,
   claimDaily,
 } from '../../src/game/DailyChallenge.js';
 
@@ -155,8 +156,10 @@ describe('4.10 daily stunt challenge (pure logic)', () => {
       bonusCoins: 120,
       bonusXp: 60,
       reason: '',
+      streak: 1,
+      best: 1,
     });
-    expect(profile.dailyChallenge).toEqual({ date: '2026-12-21' });
+    expect(profile.dailyChallenge).toEqual({ date: '2026-12-21', streak: 1, best: 1 });
     expect(profile.coins).toBe(500);
     expect(profile.stats).toBe(statsRef);
     expect(profile.stats).toEqual({ stunts: 3 });
@@ -171,8 +174,10 @@ describe('4.10 daily stunt challenge (pure logic)', () => {
       siteId: 'beach',
       bonusCoins: 0,
       bonusXp: 0,
+      streak: 0,
+      best: 0,
     });
-    expect(profile.dailyChallenge).toEqual({ date: '2026-12-21' });
+    expect(profile.dailyChallenge).toEqual({ date: '2026-12-21', streak: 1, best: 1 });
 
     // the next day succeeds again and overwrites the marker
     const next = claimDaily(profile, '2026-12-22');
@@ -183,17 +188,19 @@ describe('4.10 daily stunt challenge (pure logic)', () => {
       bonusCoins: 120,
       bonusXp: 60,
       reason: '',
+      streak: 2,
+      best: 2,
     });
-    expect(profile.dailyChallenge).toEqual({ date: '2026-12-22' });
+    expect(profile.dailyChallenge).toEqual({ date: '2026-12-22', streak: 2, best: 2 });
     expect(dailyStatus(profile, '2026-12-21').done).toBe(false);
 
     // profile without a dailyChallenge field gets one; dirty field is repaired
     const bare = { coins: 1 };
     expect(claimDaily(bare, '2026-12-23')).toMatchObject({ ok: true, siteId: 'court' });
-    expect(bare).toEqual({ coins: 1, dailyChallenge: { date: '2026-12-23' } });
+    expect(bare).toEqual({ coins: 1, dailyChallenge: { date: '2026-12-23', streak: 1, best: 1 } });
     const dirty = { dailyChallenge: 'oops' };
     expect(claimDaily(dirty, '2026-12-23').ok).toBe(true);
-    expect(dirty.dailyChallenge).toEqual({ date: '2026-12-23' });
+    expect(dirty.dailyChallenge).toEqual({ date: '2026-12-23', streak: 1, best: 1 });
   });
 
   it('claimDaily rejects invalid day keys and non-object profiles', () => {
@@ -214,12 +221,14 @@ describe('4.10 daily stunt challenge (pure logic)', () => {
         siteId: 'beach',
         bonusCoins: 0,
         bonusXp: 0,
+        streak: 0,
+        best: 0,
       });
     }
     // valid profile with no dailyChallenge → first claim still works
     const p = {};
     expect(claimDaily(p, '2026-12-21').ok).toBe(true);
-    expect(p.dailyChallenge).toEqual({ date: '2026-12-21' });
+    expect(p.dailyChallenge).toEqual({ date: '2026-12-21', streak: 1, best: 1 });
     expect(fresh).toEqual({ dailyChallenge: { date: '' } });
     // default dayKey (today) works
     const todayP = {};
@@ -228,5 +237,74 @@ describe('4.10 daily stunt challenge (pure logic)', () => {
     expect(todayRes.dayKey).toBe(localDayKey());
     expect(todayRes.siteId).toBe(dailySiteForDay(localDayKey()));
     expect(claimDaily(todayP).reason).toBe('今日已完成');
+  });
+
+  it('4.11 claimDaily builds consecutive-day streaks, keeps best across a gap and upgrades legacy { date } saves', () => {
+    const profile = { dailyChallenge: { date: '' } };
+    // legacy 4.10 save: only { date } stored → next day continues from streak 1 → 2
+    profile.dailyChallenge = { date: '2026-12-20' };
+    expect(dailyStreak(profile, '2026-12-21')).toEqual({ streak: 1, best: 1, claimedToday: false });
+    const r1 = claimDaily(profile, '2026-12-21');
+    expect(r1).toMatchObject({ ok: true, streak: 2, best: 2 });
+    expect(profile.dailyChallenge).toEqual({ date: '2026-12-21', streak: 2, best: 2 });
+    // same-day claim first (before streak test) fails and leaves streak intact
+    expect(claimDaily(profile, '2026-12-21')).toMatchObject({ ok: false, streak: 0, best: 0 });
+    expect(profile.dailyChallenge).toEqual({ date: '2026-12-21', streak: 2, best: 2 });
+    // third consecutive day → streak 3, best 3 (month boundary)
+    const r2 = claimDaily(profile, '2026-12-22');
+    expect(r2).toMatchObject({ ok: true, streak: 3, best: 3 });
+    // skip a day → streak resets to 1, best keeps 3
+    const r3 = claimDaily(profile, '2026-12-24');
+    expect(r3).toMatchObject({ ok: true, streak: 1, best: 3 });
+    expect(profile.dailyChallenge).toEqual({ date: '2026-12-24', streak: 1, best: 3 });
+    // gap then consecutive run: 2026-12-31 → 2027-01-01 (year boundary) extends to 2
+    const p2 = { dailyChallenge: { date: '2026-12-30', streak: 4, best: 4 } };
+    expect(claimDaily(p2, '2026-12-31')).toMatchObject({ ok: true, streak: 5, best: 5 });
+    expect(claimDaily(p2, '2027-01-01')).toMatchObject({ ok: true, streak: 6, best: 6 });
+    expect(p2.dailyChallenge).toEqual({ date: '2027-01-01', streak: 6, best: 6 });
+    // leap day continuity: 2024-02-28 → 2024-02-29 → 2024-03-01
+    const p3 = { dailyChallenge: { date: '2024-02-28', streak: 1, best: 1 } };
+    expect(claimDaily(p3, '2024-02-29')).toMatchObject({ ok: true, streak: 2, best: 2 });
+    expect(claimDaily(p3, '2024-03-01')).toMatchObject({ ok: true, streak: 3, best: 3 });
+    // dirty stored streak / best are sanitised before computing
+    const p4 = { dailyChallenge: { date: '2026-12-21', streak: 'x', best: -5 } };
+    expect(claimDaily(p4, '2026-12-22')).toMatchObject({ ok: true, streak: 2, best: 2 });
+    const p5 = { dailyChallenge: { date: '2026-12-21', streak: 4.9, best: 9 } };
+    expect(claimDaily(p5, '2026-12-22')).toMatchObject({ ok: true, streak: 5, best: 9 });
+    // future stored date → considered a gap, streak resets to 1, best kept
+    const p6 = { dailyChallenge: { date: '2026-12-25', streak: 7, best: 7 } };
+    expect(claimDaily(p6, '2026-12-21')).toMatchObject({ ok: true, streak: 1, best: 7 });
+    expect(p6.dailyChallenge).toEqual({ date: '2026-12-21', streak: 1, best: 7 });
+  });
+
+  it('4.11 dailyStreak reports the live / carried / broken streak without mutating the profile', () => {
+    // today claimed → claimedToday true with today's streak
+    const today = { dailyChallenge: { date: '2026-12-21', streak: 3, best: 5 } };
+    expect(dailyStreak(today, '2026-12-21')).toEqual({ streak: 3, best: 5, claimedToday: true });
+    // yesterday claimed, today not yet → streak is carried (still alive), claimedToday false
+    expect(dailyStreak(today, '2026-12-22')).toEqual({ streak: 3, best: 5, claimedToday: false });
+    // day after tomorrow → broken (0), best retained
+    expect(dailyStreak(today, '2026-12-23')).toEqual({ streak: 0, best: 5, claimedToday: false });
+    // day before the stored date (future stored date / not yet started) → broken
+    expect(dailyStreak(today, '2026-12-20')).toEqual({ streak: 0, best: 5, claimedToday: false });
+    // legacy { date } → streak 1 / best 1
+    expect(dailyStreak({ dailyChallenge: { date: '2026-12-21' } }, '2026-12-21')).toEqual({ streak: 1, best: 1, claimedToday: true });
+    // best is raised to at least the stored streak
+    expect(dailyStreak({ dailyChallenge: { date: '2026-12-21', streak: 4, best: 2 } }, '2026-12-21')).toEqual({ streak: 4, best: 4, claimedToday: true });
+    // unstored/empty date, malformed profile or invalid dayKey → all zero/false
+    for (const p of [{ dailyChallenge: { date: '' } }, {}, null, undefined, 'x', [], { dailyChallenge: null }, { dailyChallenge: { date: 'bad' } }]) {
+      expect(dailyStreak(p, '2026-12-21')).toEqual({ streak: 0, best: 0, claimedToday: false });
+    }
+    for (const badKey of ['', 'bad', '2026-13-99', null, 42]) {
+      expect(dailyStreak(today, badKey)).toEqual({ streak: 0, best: 0, claimedToday: false });
+    }
+    // default dayKey = today
+    const nowKey = localDayKey();
+    const nowProfile = { dailyChallenge: { date: nowKey, streak: 2, best: 2 } };
+    expect(dailyStreak(nowProfile)).toEqual({ streak: 2, best: 2, claimedToday: true });
+    // read-only
+    const snap = JSON.parse(JSON.stringify(today));
+    dailyStreak(today, '2026-12-22');
+    expect(today).toEqual(snap);
   });
 });

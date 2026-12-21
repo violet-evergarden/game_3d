@@ -133,6 +133,9 @@ export const ACHIEVEMENTS = [
   // 4.10 daily stunt challenge
   A('st_daily1', 'stunt', '每日挑战', '完成 1 次每日特技挑战', 'dailyChallenge', 1, { coins: 80, xp: 50, icon: 'medal' }),
   A('st_daily7', 'stunt', '七日连胜', '累计完成 7 次每日特技挑战', 'dailyChallenge', 7, { coins: 260, xp: 200, sp: 1, icon: 'crown' }),
+  // 4.11 daily stunt challenge streaks (max consecutive days)
+  A('st_streak3', 'stunt', '连战连捷', '每日特技挑战连续完成 3 天', 'dailyStreak', 3, { metric: 'max', coins: 120, xp: 80, icon: 'medal' }),
+  A('st_streak7', 'stunt', '一周不辍', '每日特技挑战连续完成 7 天', 'dailyStreak', 7, { metric: 'max', coins: 300, xp: 220, sp: 1, icon: 'crown' }),
 
   /* ------------------------------ 休闲 fun (4.2) ----------------------------- */
   A('fun_ferris', 'fun', '云端眺望', '乘坐一次海滨嘉年华的摩天轮', 'ferrisRide', 1, { coins: 50, xp: 35, icon: 'trophy' }),

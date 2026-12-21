@@ -1,49 +1,49 @@
 {
  "baseline": {
-  "fps": 31.1,
-  "avgFrameMs": 32.1,
-  "p95ms": 47.5,
-  "calls": 427,
-  "tris": 1571704,
+  "fps": 34.9,
+  "avgFrameMs": 28.7,
+  "p95ms": 34.2,
+  "calls": 426,
+  "tris": 1565288,
   "particles": 0,
-  "heapMB": 116,
-  "geoms": 301,
+  "heapMB": 119,
+  "geoms": 300,
   "programs": 66,
   "cars": 5,
   "peds": 158,
   "policeCars": 2,
   "prof": {
    "cityLife": {
-    "avgMs": 0.05,
-    "maxMs": 0.2
+    "avgMs": 0.03,
+    "maxMs": 0.1
    },
    "npcSchedule": {
-    "avgMs": 0.1,
-    "maxMs": 0.6
+    "avgMs": 0.09,
+    "maxMs": 0.5
    },
    "pedestrians": {
-    "avgMs": 1.47,
-    "maxMs": 5.6
+    "avgMs": 0.96,
+    "maxMs": 5.3
    },
    "pelican": {
-    "avgMs": 0.25,
-    "maxMs": 0.5
+    "avgMs": 0.18,
+    "maxMs": 0.6
    },
    "traffic": {
     "avgMs": 0.07,
-    "maxMs": 0.7
+    "maxMs": 0.5
    },
    "spawn/vehicles": {
-    "avgMs": 0.38,
-    "maxMs": 3.6
+    "avgMs": 0.26,
+    "maxMs": 3
    },
    "police": {
-    "avgMs": 0.07,
-    "maxMs": 0.9
+    "avgMs": 0.06,
+    "maxMs": 0.5
    },
    "policeDispatch": {
     "avgMs": 0,
-    "maxMs": 0.1
+    "maxMs": 0
    },
    "events": {
     "avgMs": 0,
@@ -54,12 +54,12 @@
     "maxMs": 0.1
    },
    "races": {
-    "avgMs": 0,
+    "avgMs": 0.01,
     "maxMs": 0.1
    },
    "collectibles": {
     "avgMs": 0.02,
-    "maxMs": 0.2
+    "maxMs": 0.1
    },
    "achievements": {
     "avgMs": 0,
@@ -78,30 +78,30 @@
     "maxMs": 0.1
    },
    "_updatePlaying(total)": {
-    "avgMs": 1.13,
-    "maxMs": 4.2
+    "avgMs": 0.89,
+    "maxMs": 3.6
    },
    "effects": {
-    "avgMs": 0.02,
+    "avgMs": 0.01,
     "maxMs": 0.1
    },
    "render(cpu submit)": {
-    "avgMs": 27.61,
-    "maxMs": 56.9
+    "avgMs": 24.99,
+    "maxMs": 41.4
    }
   }
  },
  "spawn100": {
   "spawned": 100,
-  "spawnMs": 18.5,
-  "fps": 27,
-  "avgFrameMs": 37,
-  "p95ms": 48.6,
-  "calls": 462,
-  "tris": 1703104,
+  "spawnMs": 11,
+  "fps": 32,
+  "avgFrameMs": 31.3,
+  "p95ms": 47.1,
+  "calls": 461,
+  "tris": 1696688,
   "particles": 0,
-  "heapMB": 113,
-  "geoms": 307,
+  "heapMB": 105,
+  "geoms": 306,
   "programs": 66,
   "cars": 105,
   "peds": 158,
@@ -109,31 +109,31 @@
   "prof": {
    "cityLife": {
     "avgMs": 0.04,
-    "maxMs": 0.3
+    "maxMs": 0.5
    },
    "npcSchedule": {
-    "avgMs": 0.08,
+    "avgMs": 0.07,
     "maxMs": 0.5
    },
    "pedestrians": {
-    "avgMs": 1.66,
-    "maxMs": 4
+    "avgMs": 1.36,
+    "maxMs": 6.1
    },
    "pelican": {
-    "avgMs": 0.22,
-    "maxMs": 0.6
-   },
-   "traffic": {
-    "avgMs": 0.32,
+    "avgMs": 0.2,
     "maxMs": 0.7
    },
+   "traffic": {
+    "avgMs": 0.25,
+    "maxMs": 0.6
+   },
    "spawn/vehicles": {
-    "avgMs": 1.02,
-    "maxMs": 13
+    "avgMs": 0.75,
+    "maxMs": 8.3
    },
    "police": {
-    "avgMs": 0.06,
-    "maxMs": 0.3
+    "avgMs": 0.04,
+    "maxMs": 0.2
    },
    "policeDispatch": {
     "avgMs": 0,
@@ -145,57 +145,57 @@
    },
    "interactions": {
     "avgMs": 0,
-    "maxMs": 0
+    "maxMs": 0.1
    },
    "races": {
-    "avgMs": 0.01,
+    "avgMs": 0,
     "maxMs": 0.1
    },
    "collectibles": {
     "avgMs": 0.01,
-    "maxMs": 0.2
+    "maxMs": 0.1
    },
    "achievements": {
     "avgMs": 0,
     "maxMs": 0.1
    },
    "camera": {
-    "avgMs": 0.05,
+    "avgMs": 0.04,
     "maxMs": 0.2
    },
    "hud": {
     "avgMs": 0.02,
-    "maxMs": 0.2
+    "maxMs": 0.1
    },
    "missions": {
     "avgMs": 0,
     "maxMs": 0.1
    },
    "_updatePlaying(total)": {
-    "avgMs": 2.11,
-    "maxMs": 14.2
+    "avgMs": 1.6,
+    "maxMs": 9.2
    },
    "effects": {
     "avgMs": 0.01,
     "maxMs": 0.1
    },
    "render(cpu submit)": {
-    "avgMs": 30.69,
-    "maxMs": 52.3
+    "avgMs": 26.16,
+    "maxMs": 40.2
    }
   }
  },
  "vehicles100": {
   "spawned": 100,
-  "spawnMs": 18.5,
-  "fps": 27,
-  "avgFrameMs": 37,
-  "p95ms": 48.6,
-  "calls": 462,
-  "tris": 1703104,
+  "spawnMs": 11,
+  "fps": 32,
+  "avgFrameMs": 31.3,
+  "p95ms": 47.1,
+  "calls": 461,
+  "tris": 1696688,
   "particles": 0,
-  "heapMB": 113,
-  "geoms": 307,
+  "heapMB": 105,
+  "geoms": 306,
   "programs": 66,
   "cars": 105,
   "peds": 158,
@@ -203,31 +203,31 @@
   "prof": {
    "cityLife": {
     "avgMs": 0.04,
-    "maxMs": 0.3
+    "maxMs": 0.5
    },
    "npcSchedule": {
-    "avgMs": 0.08,
+    "avgMs": 0.07,
     "maxMs": 0.5
    },
    "pedestrians": {
-    "avgMs": 1.66,
-    "maxMs": 4
+    "avgMs": 1.36,
+    "maxMs": 6.1
    },
    "pelican": {
-    "avgMs": 0.22,
-    "maxMs": 0.6
-   },
-   "traffic": {
-    "avgMs": 0.32,
+    "avgMs": 0.2,
     "maxMs": 0.7
    },
+   "traffic": {
+    "avgMs": 0.25,
+    "maxMs": 0.6
+   },
    "spawn/vehicles": {
-    "avgMs": 1.02,
-    "maxMs": 13
+    "avgMs": 0.75,
+    "maxMs": 8.3
    },
    "police": {
-    "avgMs": 0.06,
-    "maxMs": 0.3
+    "avgMs": 0.04,
+    "maxMs": 0.2
    },
    "policeDispatch": {
     "avgMs": 0,
@@ -239,92 +239,92 @@
    },
    "interactions": {
     "avgMs": 0,
-    "maxMs": 0
+    "maxMs": 0.1
    },
    "races": {
-    "avgMs": 0.01,
+    "avgMs": 0,
     "maxMs": 0.1
    },
    "collectibles": {
     "avgMs": 0.01,
-    "maxMs": 0.2
+    "maxMs": 0.1
    },
    "achievements": {
     "avgMs": 0,
     "maxMs": 0.1
    },
    "camera": {
-    "avgMs": 0.05,
+    "avgMs": 0.04,
     "maxMs": 0.2
    },
    "hud": {
     "avgMs": 0.02,
-    "maxMs": 0.2
+    "maxMs": 0.1
    },
    "missions": {
     "avgMs": 0,
     "maxMs": 0.1
    },
    "_updatePlaying(total)": {
-    "avgMs": 2.11,
-    "maxMs": 14.2
+    "avgMs": 1.6,
+    "maxMs": 9.2
    },
    "effects": {
     "avgMs": 0.01,
     "maxMs": 0.1
    },
    "render(cpu submit)": {
-    "avgMs": 30.69,
-    "maxMs": 52.3
+    "avgMs": 26.16,
+    "maxMs": 40.2
    }
   }
  },
  "npcs200": {
   "totalDefined": 200,
-  "fps": 28.9,
-  "avgFrameMs": 34.7,
-  "p95ms": 49.6,
-  "calls": 415,
-  "tris": 1685718,
+  "fps": 32.8,
+  "avgFrameMs": 30.5,
+  "p95ms": 43.5,
+  "calls": 417,
+  "tris": 1687720,
   "particles": 0,
-  "heapMB": 122,
-  "geoms": 303,
+  "heapMB": 106,
+  "geoms": 305,
   "programs": 66,
   "cars": 5,
   "peds": 200,
   "policeCars": 2,
   "prof": {
    "cityLife": {
-    "avgMs": 0.04,
+    "avgMs": 0.03,
     "maxMs": 0.2
    },
    "npcSchedule": {
-    "avgMs": 0.11,
+    "avgMs": 0.09,
     "maxMs": 0.4
    },
    "pedestrians": {
-    "avgMs": 1.96,
-    "maxMs": 6.9
+    "avgMs": 1.48,
+    "maxMs": 3.8
    },
    "pelican": {
-    "avgMs": 0.22,
-    "maxMs": 0.6
+    "avgMs": 0.21,
+    "maxMs": 0.4
    },
    "traffic": {
-    "avgMs": 0.13,
-    "maxMs": 1.9
+    "avgMs": 0.08,
+    "maxMs": 0.6
    },
    "spawn/vehicles": {
-    "avgMs": 0.41,
-    "maxMs": 3.1
+    "avgMs": 0.31,
+    "maxMs": 3
    },
    "police": {
     "avgMs": 0.07,
-    "maxMs": 1.1
+    "maxMs": 1
    },
    "policeDispatch": {
     "avgMs": 0,
-    "maxMs": 0
+    "maxMs": 0.1
    },
    "events": {
     "avgMs": 0,
@@ -335,7 +335,7 @@
     "maxMs": 0
    },
    "races": {
-    "avgMs": 0,
+    "avgMs": 0.01,
     "maxMs": 0.1
    },
    "collectibles": {
@@ -351,7 +351,7 @@
     "maxMs": 0.2
    },
    "hud": {
-    "avgMs": 0.03,
+    "avgMs": 0.01,
     "maxMs": 0.1
    },
    "missions": {
@@ -359,69 +359,69 @@
     "maxMs": 0.1
    },
    "_updatePlaying(total)": {
-    "avgMs": 1.18,
-    "maxMs": 3.7
+    "avgMs": 1,
+    "maxMs": 3.5
    },
    "effects": {
-    "avgMs": 0.02,
-    "maxMs": 0.2
+    "avgMs": 0.01,
+    "maxMs": 0.1
    },
    "render(cpu submit)": {
-    "avgMs": 29.18,
-    "maxMs": 51.8
+    "avgMs": 26.1,
+    "maxMs": 52.9
    }
   }
  },
  "combinedWorst": {
-  "policeCars": 5,
-  "particles": 479,
+  "policeCars": 4,
+  "particles": 480,
   "lights": 6,
-  "fps": 39.1,
-  "avgFrameMs": 25.6,
-  "p95ms": 42.2,
-  "calls": 324,
-  "tris": 1392832,
-  "heapMB": 134,
-  "geoms": 328,
+  "fps": 41.9,
+  "avgFrameMs": 23.8,
+  "p95ms": 54,
+  "calls": 320,
+  "tris": 1392388,
+  "heapMB": 126,
+  "geoms": 329,
   "programs": 101,
   "cars": 105,
   "peds": 200,
   "prof": {
    "cityLife": {
     "avgMs": 0.04,
-    "maxMs": 0.2
+    "maxMs": 0.1
    },
    "npcSchedule": {
     "avgMs": 0.11,
-    "maxMs": 0.4
+    "maxMs": 0.7
    },
    "pedestrians": {
-    "avgMs": 1.44,
-    "maxMs": 8.5
+    "avgMs": 1.35,
+    "maxMs": 4.6
    },
    "pelican": {
-    "avgMs": 0.16,
-    "maxMs": 0.6
+    "avgMs": 0.17,
+    "maxMs": 0.5
    },
    "traffic": {
     "avgMs": 0.17,
-    "maxMs": 1
+    "maxMs": 0.5
    },
    "spawn/vehicles": {
-    "avgMs": 0.91,
-    "maxMs": 20.4
+    "avgMs": 0.65,
+    "maxMs": 1.6
    },
    "police": {
-    "avgMs": 0.11,
-    "maxMs": 0.7
+    "avgMs": 0.09,
+    "maxMs": 0.2
    },
    "policeDispatch": {
-    "avgMs": 0.01,
-    "maxMs": 1.1
+    "avgMs": 0,
+    "maxMs": 0.1
    },
    "events": {
     "avgMs": 0,
-    "maxMs": 0.1
+    "maxMs": 0
    },
    "interactions": {
     "avgMs": 0,
@@ -441,7 +441,7 @@
    },
    "camera": {
     "avgMs": 0.03,
-    "maxMs": 0.4
+    "maxMs": 0.1
    },
    "hud": {
     "avgMs": 0.02,
@@ -452,65 +452,65 @@
     "maxMs": 0.1
    },
    "_updatePlaying(total)": {
-    "avgMs": 1.74,
-    "maxMs": 21.1
+    "avgMs": 1.41,
+    "maxMs": 3
    },
    "effects": {
     "avgMs": 0.09,
-    "maxMs": 2.3
+    "maxMs": 0.7
    },
    "render(cpu submit)": {
-    "avgMs": 19.76,
-    "maxMs": 617.4
+    "avgMs": 18.33,
+    "maxMs": 572
    }
   }
  },
  "dynamic500": {
   "before": {
-   "fps": 30.7,
-   "avgFrameMs": 32.6,
-   "p95ms": 48.4,
-   "calls": 426,
-   "tris": 1564112,
+   "fps": 32.8,
+   "avgFrameMs": 30.5,
+   "p95ms": 45.4,
+   "calls": 423,
+   "tris": 1557784,
    "particles": 0,
-   "heapMB": 110,
-   "geoms": 302,
+   "heapMB": 128,
+   "geoms": 300,
    "programs": 66,
-   "cars": 2,
+   "cars": 1,
    "peds": 158,
    "policeCars": 2,
    "prof": {
     "cityLife": {
-     "avgMs": 0.05,
-     "maxMs": 0.3
+     "avgMs": 0.04,
+     "maxMs": 0.1
     },
     "npcSchedule": {
-     "avgMs": 0.1,
-     "maxMs": 0.9
+     "avgMs": 0.09,
+     "maxMs": 0.5
     },
     "pedestrians": {
-     "avgMs": 1.26,
-     "maxMs": 2.9
+     "avgMs": 1.24,
+     "maxMs": 2.3
     },
     "pelican": {
-     "avgMs": 0.27,
-     "maxMs": 1.1
+     "avgMs": 0.23,
+     "maxMs": 0.4
     },
     "traffic": {
-     "avgMs": 0.05,
+     "avgMs": 0.06,
      "maxMs": 0.2
     },
     "spawn/vehicles": {
-     "avgMs": 0.38,
-     "maxMs": 4.2
+     "avgMs": 0.27,
+     "maxMs": 4.1
     },
     "police": {
-     "avgMs": 0.09,
-     "maxMs": 1.1
+     "avgMs": 0.11,
+     "maxMs": 2.3
     },
     "policeDispatch": {
      "avgMs": 0,
-     "maxMs": 0.1
+     "maxMs": 0
     },
     "events": {
      "avgMs": 0,
@@ -525,11 +525,11 @@
      "maxMs": 0.1
     },
     "collectibles": {
-     "avgMs": 0.02,
-     "maxMs": 0.2
+     "avgMs": 0.01,
+     "maxMs": 0.1
     },
     "achievements": {
-     "avgMs": 0,
+     "avgMs": 0.01,
      "maxMs": 0.1
     },
     "camera": {
@@ -537,36 +537,36 @@
      "maxMs": 0.2
     },
     "hud": {
-     "avgMs": 0.03,
-     "maxMs": 0.2
+     "avgMs": 0.02,
+     "maxMs": 0.1
     },
     "missions": {
      "avgMs": 0,
      "maxMs": 0.1
     },
     "_updatePlaying(total)": {
-     "avgMs": 1.17,
+     "avgMs": 1.04,
      "maxMs": 4.9
     },
     "effects": {
-     "avgMs": 0.02,
-     "maxMs": 0.1
+     "avgMs": 0.01,
+     "maxMs": 0.2
     },
     "render(cpu submit)": {
-     "avgMs": 27.74,
-     "maxMs": 58.7
+     "avgMs": 26.11,
+     "maxMs": 56.3
     }
    }
   },
   "mesh500": {
-   "fps": 28.6,
-   "avgFrameMs": 35,
-   "p95ms": 48.8,
-   "calls": 573,
-   "tris": 1578096,
+   "fps": 31.1,
+   "avgFrameMs": 32.2,
+   "p95ms": 49.4,
+   "calls": 572,
+   "tris": 1583464,
    "particles": 0,
-   "heapMB": 115,
-   "geoms": 304,
+   "heapMB": 123,
+   "geoms": 305,
    "programs": 66,
    "cars": 8,
    "peds": 158,
@@ -574,30 +574,30 @@
    "prof": {
     "cityLife": {
      "avgMs": 0.04,
-     "maxMs": 0.1
+     "maxMs": 0.4
     },
     "npcSchedule": {
-     "avgMs": 0.1,
-     "maxMs": 0.3
+     "avgMs": 0.09,
+     "maxMs": 0.2
     },
     "pedestrians": {
-     "avgMs": 1.67,
-     "maxMs": 4.2
+     "avgMs": 1.49,
+     "maxMs": 2.8
     },
     "pelican": {
-     "avgMs": 0.24,
-     "maxMs": 0.5
+     "avgMs": 0.21,
+     "maxMs": 0.4
     },
     "traffic": {
      "avgMs": 0.1,
-     "maxMs": 0.2
+     "maxMs": 0.6
     },
     "spawn/vehicles": {
-     "avgMs": 0.46,
-     "maxMs": 2.6
+     "avgMs": 0.32,
+     "maxMs": 1.5
     },
     "police": {
-     "avgMs": 0.06,
+     "avgMs": 0.07,
      "maxMs": 0.2
     },
     "policeDispatch": {
@@ -606,18 +606,18 @@
     },
     "events": {
      "avgMs": 0,
-     "maxMs": 0
+     "maxMs": 0.1
     },
     "interactions": {
      "avgMs": 0,
-     "maxMs": 0.1
+     "maxMs": 0
     },
     "races": {
      "avgMs": 0,
-     "maxMs": 0.1
+     "maxMs": 0
     },
     "collectibles": {
-     "avgMs": 0.02,
+     "avgMs": 0.01,
      "maxMs": 0.1
     },
     "achievements": {
@@ -625,72 +625,72 @@
      "maxMs": 0.1
     },
     "camera": {
-     "avgMs": 0.05,
+     "avgMs": 0.04,
      "maxMs": 0.2
     },
     "hud": {
-     "avgMs": 0.03,
-     "maxMs": 0.1
+     "avgMs": 0.02,
+     "maxMs": 0.2
     },
     "missions": {
-     "avgMs": 0.01,
+     "avgMs": 0,
      "maxMs": 0.1
     },
     "_updatePlaying(total)": {
-     "avgMs": 1.26,
-     "maxMs": 3.3
+     "avgMs": 1.04,
+     "maxMs": 2.4
     },
     "effects": {
-     "avgMs": 0.02,
+     "avgMs": 0.01,
      "maxMs": 0.1
     },
     "render(cpu submit)": {
-     "avgMs": 29.75,
-     "maxMs": 44.2
+     "avgMs": 27.28,
+     "maxMs": 45.2
     }
    }
   },
   "inst500": {
-   "fps": 29.9,
-   "avgFrameMs": 33.5,
-   "p95ms": 49,
-   "calls": 437,
-   "tris": 1614664,
+   "fps": 31.1,
+   "avgFrameMs": 32.2,
+   "p95ms": 47.9,
+   "calls": 439,
+   "tris": 1610258,
    "particles": 0,
-   "heapMB": 109,
-   "geoms": 306,
+   "heapMB": 118,
+   "geoms": 312,
    "programs": 66,
-   "cars": 15,
+   "cars": 13,
    "peds": 158,
    "policeCars": 2,
    "prof": {
     "cityLife": {
-     "avgMs": 0.03,
+     "avgMs": 0.04,
      "maxMs": 0.2
     },
     "npcSchedule": {
-     "avgMs": 0.09,
-     "maxMs": 0.5
+     "avgMs": 0.11,
+     "maxMs": 0.9
     },
     "pedestrians": {
-     "avgMs": 1.68,
-     "maxMs": 3.5
+     "avgMs": 1.78,
+     "maxMs": 4.7
     },
     "pelican": {
-     "avgMs": 0.22,
+     "avgMs": 0.21,
      "maxMs": 0.5
     },
     "traffic": {
-     "avgMs": 0.12,
-     "maxMs": 0.4
+     "avgMs": 0.11,
+     "maxMs": 0.3
     },
     "spawn/vehicles": {
-     "avgMs": 0.46,
-     "maxMs": 2.7
+     "avgMs": 0.35,
+     "maxMs": 1.6
     },
     "police": {
-     "avgMs": 0.05,
-     "maxMs": 0.2
+     "avgMs": 0.03,
+     "maxMs": 0.1
     },
     "policeDispatch": {
      "avgMs": 0,
@@ -702,89 +702,89 @@
     },
     "interactions": {
      "avgMs": 0,
-     "maxMs": 0
+     "maxMs": 0.1
     },
     "races": {
-     "avgMs": 0.01,
+     "avgMs": 0,
      "maxMs": 0.1
     },
     "collectibles": {
-     "avgMs": 0.01,
+     "avgMs": 0.02,
      "maxMs": 0.1
     },
     "achievements": {
-     "avgMs": 0,
+     "avgMs": 0.01,
      "maxMs": 0.1
     },
     "camera": {
-     "avgMs": 0.03,
-     "maxMs": 0.2
+     "avgMs": 0.04,
+     "maxMs": 0.5
     },
     "hud": {
-     "avgMs": 0.02,
-     "maxMs": 0.2
+     "avgMs": 0.03,
+     "maxMs": 0.1
     },
     "missions": {
      "avgMs": 0,
-     "maxMs": 0.1
+     "maxMs": 0
     },
     "_updatePlaying(total)": {
-     "avgMs": 1.15,
-     "maxMs": 3.4
+     "avgMs": 1.07,
+     "maxMs": 2.3
     },
     "effects": {
-     "avgMs": 0.02,
+     "avgMs": 0.01,
      "maxMs": 0.1
     },
     "render(cpu submit)": {
-     "avgMs": 28.08,
-     "maxMs": 40.2
+     "avgMs": 26.94,
+     "maxMs": 47.6
     }
    }
   }
  },
  "policeChase": {
-  "activePolice": 5,
-  "fps": 25.3,
-  "avgFrameMs": 39.6,
-  "p95ms": 55.6,
-  "calls": 409,
-  "tris": 1609578,
-  "particles": 172,
-  "heapMB": 109,
-  "geoms": 326,
+  "activePolice": 4,
+  "fps": 31,
+  "avgFrameMs": 32.3,
+  "p95ms": 74.5,
+  "calls": 410,
+  "tris": 1646616,
+  "particles": 219,
+  "heapMB": 110,
+  "geoms": 335,
   "programs": 69,
-  "cars": 13,
+  "cars": 19,
   "peds": 158,
-  "policeCars": 5,
+  "policeCars": 4,
   "prof": {
    "cityLife": {
-    "avgMs": 0.06,
-    "maxMs": 0.3
+    "avgMs": 0.05,
+    "maxMs": 0.4
    },
    "npcSchedule": {
-    "avgMs": 0.12,
-    "maxMs": 0.9
+    "avgMs": 0.08,
+    "maxMs": 0.7
    },
    "pedestrians": {
-    "avgMs": 2.96,
-    "maxMs": 19.5
+    "avgMs": 0.82,
+    "maxMs": 3.5
    },
    "pelican": {
-    "avgMs": 0.3,
-    "maxMs": 1.3
-   },
-   "traffic": {
-    "avgMs": 0.15,
+    "avgMs": 0.23,
     "maxMs": 0.5
    },
+   "traffic": {
+    "avgMs": 0.13,
+    "maxMs": 0.4
+   },
    "spawn/vehicles": {
-    "avgMs": 0.98,
-    "maxMs": 13.5
+    "avgMs": 0.39,
+    "maxMs": 1.1
    },
    "police": {
-    "avgMs": 0.17,
-    "maxMs": 1.8
+    "avgMs": 0.12,
+    "maxMs": 0.6
    },
    "policeDispatch": {
     "avgMs": 0,
@@ -792,91 +792,184 @@
    },
    "events": {
     "avgMs": 0,
-    "maxMs": 0.1
+    "maxMs": 0
    },
    "interactions": {
     "avgMs": 0,
-    "maxMs": 0.1
+    "maxMs": 0
    },
    "races": {
-    "avgMs": 0.01,
-    "maxMs": 0.1
-   },
-   "collectibles": {
-    "avgMs": 0.03,
-    "maxMs": 0.3
-   },
-   "achievements": {
     "avgMs": 0,
     "maxMs": 0.1
    },
+   "collectibles": {
+    "avgMs": 0.01,
+    "maxMs": 0.1
+   },
+   "achievements": {
+    "avgMs": 0.01,
+    "maxMs": 0.1
+   },
    "camera": {
-    "avgMs": 0.08,
-    "maxMs": 0.7
+    "avgMs": 0.04,
+    "maxMs": 0.2
    },
    "hud": {
-    "avgMs": 0.04,
-    "maxMs": 0.5
+    "avgMs": 0.03,
+    "maxMs": 0.1
    },
    "missions": {
     "avgMs": 0,
     "maxMs": 0.1
    },
    "_updatePlaying(total)": {
-    "avgMs": 2.21,
-    "maxMs": 14.7
+    "avgMs": 1.21,
+    "maxMs": 2.7
    },
    "effects": {
-    "avgMs": 0.17,
-    "maxMs": 3.6
+    "avgMs": 0.04,
+    "maxMs": 0.1
    },
    "render(cpu submit)": {
-    "avgMs": 30.37,
-    "maxMs": 80.1
+    "avgMs": 27.01,
+    "maxMs": 70.8
    }
   }
  },
  "policeChaseAfter": {
-  "fps": 28.3,
-  "avgFrameMs": 35.3,
-  "p95ms": 48.6,
-  "calls": 400,
-  "tris": 1600402,
-  "particles": 0,
-  "heapMB": 110,
-  "geoms": 326,
+  "fps": 27.6,
+  "avgFrameMs": 36.2,
+  "p95ms": 59.8,
+  "calls": 399,
+  "tris": 1611832,
+  "particles": 40,
+  "heapMB": 109,
+  "geoms": 335,
   "programs": 69,
-  "cars": 19,
+  "cars": 20,
   "peds": 158,
   "policeCars": 1,
   "prof": {
    "cityLife": {
-    "avgMs": 0.06,
-    "maxMs": 0.3
+    "avgMs": 0.05,
+    "maxMs": 0.2
    },
    "npcSchedule": {
-    "avgMs": 0.09,
-    "maxMs": 0.4
+    "avgMs": 0.08,
+    "maxMs": 0.2
    },
    "pedestrians": {
-    "avgMs": 1.12,
-    "maxMs": 2.3
+    "avgMs": 0.73,
+    "maxMs": 1.3
    },
    "pelican": {
-    "avgMs": 0.2,
+    "avgMs": 0.22,
     "maxMs": 0.5
    },
    "traffic": {
-    "avgMs": 0.17,
-    "maxMs": 1.2
+    "avgMs": 0.12,
+    "maxMs": 0.5
    },
    "spawn/vehicles": {
-    "avgMs": 0.57,
-    "maxMs": 2.9
+    "avgMs": 0.39,
+    "maxMs": 0.7
    },
    "police": {
+    "avgMs": 0.06,
+    "maxMs": 0.3
+   },
+   "policeDispatch": {
+    "avgMs": 0,
+    "maxMs": 0.1
+   },
+   "events": {
+    "avgMs": 0,
+    "maxMs": 0
+   },
+   "interactions": {
+    "avgMs": 0,
+    "maxMs": 0
+   },
+   "races": {
+    "avgMs": 0,
+    "maxMs": 0.1
+   },
+   "collectibles": {
+    "avgMs": 0.02,
+    "maxMs": 0.1
+   },
+   "achievements": {
+    "avgMs": 0.01,
+    "maxMs": 0.2
+   },
+   "camera": {
+    "avgMs": 0.02,
+    "maxMs": 0.1
+   },
+   "hud": {
+    "avgMs": 0.02,
+    "maxMs": 0.1
+   },
+   "missions": {
+    "avgMs": 0,
+    "maxMs": 0.1
+   },
+   "_updatePlaying(total)": {
+    "avgMs": 1.13,
+    "maxMs": 1.9
+   },
+   "effects": {
+    "avgMs": 0.04,
+    "maxMs": 0.1
+   },
+   "render(cpu submit)": {
+    "avgMs": 32.04,
+    "maxMs": 64.7
+   }
+  }
+ },
+ "particlesMax": {
+  "limit": 480,
+  "fps": 29.8,
+  "avgFrameMs": 33.5,
+  "p95ms": 50.3,
+  "calls": 403,
+  "tris": 1618468,
+  "particles": 480,
+  "heapMB": 129,
+  "geoms": 335,
+  "programs": 69,
+  "cars": 22,
+  "peds": 158,
+  "policeCars": 3,
+  "prof": {
+   "cityLife": {
     "avgMs": 0.05,
+    "maxMs": 0.2
+   },
+   "npcSchedule": {
+    "avgMs": 0.08,
+    "maxMs": 0.2
+   },
+   "pedestrians": {
+    "avgMs": 0.56,
+    "maxMs": 1
+   },
+   "pelican": {
+    "avgMs": 0.24,
+    "maxMs": 1.1
+   },
+   "traffic": {
+    "avgMs": 0.12,
     "maxMs": 0.4
+   },
+   "spawn/vehicles": {
+    "avgMs": 0.38,
+    "maxMs": 1.5
+   },
+   "police": {
+    "avgMs": 0.06,
+    "maxMs": 0.6
    },
    "policeDispatch": {
     "avgMs": 0,
@@ -887,15 +980,15 @@
     "maxMs": 0.1
    },
    "interactions": {
-    "avgMs": 0.01,
-    "maxMs": 0.1
+    "avgMs": 0,
+    "maxMs": 0
    },
    "races": {
     "avgMs": 0,
     "maxMs": 0.1
    },
    "collectibles": {
-    "avgMs": 0.01,
+    "avgMs": 0.03,
     "maxMs": 0.1
    },
    "achievements": {
@@ -908,165 +1001,72 @@
    },
    "hud": {
     "avgMs": 0.02,
-    "maxMs": 0.2
-   },
-   "missions": {
-    "avgMs": 0.01,
     "maxMs": 0.1
-   },
-   "_updatePlaying(total)": {
-    "avgMs": 1.36,
-    "maxMs": 3.6
-   },
-   "effects": {
-    "avgMs": 0.05,
-    "maxMs": 0.2
-   },
-   "render(cpu submit)": {
-    "avgMs": 30.73,
-    "maxMs": 47.1
-   }
-  }
- },
- "particlesMax": {
-  "limit": 480,
-  "fps": 27.4,
-  "avgFrameMs": 36.6,
-  "p95ms": 50.2,
-  "calls": 403,
-  "tris": 1607042,
-  "particles": 480,
-  "heapMB": 104,
-  "geoms": 326,
-  "programs": 69,
-  "cars": 21,
-  "peds": 158,
-  "policeCars": 3,
-  "prof": {
-   "cityLife": {
-    "avgMs": 0.06,
-    "maxMs": 0.6
-   },
-   "npcSchedule": {
-    "avgMs": 0.09,
-    "maxMs": 0.2
-   },
-   "pedestrians": {
-    "avgMs": 0.78,
-    "maxMs": 1.6
-   },
-   "pelican": {
-    "avgMs": 0.23,
-    "maxMs": 0.9
-   },
-   "traffic": {
-    "avgMs": 0.1,
-    "maxMs": 0.7
-   },
-   "spawn/vehicles": {
-    "avgMs": 0.53,
-    "maxMs": 2.5
-   },
-   "police": {
-    "avgMs": 0.06,
-    "maxMs": 0.4
-   },
-   "policeDispatch": {
-    "avgMs": 0,
-    "maxMs": 0.1
-   },
-   "events": {
-    "avgMs": 0.01,
-    "maxMs": 0.4
-   },
-   "interactions": {
-    "avgMs": 0,
-    "maxMs": 0
-   },
-   "races": {
-    "avgMs": 0,
-    "maxMs": 0
-   },
-   "collectibles": {
-    "avgMs": 0.01,
-    "maxMs": 0.1
-   },
-   "achievements": {
-    "avgMs": 0,
-    "maxMs": 0.1
-   },
-   "camera": {
-    "avgMs": 0.04,
-    "maxMs": 0.1
-   },
-   "hud": {
-    "avgMs": 0.04,
-    "maxMs": 0.2
    },
    "missions": {
     "avgMs": 0,
-    "maxMs": 0.1
+    "maxMs": 0
    },
    "_updatePlaying(total)": {
-    "avgMs": 1.27,
-    "maxMs": 3.4
+    "avgMs": 1.15,
+    "maxMs": 2.2
    },
    "effects": {
-    "avgMs": 0.09,
+    "avgMs": 0.08,
     "maxMs": 0.2
    },
    "render(cpu submit)": {
-    "avgMs": 31.21,
-    "maxMs": 54.7
+    "avgMs": 29.39,
+    "maxMs": 50.1
    }
   }
  },
  "lights": {
   "before": {
-   "fps": 26.7,
-   "avgFrameMs": 37.4,
-   "p95ms": 48.5,
+   "fps": 30.5,
+   "avgFrameMs": 32.8,
+   "p95ms": 48.8,
    "calls": 402,
-   "tris": 1608970,
-   "particles": 194,
-   "heapMB": 108,
-   "geoms": 327,
+   "tris": 1616524,
+   "particles": 190,
+   "heapMB": 129,
+   "geoms": 335,
    "programs": 69,
-   "cars": 24,
+   "cars": 25,
    "peds": 158,
    "policeCars": 3,
    "prof": {
     "cityLife": {
-     "avgMs": 0.04,
-     "maxMs": 0.1
+     "avgMs": 0.06,
+     "maxMs": 0.3
     },
     "npcSchedule": {
-     "avgMs": 0.1,
-     "maxMs": 0.6
+     "avgMs": 0.07,
+     "maxMs": 0.2
     },
     "pedestrians": {
-     "avgMs": 1.21,
-     "maxMs": 7.8
+     "avgMs": 0.98,
+     "maxMs": 2.3
     },
     "pelican": {
-     "avgMs": 0.23,
-     "maxMs": 0.9
+     "avgMs": 0.19,
+     "maxMs": 0.5
     },
     "traffic": {
      "avgMs": 0.14,
      "maxMs": 0.3
     },
     "spawn/vehicles": {
-     "avgMs": 0.53,
-     "maxMs": 2.5
+     "avgMs": 0.4,
+     "maxMs": 0.9
     },
     "police": {
-     "avgMs": 0.07,
-     "maxMs": 0.2
+     "avgMs": 0.04,
+     "maxMs": 0.1
     },
     "policeDispatch": {
      "avgMs": 0,
-     "maxMs": 0.1
+     "maxMs": 0
     },
     "events": {
      "avgMs": 0,
@@ -1077,7 +1077,7 @@
      "maxMs": 0
     },
     "races": {
-     "avgMs": 0.01,
+     "avgMs": 0,
      "maxMs": 0.1
     },
     "collectibles": {
@@ -1085,15 +1085,15 @@
      "maxMs": 0.1
     },
     "achievements": {
-     "avgMs": 0.01,
+     "avgMs": 0,
      "maxMs": 0.1
     },
     "camera": {
-     "avgMs": 0.04,
+     "avgMs": 0.03,
      "maxMs": 0.1
     },
     "hud": {
-     "avgMs": 0.01,
+     "avgMs": 0.02,
      "maxMs": 0.1
     },
     "missions": {
@@ -1101,56 +1101,56 @@
      "maxMs": 0.1
     },
     "_updatePlaying(total)": {
-     "avgMs": 1.31,
-     "maxMs": 3
+     "avgMs": 1.09,
+     "maxMs": 1.6
     },
     "effects": {
      "avgMs": 0.04,
-     "maxMs": 0.3
+     "maxMs": 0.2
     },
     "render(cpu submit)": {
-     "avgMs": 32.97,
-     "maxMs": 73.8
+     "avgMs": 28.72,
+     "maxMs": 63.2
     }
    }
   },
   "lights6": {
-   "fps": 28.6,
-   "avgFrameMs": 35,
-   "p95ms": 50.8,
-   "calls": 402,
-   "tris": 1608970,
+   "fps": 30.5,
+   "avgFrameMs": 32.8,
+   "p95ms": 48.9,
+   "calls": 407,
+   "tris": 1618150,
    "particles": 0,
-   "heapMB": 114,
-   "geoms": 327,
+   "heapMB": 136,
+   "geoms": 338,
    "programs": 69,
-   "cars": 26,
+   "cars": 28,
    "peds": 158,
    "policeCars": 3,
    "prof": {
     "cityLife": {
-     "avgMs": 0.06,
-     "maxMs": 0.3
+     "avgMs": 0.03,
+     "maxMs": 0.1
     },
     "npcSchedule": {
-     "avgMs": 0.08,
-     "maxMs": 0.3
+     "avgMs": 0.09,
+     "maxMs": 0.2
     },
     "pedestrians": {
-     "avgMs": 0.99,
-     "maxMs": 1.9
+     "avgMs": 0.88,
+     "maxMs": 1.8
     },
     "pelican": {
-     "avgMs": 0.23,
-     "maxMs": 0.9
+     "avgMs": 0.17,
+     "maxMs": 0.4
     },
     "traffic": {
-     "avgMs": 0.11,
+     "avgMs": 0.12,
      "maxMs": 0.3
     },
     "spawn/vehicles": {
-     "avgMs": 0.48,
-     "maxMs": 1.8
+     "avgMs": 0.39,
+     "maxMs": 2.4
     },
     "police": {
      "avgMs": 0.05,
@@ -1158,22 +1158,114 @@
     },
     "policeDispatch": {
      "avgMs": 0,
-     "maxMs": 0
+     "maxMs": 0.1
     },
     "events": {
-     "avgMs": 0,
+     "avgMs": 0.01,
      "maxMs": 0.1
     },
     "interactions": {
      "avgMs": 0,
+     "maxMs": 0.1
+    },
+    "races": {
+     "avgMs": 0,
      "maxMs": 0
+    },
+    "collectibles": {
+     "avgMs": 0.01,
+     "maxMs": 0.1
+    },
+    "achievements": {
+     "avgMs": 0.01,
+     "maxMs": 0.1
+    },
+    "camera": {
+     "avgMs": 0.03,
+     "maxMs": 0.1
+    },
+    "hud": {
+     "avgMs": 0.03,
+     "maxMs": 0.1
+    },
+    "missions": {
+     "avgMs": 0,
+     "maxMs": 0.1
+    },
+    "_updatePlaying(total)": {
+     "avgMs": 1.04,
+     "maxMs": 3
+    },
+    "effects": {
+     "avgMs": 0.03,
+     "maxMs": 0.1
+    },
+    "render(cpu submit)": {
+     "avgMs": 29.01,
+     "maxMs": 45
+    }
+   }
+  },
+  "lights12": {
+   "fps": 29.2,
+   "avgFrameMs": 34.3,
+   "p95ms": 49.4,
+   "calls": 405,
+   "tris": 1618146,
+   "particles": 0,
+   "heapMB": 135,
+   "geoms": 338,
+   "programs": 69,
+   "cars": 28,
+   "peds": 158,
+   "policeCars": 4,
+   "prof": {
+    "cityLife": {
+     "avgMs": 0.04,
+     "maxMs": 0.1
+    },
+    "npcSchedule": {
+     "avgMs": 0.08,
+     "maxMs": 0.3
+    },
+    "pedestrians": {
+     "avgMs": 0.67,
+     "maxMs": 1.7
+    },
+    "pelican": {
+     "avgMs": 0.21,
+     "maxMs": 0.8
+    },
+    "traffic": {
+     "avgMs": 0.12,
+     "maxMs": 0.3
+    },
+    "spawn/vehicles": {
+     "avgMs": 0.38,
+     "maxMs": 1
+    },
+    "police": {
+     "avgMs": 0.04,
+     "maxMs": 0.1
+    },
+    "policeDispatch": {
+     "avgMs": 0,
+     "maxMs": 0
+    },
+    "events": {
+     "avgMs": 0,
+     "maxMs": 0
+    },
+    "interactions": {
+     "avgMs": 0,
+     "maxMs": 0.1
     },
     "races": {
      "avgMs": 0,
      "maxMs": 0.1
     },
     "collectibles": {
-     "avgMs": 0.03,
+     "avgMs": 0.02,
      "maxMs": 0.1
     },
     "achievements": {
@@ -1181,8 +1273,8 @@
      "maxMs": 0.1
     },
     "camera": {
-     "avgMs": 0.04,
-     "maxMs": 0.2
+     "avgMs": 0.03,
+     "maxMs": 0.1
     },
     "hud": {
      "avgMs": 0.02,
@@ -1193,120 +1285,28 @@
      "maxMs": 0.1
     },
     "_updatePlaying(total)": {
-     "avgMs": 1.25,
-     "maxMs": 2.4
+     "avgMs": 1.07,
+     "maxMs": 1.6
     },
     "effects": {
      "avgMs": 0.03,
      "maxMs": 0.2
     },
     "render(cpu submit)": {
-     "avgMs": 30.75,
-     "maxMs": 51.2
-    }
-   }
-  },
-  "lights12": {
-   "fps": 28.5,
-   "avgFrameMs": 35.1,
-   "p95ms": 49,
-   "calls": 401,
-   "tris": 1595546,
-   "particles": 0,
-   "heapMB": 118,
-   "geoms": 327,
-   "programs": 69,
-   "cars": 28,
-   "peds": 158,
-   "policeCars": 4,
-   "prof": {
-    "cityLife": {
-     "avgMs": 0.04,
-     "maxMs": 0.5
-    },
-    "npcSchedule": {
-     "avgMs": 0.12,
-     "maxMs": 0.8
-    },
-    "pedestrians": {
-     "avgMs": 0.65,
-     "maxMs": 1.5
-    },
-    "pelican": {
-     "avgMs": 0.23,
-     "maxMs": 0.8
-    },
-    "traffic": {
-     "avgMs": 0.09,
-     "maxMs": 0.2
-    },
-    "spawn/vehicles": {
-     "avgMs": 0.47,
-     "maxMs": 0.9
-    },
-    "police": {
-     "avgMs": 0.08,
-     "maxMs": 0.4
-    },
-    "policeDispatch": {
-     "avgMs": 0,
-     "maxMs": 0.1
-    },
-    "events": {
-     "avgMs": 0,
-     "maxMs": 0.1
-    },
-    "interactions": {
-     "avgMs": 0,
-     "maxMs": 0
-    },
-    "races": {
-     "avgMs": 0.01,
-     "maxMs": 0.1
-    },
-    "collectibles": {
-     "avgMs": 0.01,
-     "maxMs": 0.1
-    },
-    "achievements": {
-     "avgMs": 0,
-     "maxMs": 0.1
-    },
-    "camera": {
-     "avgMs": 0.04,
-     "maxMs": 0.2
-    },
-    "hud": {
-     "avgMs": 0.03,
-     "maxMs": 0.2
-    },
-    "missions": {
-     "avgMs": 0,
-     "maxMs": 0.1
-    },
-    "_updatePlaying(total)": {
-     "avgMs": 1.25,
-     "maxMs": 2.1
-    },
-    "effects": {
-     "avgMs": 0.04,
-     "maxMs": 0.2
-    },
-    "render(cpu submit)": {
-     "avgMs": 31.11,
-     "maxMs": 43.7
+     "avgMs": 30.28,
+     "maxMs": 46
     }
    }
   },
   "after": {
-   "fps": 30.9,
-   "avgFrameMs": 32.3,
-   "p95ms": 47.1,
-   "calls": 401,
-   "tris": 1595546,
+   "fps": 30.6,
+   "avgFrameMs": 32.7,
+   "p95ms": 50.4,
+   "calls": 406,
+   "tris": 1613026,
    "particles": 0,
-   "heapMB": 106,
-   "geoms": 327,
+   "heapMB": 127,
+   "geoms": 338,
    "programs": 69,
    "cars": 28,
    "peds": 158,
@@ -1314,31 +1314,31 @@
    "prof": {
     "cityLife": {
      "avgMs": 0.03,
-     "maxMs": 0.1
+     "maxMs": 0.2
     },
     "npcSchedule": {
-     "avgMs": 0.07,
-     "maxMs": 0.4
-    },
-    "pedestrians": {
-     "avgMs": 0.66,
-     "maxMs": 1.1
-    },
-    "pelican": {
-     "avgMs": 0.2,
+     "avgMs": 0.08,
      "maxMs": 0.5
     },
+    "pedestrians": {
+     "avgMs": 0.62,
+     "maxMs": 0.9
+    },
+    "pelican": {
+     "avgMs": 0.18,
+     "maxMs": 0.3
+    },
     "traffic": {
-     "avgMs": 0.06,
+     "avgMs": 0.08,
      "maxMs": 0.2
     },
     "spawn/vehicles": {
-     "avgMs": 0.47,
-     "maxMs": 0.8
+     "avgMs": 0.33,
+     "maxMs": 0.5
     },
     "police": {
      "avgMs": 0.06,
-     "maxMs": 0.1
+     "maxMs": 0.3
     },
     "policeDispatch": {
      "avgMs": 0,
@@ -1346,18 +1346,18 @@
     },
     "events": {
      "avgMs": 0,
-     "maxMs": 0.1
+     "maxMs": 0
     },
     "interactions": {
      "avgMs": 0,
      "maxMs": 0
     },
     "races": {
-     "avgMs": 0.01,
-     "maxMs": 0.1
+     "avgMs": 0,
+     "maxMs": 0
     },
     "collectibles": {
-     "avgMs": 0.01,
+     "avgMs": 0.02,
      "maxMs": 0.1
     },
     "achievements": {
@@ -1365,11 +1365,11 @@
      "maxMs": 0.1
     },
     "camera": {
-     "avgMs": 0.04,
+     "avgMs": 0.02,
      "maxMs": 0.1
     },
     "hud": {
-     "avgMs": 0.03,
+     "avgMs": 0.01,
      "maxMs": 0.1
     },
     "missions": {
@@ -1377,16 +1377,16 @@
      "maxMs": 0
     },
     "_updatePlaying(total)": {
-     "avgMs": 1.16,
-     "maxMs": 1.9
+     "avgMs": 0.9,
+     "maxMs": 1.4
     },
     "effects": {
      "avgMs": 0.04,
      "maxMs": 0.1
     },
     "render(cpu submit)": {
-     "avgMs": 28.94,
-     "maxMs": 40.5
+     "avgMs": 29.18,
+     "maxMs": 45
     }
    }
   }

@@ -73,13 +73,14 @@ import { RING_TOSS, RingTossRound } from './RingToss.js';
 import { PROJECTILE, slingshotShot, stepShot, shotHits } from './Projectiles.js';
 import { BOOMERANG, throwBoomerang, stepBoomerang, boomerangHits } from './Boomerang.js';
 import { weaponDef, ownedWeaponIds, cycleWeapon, resolveWeaponStats } from './Weapons.js';
-import { createWantedSearchState, resetWantedSearchState, updateWantedSearchState, canEscapeWanted } from './WantedSearch.js';
+import { createWantedSearchState } from './WantedSearch.js';
 import { ChaptersManager } from './Chapters.js';
 import { WaypointSystem, radarRangeForMode } from './WaypointSystem.js';
 import { applyDamage, grantShield, secondWindRevive, tickHealth } from './Health.js';
 import { SaveSystem } from './SaveSystem.js';
 import { buildHudState } from './HudState.js';
 import { RideSystem } from './RideSystem.js';
+import { WantedSystem } from './WantedSystem.js';
 import { dailyStatus, claimDaily, localDayKey } from './DailyChallenge.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
 import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
@@ -244,6 +245,7 @@ export class Game {
     this.lastHitCause = 'crash';
     this._carHitCd = new Map();
     this._lastHeatToastT = -9;
+    this.wanted = new WantedSystem(this);
     this.lastAttackT = -9;
     this.lastHappyT = -9;
     this.stats = loadStats();
@@ -1469,6 +1471,7 @@ export class Game {
         this.addXp(claim.bonusXp, 'stunt');
         st.dailyChallenges = (st.dailyChallenges || 0) + 1;
         this.achievements?.notify?.('dailyChallenge', 1);
+        this.achievements?.notify?.('dailyStreak', claim.streak || 1);
       }
     }
     this.economy.save();
@@ -1484,7 +1487,7 @@ export class Game {
       this.effects?.celebrate?.(pos);
       this.effects?.ring?.(pos, [res.tier.color, 0xffe066, 0xffffff], 3.2, 20);
       this.effects?.confetti?.(pos, [res.tier.color, 0xffd447, 0xfff3df]);
-      const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP` : '';
+      const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP · 连续 ${dailyClaimed.streak || 1} 天` : '';
       this.hud.toast({
         title: `${cfg.name} · ${res.name}！`,
         sub: `${score} 分${recordTxt} · +¥${res.coins} · +${res.xp} EXP${dailyTxt}`,
@@ -1495,7 +1498,7 @@ export class Game {
     } else {
       this.audio?.sfxMissionFail?.();
       const bronzeMin = Math.min(...cfg.tiers.map((t) => t.min));
-      const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP` : '';
+      const dailyTxt = dailyClaimed ? ` · 每日挑战 +¥${dailyClaimed.bonusCoins} / +${dailyClaimed.bonusXp} EXP · 连续 ${dailyClaimed.streak || 1} 天` : '';
       this.hud.toast({
         title: `${cfg.name}结束`,
         sub: `${score} 分${recordTxt} · 铜牌需要 ${bronzeMin} 分，再来一次吧${dailyTxt}`,
@@ -2098,6 +2101,8 @@ export class Game {
       this._frameCount++;
       if ((this._frameCount & 1) === 0) {
         const pl = this.player;
+        const dailyNow = this.economy?.data ? dailyStatus(this.economy.data, localDayKey()) : null;
+        const dailyCfg = dailyNow ? challengeById(dailyNow.siteId) : null;
         this.radar.draw({
           x: pl.x, z: pl.z, yaw: pl.yaw, mode: pl.mode,
           range: this._radarRange(pl.mode),
@@ -2107,6 +2112,7 @@ export class Game {
           race: this.races ? this.races.radarInfo() : null,
           job: this.jobs ? this.jobs.radarInfo() : null,
           challenge: this.stuntChallenge?.active ? { x: this.stuntChallenge.config.spot.x, z: this.stuntChallenge.config.spot.z, color: this.stuntChallenge.config.color } : null,
+          daily: dailyCfg ? { x: dailyCfg.spot.x, z: dailyCfg.spot.z, color: dailyCfg.color, done: Boolean(dailyNow.done), siteId: dailyCfg.id } : null,
           wantedSearch: this.wantedStars > 0 && this.wantedSearch?.active && this.wantedSearch.radius > 0
             ? { x: this.wantedSearch.x, z: this.wantedSearch.z, radius: this.wantedSearch.radius } : null,
           waypoint: this.waypoint,
@@ -3794,134 +3800,15 @@ export class Game {
   }
 
   _addHeat(amount, label = '') {
-    if (this.dying) return;
-    const prevStars = this.wantedStars;
-    this.heat = Math.min(5, this.heat + amount);
-    this.lastCrimeT = this.elapsed;
-    if (prevStars === 0) {
-      const v = this.vehicle;
-      this._wantedVehicleKey = v ? `${v.parkedId}:${v.type}:${v.variant}` : 'foot';
-      this._disguiseT = 0;
-      this._hiddenT = 0;
-      // 4.10: a new wanted episode starts tracking from the crime scene
-      if (this.police) {
-        if (!this.police.lastSeen) this.police.lastSeen = { x: this.player.x, z: this.player.z };
-        this.police.lastSeen.x = this.player.x;
-        this.police.lastSeen.z = this.player.z;
-        this.police._wasWanted = false;
-        this.police.spotted = false;
-      }
-    }
-    const stars = Math.min(5, Math.max(prevStars, Math.floor(this.heat + 1e-4)));
-    if (stars > prevStars) {
-      this.wantedStars = stars;
-      this.hud.setWanted(stars, true);
-      this.audio.sfxWanted();
-      this.achievements?.notify('wanted', stars);
-      this.hud.toast({ title: `通缉等级 ★${stars}`, sub: label || '警察正在赶来！', icon: 'star', variant: 'wanted', duration: 2300 });
-      if (stars >= 3) this.cameraCtrl.addShake(0.12);
-    } else if (label && this.elapsed - this._lastHeatToastT > 1.6) {
-      this._lastHeatToastT = this.elapsed;
-      this.hud.toast({ title: label, sub: `通缉热度 +${amount}`, icon: 'info', variant: 'wanted', duration: 1500 });
-    }
+    this.wanted.addHeat(amount, label);
   }
 
   _resetWanted() {
-    this.heat = 0;
-    this.wantedStars = 0;
-    this.lastCrimeT = -99;
-    this._lastHeatToastT = -9;
-    this._wantedEngaged = false;
-    this._policePressureT = -99;
-    this._hiddenT = 0;
-    this._disguiseT = 0;
-    this._wantedVehicleKey = null;
-    if (this.wantedSearch) resetWantedSearchState(this.wantedSearch);
-    if (this.police) { this.police.spotted = false; this.police._wasWanted = false; }
-    this._wantedMaxStars = 0;
-    this._searchOutsideTold = false;
-    this.hud.setWanted(0);
-    this.audio.setSiren(false, 0);
+    this.wanted.reset();
   }
 
   _updateWanted(dt) {
-    if (this.wantedStars <= 0 && this.heat <= 0) {
-      if (this.wantedSearch?.active) resetWantedSearchState(this.wantedSearch);
-      this._wantedMaxStars = 0;
-      this._searchOutsideTold = false;
-      return;
-    }
-    if (this._disguiseT > 0) this._disguiseT = Math.max(0, this._disguiseT - dt);
-    const p = this.player;
-    const hidden = Boolean(p.inside);
-    const disguised = this._disguiseT > 0;
-    if (this.wantedStars > 0) this._wantedMaxStars = Math.max(this._wantedMaxStars || 0, this.wantedStars);
-    // 4.9: last-seen search circle — cruisers refresh it only while the player is
-    // in the open and within sight range; hiding / disguise freezes the circle.
-    const nearestPlayer = this.police?.nearestPlayer ?? this.police?.nearest ?? Infinity;
-    const ws = updateWantedSearchState(this.wantedSearch, {
-      stars: this.wantedStars, px: p.x, pz: p.z, hidden, disguised,
-      canSee: this.police ? Boolean(this.police.spotted) : undefined,
-      nearest: nearestPlayer, dt,
-    });
-    if (this.wantedStars > 0 && !hidden && !disguised) {
-      if (ws.outside && !ws.spotted && !this._searchOutsideTold) {
-        this._searchOutsideTold = true;
-        this.hud.toast({ title: '已离开搜捕圈', sub: '保持低调 7 秒即可脱身，或躲进室内更快', icon: 'star', variant: 'info', duration: 2300 });
-      } else if (ws.spotted) {
-        this._searchOutsideTold = false;
-      }
-    }
-    const decay = (rate) => {
-      this.heat = Math.max(0, this.heat - dt * rate);
-      const stars = Math.min(this.wantedStars, Math.floor(this.heat + 1e-4));
-      if (stars !== this.wantedStars) {
-        const prev = this.wantedStars;
-        this.wantedStars = stars;
-        this.hud.setWanted(stars, false);
-        if (stars === 0 && prev > 0) {
-          this.hud.toast({ title: '通缉解除！', sub: '风声过去了，继续在城市里自由行动吧', icon: 'check', variant: 'combo', duration: 2000 });
-          this.audio.sfxClick();
-          this.achievements?.notify('escaped', 1);
-          if ((this._wantedMaxStars || 0) >= 5) this.achievements?.notify('escaped5', 1);
-          this.economy.bump('escapes', 1);
-          resetWantedSearchState(this.wantedSearch);
-          this._wantedMaxStars = 0;
-          this._searchOutsideTold = false;
-        }
-      }
-    };
-    // Hiding indoors: the police lose sight of you; after 4s out of view the heat cools fast.
-    if (hidden) {
-      this._wantedEngaged = true;
-      this._hiddenT += dt;
-      if (this._hiddenT > 4 && this.elapsed - this.lastCrimeT > 3) {
-        decay(0.2);
-      }
-      return;
-    }
-    this._hiddenT = 0;
-    const nearest = this.police?.nearestPlayer ?? this.police?.nearest ?? Infinity;
-    // Police pressure: while a cruiser is closing in (or already on you) the
-    // escape timer is frozen, so a wanted level never cools down before the
-    // first responders actually arrive, nor while they keep you in sight.
-    if (nearest < 18) {
-      this._wantedEngaged = true;
-      this._policePressureT = this.elapsed;
-    }
-    if (!this._wantedEngaged) {
-      // No decay until the first cruiser has actually reached the player
-      // (or, as a safety net, if no cruiser can be spawned at all).
-      const anyCop = this.police.cars.some((c) => c.active && !c.spent);
-      if (anyCop || this.elapsed - this.lastCrimeT < 12) return;
-      this._wantedEngaged = true;
-    }
-    // 4.7/4.9: calm 7s (4s while disguised), distance from the nearest cruiser,
-    // and outside the last-seen search circle (disguise waives the circle check).
-    const calm = Math.min(this.elapsed - this.lastCrimeT, this.elapsed - this._policePressureT);
-    if (canEscapeWanted(ws, { calm, disguised, nearest, hidden: false })) {
-      decay(p.mode === 'car' ? 0.09 : 0.13);
-    }
+    this.wanted.update(dt);
   }
 
   /** A thug's punch connects with the walking pelican. */

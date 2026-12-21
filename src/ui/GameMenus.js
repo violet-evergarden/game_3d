@@ -11,7 +11,7 @@ import { SAVE_VERSION, SLOT_COUNT, normalizeStuntChallengeBests } from '../game/
 import { SLOT_NAME_MAX } from '../game/SaveSystem.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
 import { STUNT_CHALLENGES, challengeTier } from '../game/StuntChallenge.js';
-import { DAILY_CHALLENGE, dailySiteForDay, dailyStatus, localDayKey } from '../game/DailyChallenge.js';
+import { DAILY_CHALLENGE, dailySiteForDay, dailyStatus, dailyStreak, localDayKey } from '../game/DailyChallenge.js';
 import {
   WEAPON_ORDER, WEAPON_UPGRADES, WEAPON_UPGRADE_MAX,
   weaponDef, weaponStatsText, weaponUpgradeLevel, weaponUpgradeCost, resolveWeaponStats,
@@ -612,9 +612,10 @@ export class GameMenus {
   }
 
   /**
-   * 4.10: daily stunt challenge + three-site best score board shown at the end
-   * of the chapters tab. Display-only (no buttons / actions). Uses the separate
-   * `.pf-stunt-board` class so the 7 `.pf-chapter` cards stay untouched.
+   * 4.10/4.11: daily stunt challenge (with consecutive-day streak chip) +
+   * three-site best score board shown at the end of the chapters tab. Display-only
+   * (no buttons / actions). Uses the separate `.pf-stunt-board` class so the 7
+   * `.pf-chapter` cards stay untouched.
    */
   _profileStuntBoardHtml() {
     const g = this.game;
@@ -622,6 +623,7 @@ export class GameMenus {
     const stats = profile?.stats || {};
     const today = localDayKey();
     const daily = dailyStatus(profile, today);
+    const streak = dailyStreak(profile, today);
     const dailySite = STUNT_CHALLENGES.find((s) => s.id === daily.siteId)
       || STUNT_CHALLENGES.find((s) => s.id === dailySiteForDay(today))
       || STUNT_CHALLENGES[0];
@@ -637,6 +639,9 @@ export class GameMenus {
         <span class="pf-stunt-daily-date" style="font-size:11px;font-weight:800;color:rgba(214,230,250,.78)" title="今日日期">${esc(daily.dayKey || '—')}</span>
         <span class="pf-stunt-daily-state" style="font-size:11px;font-weight:900;padding:1px 7px;border-radius:999px;background:${daily.done ? 'rgba(83,194,107,.18)' : 'rgba(255,255,255,.08)'};color:${daily.done ? '#86efac' : 'rgba(214,230,250,.82)'};border:1px solid ${daily.done ? 'rgba(83,194,107,.5)' : 'rgba(255,255,255,.16)'}">${daily.done ? '已完成' : '未完成'}</span>
         <span class="pf-reward pf-stunt-daily-reward" style="margin-left:auto;font-family:var(--font-display);font-weight:900;font-size:13px;color:#ffd447;white-space:nowrap">+¥${bonusCoins} · +${bonusXp} EXP</span>
+      </div>`;
+    const streakChip = `<div class="pf-stunt-streak-row" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span class="pf-stunt-streak" data-streak="${streak.streak}" data-best="${streak.best}" style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(251,146,60,.14);color:#fdba74;border:1px solid rgba(251,146,60,.4)">🔥 连续 ${streak.streak} 天 · 最长 ${streak.best} 天</span>
       </div>`;
     const siteCards = STUNT_CHALLENGES.map((s) => {
       const best = bests[s.id] || 0;
@@ -660,6 +665,7 @@ export class GameMenus {
     return `<div class="pf-stunt-board" id="pf-stunt-board" style="display:flex;flex-direction:column;gap:9px;margin-top:10px;padding:11px 13px;border-radius:15px;background:rgba(255,255,255,.045);border:1.5px solid rgba(255,255,255,.09)">
       <div class="pf-sec"><h4>🎯 今日每日特技挑战</h4><span class="pf-count">每日 0 点刷新</span></div>
       ${dailyCard}
+      ${streakChip}
       <p class="pf-stunt-hint" style="margin:0;font-size:11px;font-weight:700;color:rgba(214,230,250,.75)">完成当日站点挑战即可领取（每天一次）</p>
       <div class="pf-sec"><h4>🏆 三站最佳成绩</h4><span class="pf-count">累计完成 ${completed} 次</span></div>
       <div class="pf-grid">${siteCards}</div>

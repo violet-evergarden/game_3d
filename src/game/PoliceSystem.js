@@ -4,7 +4,7 @@ import { clamp } from '../utils/math.js';
 import { GeometryBatch } from '../utils/three.js';
 import { groundHeightAt } from './walkArea.js';
 import { SpikeStrips } from './SpikeStrips.js';
-import { canSeePlayer } from './PoliceVision.js';
+import { canSeePlayer, searchWanderPoint } from './PoliceVision.js';
 
 const MAX_LIGHT_CARS = 12;
 
@@ -17,6 +17,10 @@ const MAX_LIGHT_CARS = 12;
  *  - 4.10: cruisers need line of sight (PoliceVision.js) to spot the player; the
  *    last-seen point only refreshes while spotted, and when the player is out
  *    of view (hidden, disguised or behind buildings) chasers search that spot;
+ *  - 4.11: spotting also needs the player inside the cruiser's forward vision
+ *    cone beyond 9 m; searching cruisers orbit rotating waypoints around the
+ *    last-seen spot (`searchWanderPoint`), and backup spawns centre on the
+ *    last-seen spot when the player is far away (no spawn / retire churn);
  *  - roadblocks are set up ahead of the player at 3+ stars;
  *  - spike strips (`this.spikes`, SpikeStrips.js) are dropped ahead of the player at 3+ stars;
  *  - changing vehicles while wanted briefly fools them (disguise).
@@ -81,6 +85,8 @@ export class PoliceSystem {
     const i = this.cars.indexOf(c);
     if (i >= 0) this.cars.splice(i, 1);
     c.chooser = null;
+    c.searchOffset = null;
+    c.searchT = 0;
     c.deactivate();
     this.pool.push(c);
   }
@@ -89,9 +95,14 @@ export class PoliceSystem {
     const far = this.game._disguiseT > 0;
     const rMin = patrol ? 34 : far ? 48 : 28;
     const rMax = patrol ? 74 : far ? 82 : 54;
+    // 4.11: while searching with the player far from the last-seen spot, spawn
+    // backup around that spot instead of the player (avoids instant retire churn).
+    const farFromSeen = !patrol && this.searching
+      && Math.hypot(player.x - this.lastSeen.x, player.z - this.lastSeen.z) > 80;
+    const center = farFromSeen ? this.lastSeen : player;
     for (let attempt = 0; attempt < 12; attempt++) {
-      const pt = this.graph.pickPointNear(player.x, player.z, rMin, rMax, Math.random, (e, x, z) => {
-        const d = Math.hypot(x - player.x, z - player.z);
+      const pt = this.graph.pickPointNear(center.x, center.z, rMin, rMax, Math.random, (e, x, z) => {
+        const d = Math.hypot(x - center.x, z - center.z);
         if (d < 26) return false;
         if (!patrol) {
           // see the target (last seen spot when hidden) — spawn on lanes heading toward them
@@ -107,13 +118,14 @@ export class PoliceSystem {
       const car = this.pool.pop() || new GridCar();
       car.configure({
         type: 'police', variant: 0, edge: pt.edge, s: pt.s, speed: patrol ? 5.6 : 7, graph: this.graph,
-        chooser: patrol ? null : (e) => this._chooseEdge(e, this._target),
+        chooser: patrol ? null : (e) => this._chooseEdge(e, car.searchOffset || this._target),
       });
       car.patrol = patrol;
       car.spent = false;
       car.leaveT = 0;
       car.baseSpeed = patrol ? 5.4 : 6.9 + 0.5 * stars;
       car.searchT = 0;
+      car.searchOffset = null;
       this.group.add(car.group);
       this.cars.push(car);
       return car;
@@ -124,10 +136,12 @@ export class PoliceSystem {
   /** Make sure a car is driven by the chasing brain (used when converting patrols). */
   _setChaser(car) {
     if (!car.chooser) {
-      car.chooser = (e) => this._chooseEdge(e, this._target);
+      car.chooser = (e) => this._chooseEdge(e, car.searchOffset || this._target);
       car.patrol = false;
       car.spent = false;
       car.leaveT = 0;
+      car.searchOffset = null;
+      if (car.searchT === undefined) car.searchT = 0;
     }
   }
 
@@ -275,7 +289,7 @@ export class PoliceSystem {
       for (let i = 0; i < this.cars.length; i++) {
         const c = this.cars[i];
         if (!c.active || c.spent) continue;
-        if (canSeePlayer({ copX: c.x, copZ: c.z, playerX: player.x, playerZ: player.z, stars, hidden, disguised })) {
+        if (canSeePlayer({ copX: c.x, copZ: c.z, copYaw: c.yaw, playerX: player.x, playerZ: player.z, stars, hidden, disguised })) {
           rawSpotted = true;
           break;
         }
@@ -364,6 +378,18 @@ export class PoliceSystem {
           if (dist < nearest) nearest = dist;
           const playerDist = Math.hypot(c.x - player.x, c.z - player.z);
           if (playerDist < nearestPlayer) nearestPlayer = playerDist;
+          // 4.11: while searching, orbit rotating waypoints around the last-seen spot
+          if (this.searching) {
+            c.searchT = (c.searchT || 0) - dt;
+            if (!c.searchOffset || c.searchT <= 0) {
+              const radius = Math.min(14, Math.max(6, (this.game.wantedSearch?.radius || 18) * 0.35));
+              c.searchOffset = searchWanderPoint(this.lastSeen, { index: i, elapsed, radius, count: 4 });
+              c.searchT = 2.8;
+            }
+          } else {
+            c.searchOffset = null;
+            c.searchT = 0;
+          }
           const urgency = this.searching ? 0.58 : (stars >= 4 ? 1.14 : dist < 24 ? 1.1 : 1.0);
           c.baseSpeed = (6.8 + 0.55 * stars) * urgency * (player.mode === 'car' ? 0.9 : 1);
           c.update(dt, elapsed, 1);

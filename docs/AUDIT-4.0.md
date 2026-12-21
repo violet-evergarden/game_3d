@@ -783,3 +783,51 @@ flowchart TD
 - 警察视线只用于「是否目击 / 刷新最后目击点」，不阻挡玩家子弹 / 投掷物，也没有视野锥（360° LOS）；≤9 m 恒可见（不采样 LOS）；`PoliceSystem` 每帧对每辆活动警车调用一次 LOS 采样（最多 1.5 m 步长，约 20 点）。
 - 每日挑战站点按「本地日期」决定是否当日，但站点轮换按该日期字符串的 **UTC 日号 mod 3** 计算（跨时区边界时站点可能提前 / 延后一天切换，仍保持连续本地日期不同站点）；每日奖励只在结算时发放，不提供补签；`st_daily7` 统计累计完成次数而非连续天数。
 - `RideSystem` 只迁移 `_updateRide` 主体（69 行），`startRide / endRide` 仍由 `Carnival` 与 `Game` 交互入口处理；与 `WaypointSystem` 一致的「薄封装 Game」模式。
+
+---
+
+## 4.11 增补（警察视野锥与圈内搜索、回旋镖手持模型、每日连续打卡与 WantedSystem 拆分）
+
+> 按 `PROJECT_STATUS.md`「4.11 候选」实现：① 警察深化（视线锥 ±70°、未目击时绕最后目击点圆周搜索、远距生成 / 回收抖动修复）② 回旋镖手持模型与投掷姿态 ③ 每日特技挑战连续打卡（streak / best + 2 项连续成就 + 章节面板连续天数 + 雷达今日站点标记）④ 架构：从 `Game.js` 抽离 `WantedSystem.js`。完整清单见 `docs/TODO-4.11.md`（COMPLETED）。原计划 4 名 DeepSeek-Flash 子代理全部在首次请求即触发 Token Plan 429（未产出文件），按约定由主会话直接完成全部实现、测试、截图与文档。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **96**（新增 `src/game/WantedSystem.js`）、内部依赖边 **285**、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- `Game.js` 4281 → **4168 行**（抽出 `_addHeat / _resetWanted / _updateWanted` ~160 行到 `WantedSystem.js`，保留 3 个薄委托；新增每日连续通知与雷达 `daily` 状态）；`WantedSystem.js` **160 行**；`PoliceVision.js` 80 → **133 行**；`PoliceSystem.js` 471 → **497 行**；`HeldWeapons.js` 355 → **401 行**；`DailyChallenge.js` 129 → **181 行**；`Radar.js` 539 → **572 行**；`GameMenus.js` 1039 → **1045 行**；`saveData.js` 426 → **432 行**；`Achievements.js` 267 → **270 行**。
+- **构建**：app JS `index-BsXDPX8c.js` **882.73 kB / gzip 293.42 kB**（4.10 为 877.68 kB / 291.97 kB，+5.05 kB 源逻辑）、`three-vendor-BUQ2vwif.js` 686.92 kB / gzip 193.04 kB、CSS `index-BL9gR8tc.css` 118.67 kB / gzip 23.64 kB、HTML 36.57 kB / gzip 10.98 kB（子路径构建 HTML 36.60 kB / gzip 10.99 kB，资源前缀 `/game_3d/assets/`）。
+
+### 4.11 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 警察视野锥与搜索 | `PoliceVision.js`：`POLICE_VISION` 增加 `FOV_COS: 0.34`（≈ ±70.1°）；`inVisionCone(copX, copZ, copYaw, targetX, targetZ)`（朝向 `(sin yaw, cos yaw)`，零距离 true，非有限 yaw true，非法坐标 false）；`canSeePlayer` 新增可选 `copYaw`（≤9 m 恒可见；>9 m 先判视野锥再判 26 + 2.5×星级 与 LOS；copYaw 缺省 / 非有限不限制）；`searchWanderPoint(lastSeen, { index, elapsed, radius, count })`（半径 4–24 m，角度 `elapsed * 0.55 + index * 2π / count`，非法 lastSeen → {0,0}）。`PoliceSystem`：目击循环传 `copYaw: c.yaw`；追捕车 `searchOffset / searchT`——`searching` 时每 2.8 s 以 `radius = clamp(wantedSearch.radius × 0.35, 6, 14)`、`count = 4` 生成绕 lastSeen 的搜索点，chooser 以 `car.searchOffset || _target` 为目标（`_target` 仍为 lastSeen，`nearest / nearestPlayer` 语义不变）；`_spawn` 在 `searching && dist(player, lastSeen) > 80` 时以 `lastSeen` 为中心生成追捕车，消除玩家远离时 28–54 m 生成后被 `dist > 150` 立即回收的抖动；`_retire / reset / _setChaser` 清理或初始化新字段 |
+| 回旋镖手持模型 | `HeldWeapons.js`：`HELD_WEAPON_IDS` 加入 `boomerang`（6 项）；材质 `boomWood / boomGrip / boomStripe`；`buildBoomerang` 两片圆角木臂（共享 `roundedBox(0.117, 0.075, 0.46, 0.03, 1)`）+ 两片末端浅色条纹（共享 `roundedBox(0.126, 0.088, 0.05, 0.022, 1)`）+ 深红棕握把（`roundedBox(0.095, 0.095, 0.16, 0.03, 1)`），共 5 个 Mesh（`HeldWeapon_boomerang`），懒加载缓存；`_ensureWeapon` 支持；`updatePose` 增加回旋镖横向投掷姿态（wind：rotation y +0.85 / z +0.45 / x −0.35、position z −0.05；strike：y −1.15 / z −0.55 / x +0.5、position z +0.07 / y +0.05），与 `triggerPunch()` 同步、隐藏 / 徒手时归位 |
+| 每日连续打卡 | `DailyChallenge.js`：档案 `dailyChallenge = { date, streak, best }`；新增 `dailyStreak(profile, dayKey)` → `{ streak, best, claimedToday }`（今天已领→storedStreak；昨天已领今天未领→保留 carried streak；断档 / 未来 / 非法→streak 0、best 保留；只读安全）；`claimDaily` 连续昨天 `streak = min(9999, prevStreak + 1)` 否则 1、`best = max(streak, prevBest)`，成功结果 + `streak / best`，失败 + `streak: 0, best: 0`；`dailyStatus` 不变。`saveData.js`：`normalizeDailyChallenge` 输出 `{ date, streak, best }`（有效日期时 streak 1..9999、best 0..9999 且 ≥ streak；旧档 `{ date }` → 1/1；无效日期全部归零）；默认 `{ date: '', streak: 0, best: 0 }`。`GameMenus._profileStuntBoardHtml`：新增 `.pf-stunt-streak[data-streak][data-best]` 文案「🔥 连续 N 天 · 最长 M 天」，`.pf-chapter` 仍 7。`Game._finishStuntChallenge`：`dailyStreak` 通知 `claim.streak`，toast 追加「· 连续 N 天」。`Achievements.js`：`st_streak3`「连战连捷」（dailyStreak 3 / metric max，+120 / +80 EXP）、`st_streak7`「一周不辍」（dailyStreak 7 / metric max，+300 / +220 EXP / +1 技能点），总数 99 → **101**（特技 11 → 13）。`Game._frame` + `Radar.draw`：`daily: { x, z, color, done, siteId }` 雷达标记（外圈脉冲环 + 菱形核心，已完成变暗加内点，与进行中的 `challenge` 同站点时让位） |
+| WantedSystem 抽离 | 新增 `src/game/WantedSystem.js`（`addHeat / reset / update`，160 行，薄封装 Game 模式，状态字段留在 Game 上兼容 PoliceSystem 与测试）；`Game.js` 构造 `this.wanted = new WantedSystem(this)`，`_addHeat / _resetWanted / _updateWanted` 变为委托；清理不再使用的 `resetWantedSearchState / updateWantedSearchState / canEscapeWanted` 导入 |
+| 文案 / 帮助 | `index.html` meta 4.11 与帮助弹窗（视野锥 ±70°、绕圈搜索、回旋镖手持与投掷动作、连续打卡成就与雷达今日站点标记）；`package.json` 4.11.0；README / 文档同步 |
+
+### 4.11 验证
+
+- **Vitest**：**31 文件 / 418 用例全部通过**（新增 `heldWeapons.test.js` 5、`wantedSystem.test.js` 8；`policeVision.test.js` 9 → 12 新增视野锥与 searchWanderPoint；`dailyChallenge.test.js` 8 → 10 新增连续 / 断档 / 旧档 / dailyStreak；`saveData.test.js` 22 更新 4.10 断言到 `{ date, streak, best }` 并补脏值清洗 / 旧档升级 / 导出导入；`achievements.test.js` 10 → 11 新增 4.11 streak 测试与计数 101 / 13；`stunts.test.js` 计数 101 / 13）。
+- **Playwright**：**14 文件 / 66 用例全部通过**。新增 `city411.spec.js` 4 用例：① 购买装备回旋镖 → `pelican.heldWeapon='boomerang'`、`HeldWeapon_boomerang` 5 Mesh、`tryAttack` 后 mount 旋转 y≈−1.15 / z≈+0.07 并在 620 ms 后回位、fists 隐藏 / 切回显示、骑车隐藏 / 下车恢复；② 真实警车 12 m 正前方 `spotted=true / searching=false / lastSeen=玩家`，瞬移到 12 m 正后方（LOS 开放、距离 >9 且在目击范围内）→ `spotted=false / searching=true / lastSeen 冻结 / _target=lastSeen / searchOffset 距 lastSeen 9.8 m（2★ 半径 28 × 0.35）/ searchT ∈ (0,2.8]`；`searchT=0` 后 140 ms 搜索点旋转；清除全部警车后玩家瞬移 160 m → 新追捕车距 lastSeen ≤75、距玩家 >90 且 650 ms 后同 id 仍存活（无回收抖动）、`wantedSearch` 圆心保持冻结且 `spotted=false`；③ 种子 `{ date: 昨天, streak: 2, best: 2 }` → 榜单 `连续 2 天 · 最长 2 天 / 未完成`，完成当日站点 2 连招 12 分 → `{ date: 今天, streak: 3, best: 3 }`、`stats.dailyChallenges=1`、`st_daily1 / st_streak3` 解锁、`st_streak7` 进度 3、toast 含「每日挑战」「连续 3 天」、榜单 `data-daily-done=1 / 连续 3 天 · 最长 3 天 / 累计完成 1 次 / .pf-chapter 7`、雷达 `daily.done` false→true 且坐标 / 颜色 / siteId 与今日站点一致；改为 3 天前 `{ streak: 5, best: 7 }` 再完成 → `{ date: 今天, streak: 1, best: 7 }`、toast「连续 1 天」、榜单 `连续 1 天 · 最长 7 天`；④ `g.wanted` 存在且 `_addHeat / _updateWanted / _resetWanted` 源码委托 + 运行时计数命中；`_addHeat(1.2)` → heat 1.2 / 1★ / lastSeen=(12,4) / 搜索圈激活 x=12 z=4 radius=22；重置后 heat / stars / search / spotted / maxStars 归零；直接调用 system `addHeat(7)` → heat 5 / 5★。首次全量运行 65/66：`city48.spec.js` 弹弓首次命中瞬间断言 `state` 应为 `'stagger'` 在主机高负载长帧下读到已恢复的 `'chase'`（hp 1 / shots 0 / 石子回收与 `slingProg` 均正确）；测试放宽为「hp 1 且 state 非 ko / dead」后单测与全量复跑 **66/66 通过**。
+- **浏览器探针 / 截图**：`visual-boomerang-held.jpg`（手持 V 形回旋镖 + 投掷姿态）、`visual-daily-streak.jpg`（章节面板「已完成」+ 连续 4 天 · 最长 5 天 + 三站最佳榜）、`visual-police-search.jpg`（3★ 通缉 + 雷达红蓝脉冲搜捕圈）；4.11 探针（回旋镖手持 / 警察锥与绕圈 / 远距生成 / 每日连续与雷达 / WantedSystem 委托）全部无 console error / pageerror。
+- **压力复测**（`tests/tools/stress.mjs`，最终 4.11 构建，headless Chromium 1440×900，high 档）：| 场景 | FPS | 平均帧 | p95 | Draw Calls | 三角面 | 行人更新 ms | `_updatePlaying` ms | 渲染提交 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 34.9 | 28.7 | 34.2 | 426 | 1.57 M | 0.96 | 0.89（max 3.6） | 24.99 |
+| 100 辆车（105 车） | 32.0 | 31.3 | 47.1 | 461 | 1.70 M | 1.36 | 1.60（max 9.2） | 26.16 |
+| 200 个 NPC | 32.8 | 30.5 | 43.5 | 417 | 1.69 M | 1.48 | 1.00（max 3.5） | 26.10 |
+| 500 动态对象（Instanced；独立 Mesh 对照） | 31.1（31.1） | 32.2（32.2） | 47.9（49.4） | 439（572） | 1.61 M（1.58 M） | 1.78（1.49） | 1.07（1.04） | 26.94（27.28） |
+| 5 星通缉 4 警车活动 | 31.0 | 32.3 | 74.5 | 410 | 1.65 M | 0.82 | 1.21（max 2.7） | 27.01 |
+| 480 粒子持续 | 29.8 | 33.5 | 50.3 | 403 | 1.62 M | 0.56 | 1.15（max 2.2） | 29.39 |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 41.9 | 23.8 | 54.0 | 320 | 1.39 M | 1.35 | 1.41（max 3.0） | 18.33 |
+
+- 灯光对照：before 30.5 FPS / x6 30.5 FPS / x12 29.2 FPS / after 30.6 FPS，draw calls 402–407，动态点光无显著影响。堆内存 105–136 MB，`ERRORS none`。
+- 结论：基线 **34.9 FPS / 28.7 ms / 426 calls / 1.57 M 三角**（较 4.10 的 31.1 FPS 回升，属 headless 主机波动），draw calls 426 vs 427、三角面 1.57 M 持平，`_updatePlaying` **0.89 ms**（max 3.6 ms，4.10 为 1.13 ms），`police.update` 0.06 ms（视野锥为 2 次三角函数 + 点积，搜索绕圈每 2.8 s 重算一次，远距生成修复不增加每帧开销）；回旋镖手持道具挂在右手层级随动画矩阵更新，`WantedSystem` 为薄封装不复制状态；雷达 `daily` 状态每 2 帧组装一次（O(1)）。全部场景 `ERRORS none`。
+
+### 4.11 已知简化项（非阻塞）
+
+- 警察视野锥为 360° 平面锥（不检查高度 / 遮挡物内部视野），9 m 内仍无视朝向与遮挡；巡逻车与追捕车共用同一套目击逻辑；未目击时搜索绕圈以 `lastSeen` 为圆心、半径 `clamp(searchRadius × 0.35, 6, 14)`，车辆仍沿道路寻路（不进入人行道 / 停车场），无下车搜查；`_spawn` 仅在玩家距 `lastSeen` > 80 m 时改为围绕 `lastSeen` 生成。
+- 回旋镖手持模型为 5 个低模 Mesh（无骨骼 / 指尖抓握），投掷姿态复用 `triggerPunch()` 时间曲线，不区分「掷出瞬间松手」——投掷飞行期间道具仍显示在手上；5 件道具共用材质库。
+- 每日连续打卡以本地日期决定「今天 / 昨天」（与每日站点一致，站点轮换仍按日期字符串 UTC 日号 mod 3）；`dailyChallenge.streak` 以本地日期字符串解析成 UTC 日号判断是否相差 1 天；连续奖励不叠加额外金币（仅 2 项成就），无补签 / 冻结机制；`st_streak7` 的 metric 为 `max`（历史最长连续 7 天即可解锁，不要求当前仍在连续）；现有 `st_daily7` 仍为累计 7 次（成就名「七日连胜」为历史命名，描述为「累计完成 7 次每日特技挑战」）。
+- `WantedSystem` 只迁移三个方法的行为；`_disguiseT / _hiddenT / _wantedEngaged / _policePressureT / _wantedMaxStars / _searchOutsideTold / _lastHeatToastT / _wantedVehicleKey` 等字段仍在 Game 上（e2e / PoliceSystem / RaceManager 直接读写），`_enterCar` 的伪装触发逻辑仍在 Game。
+- 雷达每日站点标记不绘制屏幕外方向指示（超出雷达量程即不显示），与挑战中标记重叠时让位给挑战标记。

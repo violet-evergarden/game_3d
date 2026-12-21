@@ -31,6 +31,7 @@ export class Radar {
 
   /**
    * state: { x, z, yaw, mode, range, bikes: [{x,z,taken}], cars: [{x,z,skidded}], elapsed,
+   *          daily?: { x, z, color, done, siteId } (4.11 daily stunt challenge site marker),
    *          wantedSearch?: { x, z, radius } (4.9 last-seen search circle) }
    */
   draw(state) {
@@ -402,6 +403,38 @@ export class Radar {
       ctx.restore();
       ctx.strokeStyle = col; ctx.globalAlpha = 0.55 * pulse; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(state.challenge.x, state.challenge.z, 10 + (1 - pulse) * 8, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    // 4.11 daily stunt challenge site marker (pulsing ring + diamond; dimmed once claimed today)
+    if (state.daily && Number.isFinite(state.daily.x) && Number.isFinite(state.daily.z)) {
+      const dl = state.daily;
+      const sameAsChallenge = state.challenge
+        && Number.isFinite(state.challenge.x) && Number.isFinite(state.challenge.z)
+        && Math.hypot(state.challenge.x - dl.x, state.challenge.z - dl.z) < 2;
+      if (!sameAsChallenge) {
+        const t = state.elapsed || 0;
+        const pulse = 0.7 + 0.3 * Math.sin(t * 5.5);
+        const col = dl.color || '#ffd447';
+        const alpha = dl.done ? 0.5 : 0.95;
+        ctx.save();
+        ctx.translate(dl.x, dl.z);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = alpha * (0.45 + 0.35 * pulse);
+        ctx.beginPath(); ctx.arc(0, 0, 9 + (1 - pulse) * 6, 0, TAU); ctx.stroke();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#0c1622';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const rr = 3.4 + pulse * 1.4;
+        ctx.moveTo(0, -rr); ctx.lineTo(rr, 0); ctx.lineTo(0, rr); ctx.lineTo(-rr, 0); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        if (dl.done) {
+          ctx.fillStyle = '#0c1622';
+          ctx.beginPath(); ctx.arc(0, 0, 1.5, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
+      }
     }
     // 4.0 collectibles: chests (amber), special vehicles (gold), souvenirs (cyan)
     if (state.collectibles && state.collectibles.length) {

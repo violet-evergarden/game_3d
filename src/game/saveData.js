@@ -145,13 +145,19 @@ function isValidDayKey(v) {
 }
 
 /**
- * 4.10: normalise the daily stunt challenge claim marker to `{ date: 'YYYY-MM-DD' | '' }`.
- * Only strict, real calendar day keys survive; missing / malformed / dirty values
- * (objects, numbers, markup, impossible dates) fall back to `{ date: '' }`.
+ * 4.10/4.11: normalise the daily stunt challenge state to `{ date, streak, best }`.
+ * Only strict, real calendar day keys survive; missing / malformed / dirty dates
+ * reset everything to `{ date: '', streak: 0, best: 0 }`. A valid date with
+ * missing streak / best (4.10 legacy `{ date }`) defaults to streak 1, best 1;
+ * streak is clamped to 1..9999 and best is clamped to 0..9999 with best >= streak.
  */
 export function normalizeDailyChallenge(raw) {
   const src = isObj(raw) ? raw : {};
-  return { date: isValidDayKey(src.date) ? src.date : '' };
+  if (!isValidDayKey(src.date)) return { date: '', streak: 0, best: 0 };
+  const toInt = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : fallback);
+  const streak = Math.min(9999, Math.max(1, toInt(src.streak, 1)));
+  const best = Math.min(9999, Math.max(streak, toInt(src.best, 0)));
+  return { date: src.date, streak, best };
 }
 
 export function defaultRecords() {
@@ -186,8 +192,8 @@ export function defaultProfile() {
     raceRecords: {}, // id -> { best, bestRank, wins, runs }
     // 4.2 city chapters: completed chapters + the latest earned title
     chapters: { completed: {}, title: '' },
-    // 4.10 daily stunt challenge: last claimed local day key ('YYYY-MM-DD' or '')
-    dailyChallenge: { date: '' },
+    // 4.10/4.11 daily stunt challenge: last claimed local day key + streak / best
+    dailyChallenge: { date: '', streak: 0, best: 0 },
   };
 }
 
