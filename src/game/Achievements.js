@@ -169,6 +169,86 @@ export const ACHIEVEMENTS = [
 
 export const ACHIEVEMENT_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
 
+/* ------------------------- 4.17 achievement points & ranks ------------------------- */
+
+/** 4.17: points awarded per unlocked achievement. */
+export const ACHIEVEMENT_POINTS_PER = 10;
+
+/**
+ * 4.17: medal ladder (fixed unlock thresholds). The final `legend` tier uses
+ * `total` (default `ACHIEVEMENTS.length` = 103) as its threshold instead of
+ * the `min` listed here; see `achievementRank`.
+ */
+export const ACHIEVEMENT_RANKS = Object.freeze([
+  Object.freeze({ id: 'rookie', label: '新手', min: 0 }),
+  Object.freeze({ id: 'bronze', label: '铜牌', min: 10 }),
+  Object.freeze({ id: 'silver', label: '银牌', min: 30 }),
+  Object.freeze({ id: 'gold', label: '金牌', min: 60 }),
+  Object.freeze({ id: 'platinum', label: '白金', min: 90 }),
+  Object.freeze({ id: 'legend', label: '传奇', min: 103 }),
+]);
+
+/** Sanitise an unlocked count: finite number → floor ≥ 0, anything else → 0. */
+function sanitizeUnlockedCount(unlocked) {
+  return typeof unlocked === 'number' && Number.isFinite(unlocked) ? Math.max(0, Math.floor(unlocked)) : 0;
+}
+
+/**
+ * 4.17: achievement points — 10 points per unlocked achievement (integer).
+ * Invalid / negative / non-finite input returns 0.
+ * @param {number} unlocked
+ * @returns {number}
+ */
+export function achievementPoints(unlocked) {
+  return sanitizeUnlockedCount(unlocked) * ACHIEVEMENT_POINTS_PER;
+}
+
+/**
+ * 4.17: medal rank for an unlocked achievement count.
+ * Ladder: 新手 0 / 铜牌 10 / 银牌 30 / 金牌 60 / 白金 90 / 传奇 `total`
+ * (default `ACHIEVEMENTS.length` = 103). Intermediate thresholds at or above
+ * the legend threshold are dropped so the ladder always stays strictly rising.
+ * Returns `{ id, label, min, next, progress01, nextId, nextLabel }`:
+ *   - `min` is the unlock count required for the current rank
+ *   - `next` is the next rank's required unlock count, or null at max rank
+ *   - `progress01` is progress (0..1) from the current rank toward `next`
+ *     (1 when at max rank)
+ * Invalid / negative `unlocked` counts as 0; invalid `total` falls back to
+ * `ACHIEVEMENTS.length`.
+ * @param {number} unlocked
+ * @param {number} [total]
+ */
+export function achievementRank(unlocked, total = ACHIEVEMENTS.length) {
+  const count = sanitizeUnlockedCount(unlocked);
+  const totalRaw = typeof total === 'number' && Number.isFinite(total) ? Math.floor(total) : 0;
+  const totalN = totalRaw > 0 ? totalRaw : ACHIEVEMENTS.length;
+  const legendMin = Math.max(1, totalN);
+  const ladder = [];
+  for (const r of ACHIEVEMENT_RANKS) {
+    if (r.id === 'legend') continue;
+    if (r.id === 'rookie' || r.min < legendMin) ladder.push({ id: r.id, label: r.label, min: r.min });
+  }
+  ladder.push({ id: 'legend', label: '传奇', min: legendMin });
+  let idx = 0;
+  for (let i = 0; i < ladder.length; i++) {
+    if (count >= ladder[i].min) idx = i;
+  }
+  const cur = ladder[idx];
+  const nxt = idx + 1 < ladder.length ? ladder[idx + 1] : null;
+  const progress01 = nxt
+    ? Math.min(1, Math.max(0, (count - cur.min) / Math.max(1, nxt.min - cur.min)))
+    : 1;
+  return {
+    id: cur.id,
+    label: cur.label,
+    min: cur.min,
+    next: nxt ? nxt.min : null,
+    progress01,
+    nextId: nxt ? nxt.id : null,
+    nextLabel: nxt ? nxt.label : null,
+  };
+}
+
 /** Pure helper: compute the next progress value for an achievement record. */
 export function advanceProgress(def, current, value) {
   const cur = Number.isFinite(current) ? current : 0;

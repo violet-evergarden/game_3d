@@ -146,6 +146,7 @@ export class SaveSystem {
       g._applyQuality?.(g.settings.quality);
       g._applyLeftHanded?.();
       g.hud?.setLowHpFxEnabled?.(g.settings.lowHpFx !== false);
+      g.cameraCtrl?.applyComfort?.(g.settings);
     }
     if (stats) {
       const merged = { ...loadStats(), ...stats };

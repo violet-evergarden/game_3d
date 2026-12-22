@@ -79,6 +79,66 @@ export function weeklyKeyForDay(dayKey) {
   return `${isoYear}-W${String(week).padStart(2, '0')}`;
 }
 
+/** UTC midnight timestamp for a proleptic Gregorian date (safe for years 0–99). */
+function utcDayMs(y, m, d) {
+  const dt = new Date(0);
+  dt.setUTCFullYear(y, m - 1, d);
+  dt.setUTCHours(0, 0, 0, 0);
+  return dt.getTime();
+}
+
+/** Format a UTC timestamp as a zero-padded "YYYY-MM-DD" day key. */
+function formatUtcDayKey(ms) {
+  const dt = new Date(ms);
+  return `${String(dt.getUTCFullYear()).padStart(4, '0')}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+/** Number of ISO weeks (52 or 53) in ISO week-year `year`. */
+function isoWeeksInYear(year) {
+  // Dec 28 is always inside the last ISO week of its calendar year.
+  const dec28 = utcDayMs(year, 12, 28);
+  const dow = new Date(dec28).getUTCDay() || 7; // Mon=1 … Sun=7
+  const thursday = dec28 + (4 - dow) * DAY_MS;
+  return Math.ceil(((thursday - utcDayMs(year, 1, 1)) / DAY_MS + 1) / 7);
+}
+
+/**
+ * 4.17: resolve an ISO week key `YYYY-Www` (Monday → Sunday) to its UTC
+ * calendar date range. Returns `{ startKey, endKey, label }` where label is
+ * `'YYYY-MM-DD ~ YYYY-MM-DD'`, or null when the key is malformed or the week
+ * does not exist in that ISO year (e.g. `2025-W53`).
+ * @param {string} weekKey
+ * @returns {{ startKey: string, endKey: string, label: string } | null}
+ */
+export function weekRangeInfo(weekKey) {
+  if (typeof weekKey !== 'string' || !WEEK_KEY_RE.test(weekKey)) return null;
+  const year = Number(weekKey.slice(0, 4));
+  const week = Number(weekKey.slice(6));
+  if (!Number.isInteger(year) || !Number.isInteger(week) || week < 1) return null;
+  if (week > isoWeeksInYear(year)) return null;
+  // ISO week 1 always contains Jan 4; its Monday anchors every other week.
+  const jan4 = utcDayMs(year, 1, 4);
+  const jan4Dow = new Date(jan4).getUTCDay() || 7; // Mon=1 … Sun=7
+  const week1Monday = jan4 - (jan4Dow - 1) * DAY_MS;
+  const startMs = week1Monday + (week - 1) * WEEK_MS;
+  const endMs = startMs + 6 * DAY_MS;
+  const startKey = formatUtcDayKey(startMs);
+  const endKey = formatUtcDayKey(endMs);
+  return { startKey, endKey, label: `${startKey} ~ ${endKey}` };
+}
+
+/**
+ * 4.17: readable date range label for an ISO week key
+ * (e.g. `'2026-12-21 ~ 2026-12-27'`); invalid / non-existent week keys
+ * fall back to `'—'`.
+ * @param {string} weekKey
+ * @returns {string}
+ */
+export function weekRangeLabel(weekKey) {
+  const info = weekRangeInfo(weekKey);
+  return info ? info.label : '—';
+}
+
 /** Monday-based week index (integer, increments by 1 every Monday) or null. */
 function weekIndexForDay(dayKey) {
   const parsed = parseDayKey(dayKey);

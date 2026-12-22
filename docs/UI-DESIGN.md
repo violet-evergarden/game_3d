@@ -53,7 +53,8 @@
 | StatusPanel | `.mission-tracker` / `.race-tracker` / `.job-tracker` / `.challenge-tracker` / `.event-banner` / `.vital-bars` | 奶油白纸感卡片 + 白色描边 + 柔墨阴影 + 左侧 5px 状态色条（`--mt-color / --rt-color / --ev-color`） |
 | Modal | `.overlay` + `.modal-card` / `.v2-card` | 天空蓝 → 奶油白浅色薄纱遮罩（不使用黑色遮罩）；奶油白卡片 + 3px 白边 + 顶部彩虹条 + 大圆角 30px；进入时弹簧上移 + 缩放 |
 | Pause / GameOver | `.pause-card` / `.gameover-card` | 暂停：金色丝带胶囊 + 鹈鹕吉祥物 + 奶油统计块；结算：贴纸描边大字（WASTED 珊瑚 / BUSTED 天蓝 / 兜底金黄） |
-| Settings / Help | `.settings-card` / `.help-card` | 分组标签天蓝；每行白底圆角块 + 彩色图标方块；开关青绿渐变轨道；帮助卡片双列白底说明 |
+| Settings / Help | `.settings-card` / `.help-card` | 分组标签天蓝；每行白底圆角块 + 彩色图标方块；开关青绿渐变轨道；镜头舒适度分组（镜头晃动 标准/轻柔/关闭 分段控件 + 稳定视野开关）；帮助卡片双列白底说明 |
+| 档案增强 | `.pf-weekly-hist-row` + `.pf-weekly-hist-detail` / `.pf-medal-strip` | 每周历史行可点击/键盘展开日期范围、站点、金牌线、奖励与领取状态；成就页顶部展示成就点数、当前勋章、下一等级提示与 6 级勋章阶梯（新手→传奇，0/10/30/60/90/103） |
 | Tabs | `.pf-tabs` / `.pf-tab` | 浅天蓝分段容器；激活项白→橙柔渐变 + 橙字；悬停白底提亮 |
 | HUD 身份区 | `.hud-avatar` / `.level-chip` / `.fish-chip` / `.explore-chip` | 左上：圆形鹈鹕徽章 + 金色 Lv 胶囊 + 青绿小鱼计数；右上：探索卡（`已探索/53` + 进度条 + 4 枚环城入口圆点），新发现时卡片弹跳，全部完成切换金色完成态 |
 | LoadingIndicator | `#boot-screen` / `.boot-bar` / `.boot-aurora` | 晴空蓝渐变 + 暖阳光晕 + 白色云朵光斑 + 鹈鹕徽章上下漂浮；10px 白边圆角进度条 + 橙金流光；版本号与副标题 |

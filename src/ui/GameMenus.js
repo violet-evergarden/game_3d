@@ -2,7 +2,7 @@ import { MISSIONS, MISSION_CATEGORIES } from '../game/Missions.js';
 import { OUTFITS, UPGRADES } from '../game/Economy.js';
 import { CAR_PRICES, CAR_SHOP_ORDER, CAR_LABELS, VEHICLE_STATS } from '../entities/DriveCar.js';
 import { SKILL_TREE, SKILL_BRANCHES, xpProgress } from '../game/Progression.js';
-import { ACHIEVEMENTS, ACH_CATEGORIES } from '../game/Achievements.js';
+import { ACHIEVEMENTS, ACH_CATEGORIES, ACHIEVEMENT_RANKS, achievementPoints, achievementRank } from '../game/Achievements.js';
 import { RACES } from '../game/RaceManager.js';
 import { JOBS } from '../game/JobsManager.js';
 import { CHEST_DEFS, SOUVENIR_DEFS, SPECIAL_VEHICLE_DEFS, FISH_BOOK } from '../game/Collectibles.js';
@@ -12,7 +12,7 @@ import { SLOT_NAME_MAX } from '../game/SaveSystem.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
 import { STUNT_CHALLENGES, challengeTier } from '../game/StuntChallenge.js';
 import { DAILY_CHALLENGE, dailySiteForDay, dailyStatus, dailyStreak, localDayKey } from '../game/DailyChallenge.js';
-import { weeklyStatus, weeklyHistoryFor } from '../game/WeeklyChallenge.js';
+import { weeklyStatus, weeklyHistoryFor, weekRangeLabel, WEEKLY_CHALLENGE } from '../game/WeeklyChallenge.js';
 import {
   WEAPON_ORDER, WEAPON_UPGRADES, WEAPON_UPGRADE_MAX,
   weaponDef, weaponStatsText, weaponUpgradeLevel, weaponUpgradeCost, resolveWeaponStats,
@@ -21,6 +21,11 @@ import { iconSvg, hydrateIcons } from './icons.js';
 
 const fmt = (n) => `¥${Math.floor(n)}`;
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+// 4.17: medal rank palette / icons for the achievement points strip.
+const ACH_MEDAL_COLORS = {
+  rookie: '#9fb6c4', bronze: '#d98b4a', silver: '#aebfd0', gold: '#f0a916', platinum: '#4fc3f7', legend: '#8c6fe6',
+};
+const ACH_MEDAL_ICONS = { rookie: '🎖', bronze: '🥉', silver: '🥈', gold: '🥇', platinum: '💎', legend: '👑' };
 /** Escape dynamic strings before interpolating them into innerHTML. */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -531,6 +536,37 @@ export class GameMenus {
         }
       });
     });
+    // 4.17: weekly history rows toggle their detail panel (DOM is rebuilt on every openProfile render)
+    this._bindWeeklyHistory();
+  }
+
+  /**
+   * 4.17: bind click / Enter / Space on weekly history rows to toggle their
+   * `.pf-weekly-hist-detail` panel. Called right after each profile render so
+   * listeners never pile up across re-renders.
+   */
+  _bindWeeklyHistory() {
+    const rows = this.bodyEl?.querySelectorAll('.pf-weekly-hist-row') || [];
+    rows.forEach((row) => {
+      const toggle = () => {
+        const open = row.classList.toggle('open');
+        row.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const detail = row.querySelector('.pf-weekly-hist-detail');
+        if (detail) detail.hidden = !open;
+        this.game?.audio?.sfxClick?.();
+      };
+      row.addEventListener('click', (e) => {
+        if (e.target.closest?.('.pf-weekly-hist-detail')) return;
+        toggle();
+      });
+      row.addEventListener('keydown', (e) => {
+        if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space' || e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          toggle();
+        }
+      });
+    });
   }
 
   _profileGrowthHtml() {
@@ -676,11 +712,26 @@ export class GameMenus {
         ${history.map((h) => {
           const hSite = STUNT_CHALLENGES.find((s) => s.id === h.siteId) || STUNT_CHALLENGES[0];
           const hcol = esc(hSite.color || '#ffd447');
-          return `<div class="pf-weekly-hist-row" data-week="${esc(h.week)}" data-site="${esc(h.siteId)}" data-best="${h.best}" data-claimed="${h.claimed ? '1' : '0'}" style="--site-col:${hcol}">
+          const hGold = Math.max(0, ...hSite.tiers.map((t) => (Number.isFinite(Number(t?.min)) ? Number(t.min) : 0)));
+          const rangeLabel = weekRangeLabel(h.week);
+          const detailNote = h.claimed
+            ? '奖励已领取 ✓'
+            : '本周内达到金牌线即可领取 · 历史周不可补领';
+          // 4.17: row keeps its original data-* / child classes & exact state text;
+          // the expandable detail uses its own `.pf-weekly-hist-detail-*` classes.
+          return `<div class="pf-weekly-hist-row" data-week="${esc(h.week)}" data-site="${esc(h.siteId)}" data-best="${h.best}" data-claimed="${h.claimed ? '1' : '0'}" style="--site-col:${hcol}" role="button" tabindex="0" aria-expanded="false">
             <span class="pf-weekly-hist-week">${esc(h.week)}</span>
             <span class="pf-weekly-hist-site">${esc(historySiteName[h.siteId] || h.siteId)}</span>
             <span class="pf-weekly-hist-best">最佳 <b>${h.best} 分</b></span>
             <span class="pf-weekly-hist-state ${h.claimed ? 'done' : ''}">${h.claimed ? '已完成' : '未完成'}</span>
+            <span class="pf-weekly-hist-toggle" aria-hidden="true">▾</span>
+            <div class="pf-weekly-hist-detail" hidden>
+              <div class="pf-weekly-hist-detail-row"><span class="pf-weekly-hist-detail-k">日期范围</span><b class="pf-weekly-hist-detail-v">${esc(rangeLabel)}</b></div>
+              <div class="pf-weekly-hist-detail-row"><span class="pf-weekly-hist-detail-k">挑战站点</span><b class="pf-weekly-hist-detail-v">${esc(hSite.name)}</b></div>
+              <div class="pf-weekly-hist-detail-row"><span class="pf-weekly-hist-detail-k">金牌线</span><b class="pf-weekly-hist-detail-v">${hGold} 分</b></div>
+              <div class="pf-weekly-hist-detail-row"><span class="pf-weekly-hist-detail-k">本周奖励</span><b class="pf-weekly-hist-detail-v pf-weekly-hist-detail-reward">+¥${WEEKLY_CHALLENGE.BONUS_COINS} · +${WEEKLY_CHALLENGE.BONUS_XP} EXP</b></div>
+              <p class="pf-weekly-hist-detail-note">${detailNote}</p>
+            </div>
           </div>`;
         }).join('')}
       </div>` : '';
@@ -769,6 +820,30 @@ export class GameMenus {
     const g = this.game;
     const mgr = g.achievements;
     const sum = mgr.summary();
+    // 4.17: achievement points + medal rank strip (separate from the `.pf-ach-cat` chips)
+    const points = achievementPoints(sum.unlocked);
+    const rank = achievementRank(sum.unlocked, sum.total);
+    const rankCol = esc(ACH_MEDAL_COLORS[rank.id] || '#4fc3f7');
+    const medalPct = Math.round(rank.progress01 * 100);
+    const nextHint = rank.next == null
+      ? '已达最高等级'
+      : `再解锁 ${Math.max(0, rank.next - sum.unlocked)} 项升到${rank.nextLabel}`;
+    const medalTiers = ACHIEVEMENT_RANKS.map((r) => {
+      const min = r.id === 'legend' ? Math.max(1, sum.total) : r.min;
+      const reached = sum.unlocked >= min;
+      const current = r.id === rank.id;
+      const col = esc(ACH_MEDAL_COLORS[r.id] || '#9fb6c4');
+      return `<span class="pf-medal-tier ${reached ? 'reached' : ''} ${current ? 'current' : ''}" style="--tier-col:${col}" title="解锁 ${min} 项">${esc(r.label)}</span>`;
+    }).join('');
+    const medalStrip = `<div class="pf-medal-strip" data-medal-rank="${esc(rank.id)}" data-medal-points="${points}" style="--medal-col:${rankCol}">
+      <div class="pf-medal-head">
+        <span class="pf-medal-points">🏅 成就点数 <b>${points}</b></span>
+        <span class="pf-medal-badge">${ACH_MEDAL_ICONS[rank.id] || '🎖'} ${esc(rank.label)}</span>
+      </div>
+      <div class="pf-medal-next">${esc(nextHint)}</div>
+      <div class="pf-medal-bar"><i style="--pct:${medalPct}%"></i></div>
+      <div class="pf-medal-tiers">${medalTiers}</div>
+    </div>`;
     const catBar = `<div class="pf-ach-cat">${Object.entries(ACH_CATEGORIES).map(([id, c]) => {
       const cc = sum.cats[id] || { unlocked: 0, total: 0 };
       return `<span class="pf-tab pf-ach-cat-tab" style="--ac-col:${c.color}">${c.label} ${cc.unlocked}/${cc.total}</span>`;
@@ -792,7 +867,7 @@ export class GameMenus {
       }).join('');
       return `<div class="pf-sec"><h4 class="pf-ach-cat-title" style="--ac-col:${ACH_CATEGORIES[cat].color}">${ACH_CATEGORIES[cat].label}成就</h4><span class="pf-count">${defs.filter((d) => mgr.isUnlocked(d.id)).length} / ${defs.length}</span></div>${rows}`;
     }).join('');
-    return catBar + groups;
+    return medalStrip + catBar + groups;
   }
 
   _profileRacesHtml() {

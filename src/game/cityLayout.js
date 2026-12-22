@@ -46,7 +46,7 @@ export const RING_GATES = [
 export const INTERSECTIONS = [];
 for (const x of STREETS) for (const z of STREETS) INTERSECTIONS.push({ x, z });
 
-/** Everything that counts as a "discovered crossroads": 25 grid crossroads + 4 ring gates. */
+/** Everything that counts as a "discovered crossroads": 49 grid crossroads (7×7) + 4 ring gates = 53. */
 export const DISCOVERY_SPOTS = [
   ...INTERSECTIONS.map(({ x, z }) => ({ x, z, r: 6.2, ring: false })),
   ...RING_GATES.map(({ id, a }) => ({ x: Math.cos(a) * RING_MID, z: -Math.sin(a) * RING_MID, r: 11, ring: true, gate: id })),

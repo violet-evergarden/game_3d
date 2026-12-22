@@ -24,6 +24,8 @@ export const DEFAULT_SETTINGS = {
   quality: 'auto', // 'auto' | 'low' | 'medium' | 'high' | 'ultra'
   leftHanded: false,
   lowHpFx: true, // 4.12: screen-edge red pulse when HP <= 25%
+  cameraShake: 'standard', // 4.17: 'standard' | 'gentle' | 'off'
+  steadyCamera: false, // 4.17: disable speed/boost FOV breathing, roll & steering sway
 };
 
 export function loadSettings() {
@@ -37,6 +39,8 @@ export function loadSettings() {
       quality: ['auto', 'low', 'medium', 'high', 'ultra'].includes(parsed.quality) ? parsed.quality : 'auto',
       leftHanded: parsed.leftHanded === true,
       lowHpFx: parsed.lowHpFx !== false,
+      cameraShake: ['standard', 'gentle', 'off'].includes(parsed.cameraShake) ? parsed.cameraShake : 'standard',
+      steadyCamera: parsed.steadyCamera === true,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

@@ -22,7 +22,7 @@
   <img src="docs/screenshots/visual-menu.jpg" alt="城市鹈鹕 · Pelican City Ride 主菜单" width="860">
 </a>
 
-**当前版本 `4.16.0`** · [在线游玩](https://violet-evergarden.github.io/game_3d/) · [问题反馈](https://github.com/violet-evergarden/game_3d/issues)
+**当前版本 `4.17.0`** · [在线游玩](https://violet-evergarden.github.io/game_3d/) · [问题反馈](https://github.com/violet-evergarden/game_3d/issues)
 
 </div>
 
@@ -93,7 +93,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>🏆 特技与挑战</h3>
-      <p>转体 / 后空翻连招与沙滩、码头、球场三处特技挑战；每日挑战与每周挑战轮换目标，章节面板记录最佳成绩与最近四周历史。</p>
+      <p>转体 / 后空翻连招与沙滩、码头、球场三处特技挑战；每日挑战与每周挑战轮换目标，章节面板记录最佳成绩与最近四周历史（可点击展开日期、金牌线与奖励详情）。</p>
     </td>
     <td width="50%" valign="top">
       <h3>🎡 海滨嘉年华</h3>
@@ -103,11 +103,11 @@
   <tr>
     <td width="50%" valign="top">
       <h3>📈 成长与收集</h3>
-      <p>等级与技能树（二段跳、疾风冲刺、浴火重生等）、13 个任务、出租车 / 快递职业、6 类竞速、6 章城市章节、8 个宝箱与 10 件纪念品、103 项成就。</p>
+      <p>等级与技能树（二段跳、疾风冲刺、浴火重生等）、13 个任务、出租车 / 快递职业、6 类竞速、6 章城市章节、8 个宝箱与 10 件纪念品、103 项成就与成就点数 / 勋章等级展示。</p>
     </td>
     <td width="50%" valign="top">
       <h3>✨ 画面与性能</h3>
-      <p>ACES Filmic + PBR + 动态天空 IBL，四档画质；启动预热、无卡顿动态分辨率与防晕步行镜头。全部贴图与音频在浏览器内实时程序化生成。</p>
+      <p>明亮 Nintendo 风格低多边形 UI 与奶油白 HUD；ACES Filmic + PBR + 动态天空 IBL，四档画质；启动预热、无卡顿动态分辨率、防晕步行镜头与镜头舒适度设置（晃动强度 / 稳定视野）。全部贴图与音频在浏览器内实时程序化生成。</p>
     </td>
   </tr>
 </table>
@@ -188,15 +188,15 @@ pnpm preview
 ### 测试与质量
 
 ```bash
-pnpm test          # Vitest 单元测试（38 个文件 / 488 个用例）
+pnpm test          # Vitest 单元测试（41 个文件 / 531 个用例）
 pnpm test:audit    # 模块依赖图与循环依赖检查
-pnpm test:e2e      # 构建 + Playwright 端到端测试（18 个文件 / 78 个用例）
+pnpm test:e2e      # 构建 + Playwright 端到端测试（19 个文件 / 81 个用例）
 pnpm test:stress   # 真实浏览器压力测试（需先 pnpm build，并让 pnpm preview 运行在 4173）
 pnpm test:all      # 单元测试 + 依赖检查 + 构建 + 端到端测试
 ```
 
-- **依赖分析**：101 个模块 / 308 条内部依赖 / 0 循环 / 0 缺失导入。
-- **构建产物**：应用 chunk 约 938 kB（gzip 312 kB）+ Three.js 独立 vendor 分包约 687 kB（gzip 193 kB）+ 样式约 119 kB（gzip 24 kB）。
+- **依赖分析**：102 个模块 / 318 条内部依赖 / 0 循环 / 0 缺失导入。
+- **构建产物**：应用 chunk 约 943 kB（gzip 314 kB）+ Three.js 独立 vendor 分包约 687 kB（gzip 193 kB）+ 样式约 249 kB（gzip 45 kB）。
 - **压力基线**（headless Chromium 1440×900 · high）：约 42 FPS / 413 draw calls / p95 28.7 ms / `ERRORS none`；数值随机器浮动，完整表格见 [`docs/AUDIT-4.0.md`](docs/AUDIT-4.0.md)。
 
 ### 部署到 GitHub Pages
@@ -213,7 +213,7 @@ pnpm test:all      # 单元测试 + 依赖检查 + 构建 + 端到端测试
 game_3d/
 ├── src/
 │   ├── main.js                   # 入口：初始化画布与 Game
-│   ├── game/                     # 游戏逻辑与状态机（Game.js 总控 + CarControlSystem / WantedSystem / StuntChallengeSystem / RingTossSystem 等）
+│   ├── game/                     # 游戏逻辑与状态机（Game.js 总控 + CarControlSystem / CollectiblesSystem / WantedSystem / StuntChallengeSystem / RingTossSystem 等）
 │   ├── scene/                    # 场景与渲染（SceneManager / PostFX / Lighting / SkySystem / Environment / OuterWorld / Foliage 等）
 │   ├── entities/                 # 车辆、自行车、行人相关实体、鱼群、混混、道具与车辆原型
 │   ├── characters/               # 鹈鹕模型、动画与手持武器
@@ -223,11 +223,11 @@ game_3d/
 │   ├── utils/                    # 数学、存储与 Three.js 工具
 │   └── styles/                   # 界面样式
 ├── tests/
-│   ├── unit/                     # Vitest 单元测试（38 个文件）
-│   ├── e2e/                      # Playwright 端到端测试（18 个文件 + helpers）
+│   ├── unit/                     # Vitest 单元测试（41 个文件）
+│   ├── e2e/                      # Playwright 端到端测试（19 个文件 + helpers）
 │   └── tools/                    # 依赖图分析（dep-graph.mjs）与压力测试（stress.mjs）
 ├── docs/
-│   ├── TODO-4.0.md ~ TODO-4.16.md # 各版本迭代记录与验证结果
+│   ├── TODO-4.0.md ~ TODO-4.17.md # 各版本迭代记录与验证结果
 │   ├── AUDIT-4.0.md              # 代码审计、性能压力测试与验证增补
 │   └── screenshots/              # README 展示截图（6 张）
 ├── public/                       # favicon 与静态资源
@@ -241,7 +241,7 @@ game_3d/
 
 ## 路线图
 
-> 当前版本 **4.16.0**。完整迭代记录见 [`docs/TODO-4.0.md`](docs/TODO-4.0.md) ~ [`docs/TODO-4.16.md`](docs/TODO-4.16.md)，项目状态与下轮计划见 [`PROJECT_STATUS.md`](PROJECT_STATUS.md)。
+> 当前版本 **4.17.0**。完整迭代记录见 [`docs/TODO-4.0.md`](docs/TODO-4.0.md) ~ [`docs/TODO-4.17.md`](docs/TODO-4.17.md)，项目状态与下轮计划见 [`PROJECT_STATUS.md`](PROJECT_STATUS.md)。
 
 ### 已完成
 
@@ -251,20 +251,22 @@ game_3d/
 - [x] **通缉与警察** — 视野锥、建筑遮挡、搜捕圈、三级目击者报警、路障、钉刺带、保释与伪装
 - [x] **武器与战斗** — 6 件武器、3 级强化、弹弓投射物、回旋镖往返投掷、混混战斗、护盾与 Second Wind
 - [x] **成长与挑战** — 等级与技能树、13 个任务、出租车 / 快递职业、6 章城市章节、三站特技挑战、每日 / 每周挑战、海滨嘉年华、103 项成就、v4 存档（3 槽位 + 轮换备份 + 导出 / 导入）
-- [x] **画面与性能** — PBR / ACES / 动态天空 IBL、四档画质、后处理合并、绿化实例化、启动预热、无卡顿动态分辨率与防晕步行镜头（4.16）
+- [x] **画面与性能** — PBR / ACES / 动态天空 IBL、四档画质、后处理合并、绿化实例化、启动预热、无卡顿动态分辨率、防晕步行镜头与镜头舒适度设置（4.16 / 4.17）
+- [x] **明亮卡通 UI** — Nintendo × Low Poly 设计系统（奶油白 HUD、鹈鹕头像、鱼类计数与 53 处城市探索进度、贴纸标题主菜单、明亮暂停 / 设置 / 成长档案 / 任务面板，`gamenus.css`）
+- [x] **长期目标与体验** — 每周挑战历史可点击详情、成就点数与 6 级勋章、`CollectiblesSystem` 拾取拆分（4.17）
 
 ### 进行中
 
-- [ ] 当前无进行中的半成品功能；4.16 已通过全部单元测试、端到端测试与压力测试。
+- [ ] 当前无进行中的半成品功能；4.17 已通过全部单元测试、端到端测试与压力测试。
 
-### 计划中（4.17+ 候选）
+### 计划中（4.18+ 候选）
 
-- [ ] 镜头舒适度设置：镜头晃动强度、锁定视角、滑动视角
-- [ ] 继续拆分 `Game.js`（CollectiblesSystem / InteractionSystem / WeatherQualitySystem 等）
+- [ ] 镜头舒适度续作：鼠标 / 触屏滑动自由视角、镜头灵敏度与锁定视角预设
+- [ ] 继续拆分 `Game.js`（InteractionSystem / WeatherQualitySystem 等）
 - [ ] 城市绿化与静态建筑进一步合批，启动预热改为分帧 / `compileAsync`
 - [ ] 警察深化五期：5★ 特警 / 直升机、步行搜查警员、目击者动画
 - [ ] 武器与战斗扩展：武器觉醒、近战连击、更多投掷物
-- [ ] 每周 / 长期目标扩展与嘉年华二期
+- [ ] 每周 / 长期目标扩展（每周限定规则、历史周排行、每日挑战 HUD 提示）与嘉年华二期
 
 ---
 

@@ -446,6 +446,8 @@ export function normalizeSettings(s) {
     quality: ['auto', 'low', 'medium', 'high', 'ultra'].includes(src.quality) ? src.quality : 'auto',
     leftHanded: src.leftHanded === true,
     lowHpFx: src.lowHpFx !== false,
+    cameraShake: ['standard', 'gentle', 'off'].includes(src.cameraShake) ? src.cameraShake : 'standard',
+    steadyCamera: src.steadyCamera === true,
   };
 }
 

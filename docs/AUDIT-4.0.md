@@ -1069,3 +1069,35 @@ flowchart TD
 - 步行镜头仅做防晕参数调优，未新增「镜头晃动强度 / 锁定视角」设置项；车辆 / 自行车 FOV、roll、侧移保持原样；16 s 探针曾出现一次 103 ms 单帧（未复现，GC / 系统级偶发）。
 - 4.15 及更早简化项保持有效。
 
+
+
+## 4.17 增补（镜头舒适度设置、CollectiblesSystem 拆分、每周历史详情与成就勋章）
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **102**（+1 `src/game/CollectiblesSystem.js`）、内部依赖边 **318**（+5）、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- 主要文件行数：`Game.js` 3495 → **3434 行**（拾取逻辑迁入 `CollectiblesSystem` 并保留薄委托，新增 `applyComfort` 接线）；`CollectiblesSystem.js` 新增 **82 行**；`CameraController.js` 337 → **374 行**（`applyComfort / shakeScale / steady`、固定基础 FOV、零 roll / 侧移 / 侧看）；`GameMenus.js` 1146 → **1164 行**（每周历史展开详情 + 勋章条）；`Achievements.js` +80 行（点数 / 勋章纯函数）；`WeeklyChallenge.js` +60 行（ISO 周范围）；`gamenus.css` +234 行（详情 / 勋章样式）。
+
+### 4.17 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 镜头舒适度设置（`CameraController` + `storage/saveData/SaveSystem` + `Modals/index` + `Game`） | `cameraShake: 'standard'｜'gentle'｜'off'`（倍率 1 / 0.35 / 0，影响 `addShake` 与 boost 抖动，off 清零）、`steadyCamera: false`（固定 FOV 56/55/50 + 竖屏 4–5°、取消速度 / boost FOV 推拉、转向 roll 0、steer 侧移 / 侧看 0）；`CameraController.applyComfort(settings)`；`DEFAULT_SETTINGS / loadSettings / normalizeSettings / SaveSystem.importString / Game` 构造器与 `_syncSettingsUI` 接线；设置新增「镜头舒适度」分组 `#set-camera-shake` 分段控件 + `#set-steady` 开关，实时生效并写入 localStorage |
+| `CollectiblesSystem` 拆分（`src/game/CollectiblesSystem.js` + `Game.js`） | 迁入 `updatePickups()`（鱼收集：stats / XP / missions / achievements / 效果 / 飘字 / 鱼王 toast / 金鱼 coinBurst；车内 / 步行 power-up 检测）与 `collectPowerUp(pu)`（shield / magnet / boost / banana 含 skid / confetti / smoke / toast / shake）；`Game` 构造 `this.collectiblesSystem`，`_collectPickups / _collectPowerUp` 薄委托；移除 `FISH_TYPES` 导入；行为 / 文案 / 顺序逐项等价 |
+| 每周历史详情与成就勋章（`WeeklyChallenge.js` + `Achievements.js` + `GameMenus.js` + `gamenus.css`） | `weekRangeInfo / weekRangeLabel` 严格 ISO 周日期范围（跨年 / 53 周 / 非法回退 `'—'`）；每周历史行保留原 data-* / 子元素 / 精确文本，新增 `role=button tabindex aria-expanded` 点击 / Enter / Space 展开 `.pf-weekly-hist-detail`（日期 / 站点 / 金牌线 / +¥200 · +150 EXP / 领取状态），点击详情内部不误收起，每次渲染重新绑定；`achievementPoints`（10 分/项）与 `achievementRank`（新手 0 / 铜牌 10 / 银牌 30 / 金牌 60 / 白金 90 / 传奇 103）；成就页 `.pf-medal-strip`（点数 / 当前勋章 / 下一等级 / 进度条 / 6 级阶梯），不改 `.pf-tab` 7 个与分类 chip 契约 |
+| 文档 / 数据 | `cityLayout.js` 注释 25 → 49 + 4 = 53；`docs/UI-DESIGN.md` 补充设置与档案增强；README / PROJECT_STATUS / `package.json` / `index.html` 4.17.0 并补记 UI 两轮提交（`5bfbb17` / `fce9872`） |
+
+### 4.17 验证
+
+- **Vitest**：**41 文件 / 531 用例全部通过**（新增 `cameraComfort` / `collectiblesSystem` / `profileExtras`；`saveData` 精确设置期望补入 `cameraShake: 'standard'`、`steadyCamera: false`）。
+- **Playwright**：新增 `tests/e2e/city417.spec.js` 3 用例（镜头舒适度设置 UI / 实时应用 / 重载恢复 / 震动倍率 / 固定 FOV 与零 roll；每周历史展开详情 + 键盘切换 + 成就点数 / 铜牌条；CollectiblesSystem 拾取鱼与 HUD 鱼收集 chip 同步）单独 3/3 通过；全量 **19 文件 / 81 用例全部通过**（`EXIT:0`，11.7 分钟）。
+- **构建**：app JS `index-givMxWHR.js` **942.87 kB / gzip 313.93 kB**、`three-vendor-DIpJsZHZ.js` 686.94 kB / gzip 193.05 kB、CSS `index-nB6SK_G4.css` **248.55 kB / gzip 44.91 kB**、HTML 41.04 kB / gzip 12.08 kB；子路径构建通过，资源前缀 `/game_3d/assets/`。
+- **压力测试**（headless Chromium 1440×900 high，`ERRORS none`）：基线 **42.6 FPS / 23.5 ms / p95 28.3 ms / 411 calls / 1.56 M 三角 / 堆 133 MB**；100 车 42.6 FPS（spawn 14.1 ms / 453 calls）；200 NPC 41.2 FPS；500 动态对象 Instanced 37.6 FPS / 424 calls（独立 Mesh 43.7 FPS / 557 calls）；5 星通缉 23.0 FPS（4 辆活动警车）；480 粒子 40.5 FPS；动态灯光 before 31.5 / x6 41.1 / x12 39.7 / after 35.8 FPS；组合极端 48.0 FPS / 329 calls / 20.8 ms；HUD 0.03 ms、camera 0.03 ms、collectibles 0.02 ms、`_updatePlaying` 0.74 ms（max 2.8 ms）。
+- **截图验收**：1366 / 390 / 320 / 568×320 的设置弹窗（新分组可滚动、不溢出）、每周历史展开详情、成就勋章条（0 项新手 / 12 项铜牌 / 42 项银牌）均无控制台错误、无重叠。
+
+### 4.17 已知简化项（非阻塞）
+
+- 未实现鼠标 / 触屏拖拽自由视角；镜头舒适度仅覆盖晃动强度与稳定视野，默认设置保持 4.16 行为。
+- `CollectiblesSystem` 仅迁移鱼类与 power-up 拾取；宝箱 / 纪念品 / 特殊车辆仍在 `CollectibleManager`，交互提示拼装仍在 `Game._updateInteractions`。
+- 每周历史详情为只读展示（无补领 / 排行榜）；成就点数与勋章为存档统计的展示计算，不改变奖励与存档字段。
+- 4.16 及更早简化项保持有效。

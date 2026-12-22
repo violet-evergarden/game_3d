@@ -102,7 +102,7 @@ describe('saveData', () => {
     const parsed = parseImportPayload(JSON.stringify(payload));
     expect(parsed.profile.coins).toBe(4321);
     expect(parsed.profile.progression.level).toBe(6);
-    expect(parsed.settings).toEqual({ music: false, sfx: true, quality: 'ultra', leftHanded: true, lowHpFx: false });
+    expect(parsed.settings).toEqual({ music: false, sfx: true, quality: 'ultra', leftHanded: true, lowHpFx: false, cameraShake: 'standard', steadyCamera: false });
     expect(parsed.best).toBe(320);
     expect(parsed.stats).toEqual({ games: 3 });
   });

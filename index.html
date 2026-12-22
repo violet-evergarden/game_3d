@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#62c4f4" />
-    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.16：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.16 操作流畅度与镜头防晕专项：启动预热（贴图 / 着色器 / 离屏全场景渲染 + 车辆原型）消除首次转角 GPU 上传卡顿、自适应分辨率只缩放后处理渲染目标不再重建画布（降档 <1 ms）、步行镜头固定 50° FOV / 无 roll / 更紧跟随 / 卡顿保护与更跟手的起步转向；并包含 4.15 公园绿化实例化、警察目击分级、每周挑战最近 4 周历史、CarControlSystem 拆分与 4.0–4.14 全部内容（每周特技挑战、警察分散搜索、低血量警示与合成心跳、回旋镖、每日挑战、通缉搜捕圈、武器强化、3D 抛圈、弹弓、GTA 式 100 HP 与 HUD、海滨嘉年华、城市章节、10 种自行车、6 类竞速与版本化存档），成就 103 项。" />
+    <meta name="description" content="城市鹈鹕 Pelican City Ride 4.17：明亮 Nintendo 风格低多边形 3D 开放世界——4.17 镜头舒适度设置（镜头晃动 标准/轻柔/关闭 + 稳定视野关闭速度 FOV 推拉/侧倾/侧摆）、拾取系统拆分、每周挑战历史可点击详情、成就点数与勋章展示；并包含 4.16 操作流畅度与镜头防晕专项（启动预热、无卡顿动态分辨率、步行镜头优化）、明亮卡通 UI 全面重做（奶油白 HUD、鹈鹕头像、鱼类与 53 处城市探索进度、贴纸标题主菜单）、4.15 绿化实例化/警察目击分级/每周历史与 4.0–4.14 全部内容（103 项成就）。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
   </head>
@@ -25,7 +25,7 @@
           <div class="boot-title">城市鹈鹕</div>
           <div class="boot-sub" id="boot-text">正在搭建城市街道…</div>
           <div class="boot-bar"><span></span></div>
-          <div class="boot-ver">v4.16.0 · OPEN WORLD</div>
+          <div class="boot-ver">v4.17.0 · OPEN WORLD</div>
         </div>
       </div>
       <div id="webgl-error" class="webgl-error" hidden>
@@ -95,7 +95,7 @@
 
         <footer class="menu-footer">
           <span><i class="foot-dot"></i>原创 Three.js 3D 休闲游戏</span>
-          <span>无需登录 · 免费畅玩 · 支持手机与电脑 · v4.16.0</span>
+          <span>无需登录 · 免费畅玩 · 支持手机与电脑 · v4.17.0</span>
         </footer>
       </section>
 
@@ -390,6 +390,23 @@
               <span class="setting-ico" data-icon="heart" aria-hidden="true"></span>
               <div class="setting-text"><b>低血量警示</b><small>生命值 ≤25% 时屏幕边缘出现红色脉动（可关闭）</small></div>
               <button class="switch" id="set-lowhp" role="switch" aria-checked="true" type="button"><span></span></button>
+            </div>
+            <div class="settings-group-label">镜头舒适度</div>
+            <div class="setting-row column">
+              <div class="setting-row-head">
+                <span class="setting-ico" data-icon="camera" aria-hidden="true"></span>
+                <div class="setting-text"><b>镜头晃动</b><small>碰撞、爆炸与冲刺时的画面震动强度（容易晕 3D 可选「轻柔」或「关闭」）</small></div>
+              </div>
+              <div class="segmented" id="set-camera-shake" role="group" aria-label="镜头晃动强度">
+                <button type="button" data-shake="standard">标准</button>
+                <button type="button" data-shake="gentle">轻柔</button>
+                <button type="button" data-shake="off">关闭</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-ico" data-icon="shield" aria-hidden="true"></span>
+              <div class="setting-text"><b>稳定视野</b><small>关闭载具速度镜头推拉、转向侧倾与横向摆动，进一步减少晕动</small></div>
+              <button class="switch" id="set-steady" role="switch" aria-checked="false" type="button"><span></span></button>
             </div>
             <div class="settings-group-label">画面</div>
             <div class="setting-row column">

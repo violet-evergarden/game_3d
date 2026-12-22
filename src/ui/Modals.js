@@ -34,6 +34,7 @@ export class Modals {
     $('set-sfx')?.addEventListener('click', () => this._toggle('sfx'));
     $('set-lefty')?.addEventListener('click', () => this._toggle('leftHanded'));
     $('set-lowhp')?.addEventListener('click', () => this._toggle('lowHpFx'));
+    $('set-steady')?.addEventListener('click', () => this._toggle('steadyCamera'));
 
     // Quality segmented control
     this.qualityBtns = Array.from(document.querySelectorAll('#set-quality button'));
@@ -45,6 +46,19 @@ export class Modals {
         this.sync();
         this.audio?.sfxClick();
         this.onChange?.({ ...this.settings }, 'quality');
+      });
+    });
+
+    // 4.17 camera shake segmented control
+    this.shakeBtns = Array.from(document.querySelectorAll('#set-camera-shake button'));
+    this.shakeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = btn.dataset.shake;
+        if (this.settings.cameraShake === v) return;
+        this.settings.cameraShake = v;
+        this.sync();
+        this.audio?.sfxClick();
+        this.onChange?.({ ...this.settings }, 'cameraShake');
       });
     });
 
@@ -70,7 +84,9 @@ export class Modals {
     setSwitch('set-sfx', s.sfx);
     setSwitch('set-lefty', s.leftHanded);
     setSwitch('set-lowhp', s.lowHpFx !== false);
+    setSwitch('set-steady', s.steadyCamera === true);
     this.qualityBtns.forEach((b) => b.classList.toggle('active', b.dataset.quality === s.quality));
+    this.shakeBtns?.forEach((b) => b.classList.toggle('active', b.dataset.shake === (s.cameraShake || 'standard')));
   }
 
   open(name) {

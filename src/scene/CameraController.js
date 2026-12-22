@@ -69,6 +69,23 @@ export class CameraController {
     this._snapNext = true;
     this._targetFov = 54;
     this._rollTarget = 0;
+
+    // 4.17 camera comfort: shake strength multiplier + steady (motion-sickness friendly) view
+    this.shakeScale = 1;
+    this.steady = false;
+  }
+
+  /**
+   * 4.17 camera comfort settings.
+   * `cameraShake`: 'standard' (×1) | 'gentle' (×0.35) | 'off' (×0); invalid → 'standard'.
+   * `steadyCamera`: true disables speed/boost FOV breathing, steering roll & lateral sway.
+   */
+  applyComfort(settings = {}) {
+    const s = settings && typeof settings === 'object' ? settings : {};
+    const shake = s.cameraShake === 'gentle' ? 0.35 : s.cameraShake === 'off' ? 0 : 1;
+    this.shakeScale = shake;
+    if (shake === 0) this.shake = 0;
+    this.steady = s.steadyCamera === true;
   }
 
   setMode(mode) {
@@ -117,7 +134,7 @@ export class CameraController {
   }
 
   addShake(amount) {
-    this.shake = Math.min(1.35, this.shake + amount);
+    this.shake = Math.min(1.35, this.shake + amount * this.shakeScale);
   }
 
   _updateFollow(state, dt, snap = false) {
@@ -214,20 +231,22 @@ export class CameraController {
     const dist = (inCar ? carDist : foot ? footDist : 7.9 + sp * 1.9) * this.zoom;
     const camH = (inCar ? carH : foot ? footH : 4.55 + sp * 0.8) * (0.87 + 0.13 * this.zoom) + jumpY * 0.2 + groundY;
     // 4.16: minimal lateral sway & shoulder peek on foot; vehicles keep the full shift.
+    // 4.17: steady camera zeroes steering sway / shoulder peek.
+    const steer = this.steady ? 0 : this.steerVis;
     const sideShift = foot ? 0.15 : inCar ? 1.0 : 1.2;
     _chasePos.set(
-      this.fx - fX * dist + rX * this.steerVis * sideShift,
+      this.fx - fX * dist + rX * steer * sideShift,
       camH,
-      this.fz - fZ * dist + rZ * this.steerVis * sideShift,
+      this.fz - fZ * dist + rZ * steer * sideShift,
     );
     const ahead = inCar
       ? 5.4 + sp * 3.2 + this.boostVis * 1.2
       : foot ? (tall ? 3.4 : 2.5) + sp * 0.35 + this.boostVis * 0.4 : 4.3 + sp * 2.8 + this.boostVis * 1.0;
     const lookSide = foot ? 0.35 : inCar ? 1.6 : 2.1;
     _chaseLook.set(
-      this.fx + fX * ahead + rX * this.steerVis * lookSide,
+      this.fx + fX * ahead + rX * steer * lookSide,
       (inCar ? 1.9 + sp * 0.3 : foot ? 1.45 + sp * 0.05 : 1.7 + sp * 0.3) + jumpY * 0.3 + groundY,
-      this.fz + fZ * ahead + rZ * this.steerVis * lookSide,
+      this.fz + fZ * ahead + rZ * steer * lookSide,
     );
     if (inside && state.camBounds) {
       const cb = state.camBounds;
@@ -251,13 +270,23 @@ export class CameraController {
     _dLook.copy(_chaseLook);
     // 4.16: on-foot FOV is fixed at 50° (speed no longer breathes the lens; only a slight
     // 3° sprint push-in via boostVis) and steering causes no roll on foot.
-    const fovChase = inCar
-      ? 56 + sp * 7 + this.boostVis * 7.5 + (portrait ? 4 : 0)
-      : foot
-        ? 50 + this.boostVis * 3 + (portrait ? 4 : 0)
-        : 55 + sp * 6.5 + this.boostVis * 8.5 + (portrait ? 5 : 0);
+    let fovChase;
+    if (this.steady) {
+      // 4.17: fixed base FOV — no speed / boost lens breathing.
+      fovChase = inCar
+        ? 56 + (portrait ? 4 : 0)
+        : foot
+          ? 50 + (portrait ? 4 : 0)
+          : 55 + (portrait ? 5 : 0);
+    } else {
+      fovChase = inCar
+        ? 56 + sp * 7 + this.boostVis * 7.5 + (portrait ? 4 : 0)
+        : foot
+          ? 50 + this.boostVis * 3 + (portrait ? 4 : 0)
+          : 55 + sp * 6.5 + this.boostVis * 8.5 + (portrait ? 5 : 0);
+    }
     let fov = fovChase;
-    let roll = foot ? 0 : -this.steerVis * 0.035;
+    let roll = this.steady || foot ? 0 : -this.steerVis * 0.035;
 
     if (this.overhead) {
       const fovOver = 46;
@@ -320,8 +349,8 @@ export class CameraController {
       cam.position.y += (Math.sin(t * 53.7 + 1.3) + Math.sin(t * 29.4) * 0.5) * 0.14 * s;
       cam.position.z += Math.sin(t * 47.9 + 2.1) * 0.12 * s;
     }
-    if (this.boostVis > 0.02 && this.mode === 'chase' && !this.overhead) {
-      const b = this.boostVis;
+    if (this.boostVis > 0.02 && this.mode === 'chase' && !this.overhead && this.shakeScale > 0) {
+      const b = this.boostVis * this.shakeScale;
       cam.position.x += Math.sin(this.time * 44) * 0.012 * b;
       cam.position.y += Math.sin(this.time * 52) * 0.014 * b;
     }

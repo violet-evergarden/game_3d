@@ -1,25 +1,25 @@
 # Pelican City Ride — 项目状态（PROJECT_STATUS）
 
-> 供下一次 Claude Code 会话无缝接续。当前版本：**4.16.0**（`package.json`），技术栈：Three.js 0.187 + Vite 8 + pnpm，纯前端、无后端、无外部素材（全部程序化生成）。
+> 供下一次 Claude Code 会话无缝接续。当前版本：**4.17.0**（`package.json`），技术栈：Three.js 0.187 + Vite 8 + pnpm，纯前端、无后端、无外部素材（全部程序化生成）。
 > 最后更新：2026-12-22
 
 ## 一、如何快速起步（下一次会话）
 
 ```bash
 pnpm install                 # pnpm 12 已通过 pnpm-workspace.yaml 批准 esbuild 构建脚本
-pnpm test                    # Vitest 单元测试（38 文件 488 用例）
+pnpm test                    # Vitest 单元测试（41 文件 531 用例）
 pnpm test:audit              # 模块依赖 / 循环依赖分析（tests/tools/dep-graph.mjs）
 pnpm build                   # 生产构建（dist/：app chunk + three-vendor chunk + CSS）
-pnpm test:e2e                # 自动 build + preview + Playwright（18 文件 78 用例，约 12–13 分钟）
+pnpm test:e2e                # 自动 build + preview + Playwright（19 文件 81 用例，约 12–13 分钟）
 # 压力测试（需先 pnpm build 并启动 pnpm preview --port 4173）：
 node tests/tools/stress.mjs
 ```
 
 - 浏览器自动化依赖：`@playwright/test@1.56.1`；`playwright.config.js` 优先使用本机缓存 Chromium（`~/Library/Caches/ms-playwright/chromium-1217/...Google Chrome for Testing`），否则自动回退到 Playwright 默认浏览器（需 `pnpm exec playwright install chromium`）。
 - 调试入口：`window.__pelicanGame`（Game 实例）；压力钩子 `globalThis.__PELICAN_EXTRA_NPCS__`（构造前设置可增加环境 NPC 数量）。
-- 关键文档：`docs/TODO-2.0.md` ~ `docs/TODO-4.16.md`、`docs/AUDIT-4.0.md`（含 4.1–4.16 增补）、`docs/screenshots/`（仅保留 README 展示的 6 张：`visual-menu / visual-foliage / visual-weekly-history / visual-opt-{sunset,night,storm}`）。
+- 关键文档：`docs/TODO-2.0.md` ~ `docs/TODO-4.17.md`、`docs/AUDIT-4.0.md`（含 4.1–4.17 增补）与 `docs/UI-DESIGN.md`、`docs/screenshots/`（仅保留 README 展示的 6 张：`visual-menu / visual-foliage / visual-weekly-history / visual-opt-{sunset,night,storm}`）。
 - **用户偏好**：子代理 / 模型只使用 **DeepSeek-Flash**（当前默认会话模型），不要调用其他模型；可开启 Agent Team 模式，spawn 子代理时不指定 `model` 即继承主会话 DeepSeek-Flash（用 `general-purpose`）；**遇到选择默认选推荐方案（yes），不要反复询问**。
-- **Agent Team 记录**：4.10 的 3 名子代理正常完成；4.11、4.13 与 4.14 的 4 名子代理均在首次 / 第二次请求触发 Token Plan 429 额度上限（4.11 未产出文件；4.13 ringtoss 留下 `RingTossSystem.js` + 单测，feedback 留下 `AudioManager.js` 部分脚手架，police / weekly 未产出；4.14 的 render-414-dev / visual-414-dev / sim-414-dev / geometry-414-dev 分别留下 PostFX·SceneManager·Lighting / SkySystem·Environment·OuterWorld·MaterialLibrary·textures / Pedestrians / props 的部分编辑后 429）；4.12 未重试子代理；4.15 的 4 名子代理（foliage / police / weekly / carcontrol 415-dev）与 4.16 的 3 名子代理（warmup / camera / feel 416-dev）全部成功交付。按约定不重试、不换模型，遇 429 由主会话直接接管审查、修复、补全并验证。下一轮如需子代理可先观察额度，遇到 429 直接由主会话实现。
+- **Agent Team 记录**：4.10 的 3 名子代理正常完成；4.11、4.13 与 4.14 的 4 名子代理均在首次 / 第二次请求触发 Token Plan 429 额度上限（4.11 未产出文件；4.13 ringtoss 留下 `RingTossSystem.js` + 单测，feedback 留下 `AudioManager.js` 部分脚手架，police / weekly 未产出；4.14 的 render-414-dev / visual-414-dev / sim-414-dev / geometry-414-dev 分别留下 PostFX·SceneManager·Lighting / SkySystem·Environment·OuterWorld·MaterialLibrary·textures / Pedestrians / props 的部分编辑后 429）；4.12 未重试子代理；4.15 的 4 名子代理（foliage / police / weekly / carcontrol 415-dev）与 4.16 的 3 名子代理（warmup / camera / feel 416-dev）全部成功交付；5bfbb17（暗色电影 UI）由主会话完成；fce9872（明亮 Nintendo UI）的 GameMenus 子代理在写出 `GameMenus.js` + `gamenus.css` 后遇 429，由主会话审查、修复并验证；4.17 的 3 名子代理（camera-comfort-dev / collectibles-system-dev / weekly-medals-dev）全部交付，主会话完成 Game.js 接线、e2e 与文档。按约定不重试、不换模型，遇 429 由主会话直接接管审查、修复、补全并验证。下一轮如需子代理可先观察额度，遇到 429 直接由主会话实现。
 
 ## 二、版本演进摘要
 
@@ -43,8 +43,10 @@ node tests/tools/stress.mjs
 | 4.14 | 画面与性能优化专项（不加新功能） | **渲染**：high 后处理 5 → 4 pass（`CombinedShader` FXAA 3.11 + 调色 + dither）、medium 0.75 调色、ultra bloom 真正全分辨率、初始尺寸预分配；high 阴影隔帧刷新 + texel 对齐、补光 / 轮廓光灯架、PMREM 签名跳过、自适应分辨率 2.4 s 快速降档 / 持续高帧率恢复；**CPU**：行人 1 m 可行走网格 + 内联实例矩阵 + 远距 LOD（行人 2.00 → 0.86 ms、`_updatePlaying` 1.52 → 0.90 ms、基线 37.9 → **43.9 FPS** / p95 40.3 → **26.6 ms**）；**画面**：银河星空 / 月面纹理 / 穹顶三停渐变 + 日冕、分层海面 + 落日反射 + 开阔东侧海平线、车漆玻璃反射、沙滩 / 集装箱等程序化纹理；云 / 客机 / 阴影源合批；雷达每日缓存；Game.js **3999 行** |
 | 4.15 | 绿化实例化、警察目击分级、每周挑战历史与 CarControlSystem 拆分 | **绿化**：`Foliage.js`（`FoliageBatch` 按材质 InstancedMesh，树干静态 + 叶 / 花动态矩阵逐帧摆动，与旧版逐顶点等价）接入中央公园 5 棵树（13 → 7 mesh / 投影 10 → 5）与 City.js 公园 / 街道树；**警察**：目击分级（≤7 m close / ≤14 m far，`witnessTier / countWitnessesWeighted`）——近距增援 ≤0.25 s、逃散 3.2 s、静默 +0.15 热度封顶不越星、「目击者报警！」，仅远距 0.35 s / 2.4 s /「有人报警！」；**长期目标**：`weeklyHistory` 最近 4 周（`normalizeWeeklyHistory / weeklyHistoryFor`、存档归一化、`.pf-weekly-history`「最近四周挑战」）；**架构**：`CarControlSystem.js`（579 行，9 个车辆方法薄委托，Game.js 3999 → **3490 行**）；单元 38 文件 488 用例 / e2e 17 文件 76 用例 |
 | 4.16 | 操作流畅度与镜头防晕优化 | **消除卡顿**：`SceneManager.warmup()` 启动预热（全部贴图 `initTexture` + `renderer.compile` + 32×32 离屏全场景渲染 + 车辆原型克隆，`geometries 901 / textures 109 / programs 129` 启动即稳定；首次转角 438 ms render 尖峰消失，16 s 行走最大帧 437.5 → **53.9 ms**、长帧 3 → **0**）；**自适应分辨率无卡顿**：画布保持档位基准比，动态倍率只缩放 composer RT（`renderPixelRatio`，同步 **0.3 ms**，旧 332–510 ms），low 档不参与，阈值 32 / 42 / 56；**步行镜头防晕**：固定 50° FOV（旧 50 → 52.7°）、roll 0（旧 −2°）、侧移 0.65 → 0.15、侧看 1.2 → 0.35、速度推拉大幅减小、`fyaw` λ 9.5 → 15、平滑 dt ≤ 50 ms，走转滞后 14.4° / 17.2° → **8.4° / 9.7°**；**操作跟手**：速度阻尼 11 / 14、转向输入 12、转身 3.0 rad/s；e2e 新增 `city416.spec.js`（18 文件 78 用例） |
+| UI 迭代 | 暗色电影 UI → 明亮 Nintendo × Low Poly UI 全面重做 | `5bfbb17` Modern Fantasy 暗色玻璃 HUD/菜单（已被替代）→ `fce9872` 明亮 Nintendo Casual × Low Poly 设计系统：重写 `tokens/components/menu/hud/responsive.css` + 新增 `gamenus.css`；奶油白 HUD（鹈鹕头像 / Lv+XP / 鱼类计数 / 53 处探索进度卡与 4 枚环城入口圆点 / 弹跳与完成动画）、贴纸标题主菜单、明亮暂停 / 设置 / 帮助 / 结算 / 任务 / 车库 / 成长档案（7 Tab）；移动端紧凑适配；`docs/UI-DESIGN.md` 重写；`Radar.js` 恢复明亮调色板；e2e 78/78、Vitest 489/489 |
+| 4.17 | 镜头舒适度设置、CollectiblesSystem 拆分、每周历史详情与成就勋章 | **镜头舒适度**：设置新增「镜头晃动 标准/轻柔/关闭」（`cameraShake`，倍率 1/0.35/0）+「稳定视野」（`steadyCamera`，固定基础 FOV、无速度/boost 呼吸、零 roll、零转向侧移侧看）；`CameraController.applyComfort`、storage/saveData/SaveSystem 持久化与导入、Modals 分段 + 开关、Game 构造器 / `_syncSettingsUI` 实时应用；**架构**：`CollectiblesSystem.js` 迁入 `_collectPickups / _collectPowerUp`（薄委托），Game.js 3495 → **3434 行**；**长期目标**：`weekRangeInfo / weekRangeLabel` ISO 周日期范围，档案章节 `.pf-weekly-hist-row` 点击/键盘展开日期/站点/金牌线/奖励/领取状态（保留 e2e 全部 data 属性与精确文本），成就页 `.pf-medal-strip` 成就点数（10 分/项）+ 6 级勋章（新手→传奇 0/10/30/60/90/103）；**UI**：明亮设置分组与详情/勋章样式；`cityLayout.js` 注释修正 49+4=53；新增 `city417.spec.js`（3 用例）；Vitest 41 文件 531 用例 / e2e 19 文件 81 用例 / 依赖 102 模块 318 边 |
 
-## 三、已完成任务（截至 4.16）
+## 三、已完成任务（截至 4.17）
 
 - [x] 4.0 ~ 4.12 全部内容（见 `docs/TODO-4.0.md` ~ `TODO-4.12.md`）。
 - [x] 4.13 全部内容（详见 `docs/TODO-4.13.md`、`docs/AUDIT-4.0.md` 4.13 增补）：
@@ -58,6 +60,11 @@ node tests/tools/stress.mjs
   - 自适应分辨率无卡顿化：`SceneManager._computeBaseRatio / _computeRenderRatio`、`pixelRatio`（画布档位基准比）与 `renderPixelRatio`（后处理渲染比 `max(0.6, round(base × dynamicScale × 100)/100)`）分离；`_applyPixelRatio` 仅画布基础比 / 尺寸变化时触碰 `renderer.setPixelRatio/setSize`，动态倍率只 `post.setSize(w, h, renderPR)`（0.3 ms）；`low`（无 composer）仅记录 `_dynamicScale` 不动画布；`setQuality` 先 `_applyPixelRatio(true)` 再 `post.setQuality` 并补应用动态渲染比；`resize` 判重含 renderPR；`Game._updateAdaptiveQuality` 阈值 `<32` / `<42` / `>56`×2、2.4 s 节拍、下限 0.6。
   - 步行镜头防晕与跟手：`CameraController` 平滑 dt 上限 0.05 s；walking FOV 固定 `50°`（仅冲刺 +3°，去掉步速呼吸）、roll = 0、侧移 0.15、侧看 0.35、速度推拉 0.25 / 0.12 / 0.35、look Y +0.05；步行 `fx/fz` λ 18、`fyaw` λ 15、`curPos/curLook` λ 19 / 17（车辆 / 骑行保持原参数）；`Game` 步行速度阻尼 11 / 停 14 / 冲刺 9、`steerVis` λ 12、转身速率 `2.15 + 0.85·sp`（3.0 rad/s）。探针：FOV 50 → 50°、roll 0°、走转 yaw 滞后 14.4° / 17.2° → 8.4° / 9.7°、长走最大帧 492.7 → 63.4 ms。
   - 测试：新增 `tests/e2e/city416.spec.js` 2 用例（预热 / 动态分辨率只改 composer / 行走内存稳定；步行固定 FOV / 零 roll / 跟随滞后 / 原地转身 45–70°）；全量 18 文件 / 78 用例通过。
+- [x] 4.17 镜头舒适度设置、CollectiblesSystem 拆分、每周历史详情与成就勋章（详见 `docs/TODO-4.17.md`）：
+  - 镜头舒适度：`DEFAULT_SETTINGS / loadSettings / normalizeSettings` 新增 `cameraShake: 'standard'|'gentle'|'off'`（默认 standard，倍率 1 / 0.35 / 0）与 `steadyCamera: false`；`CameraController.applyComfort(settings)` 写 `shakeScale / steady`，`addShake` 与 boost 抖动乘倍率（off 清零），steady 时载具/骑行/步行使用固定 FOV（56/55/50 + 竖屏 4–5°）、roll 0、steer 侧移/侧看 0；`index.html` 设置新增分组 `#set-camera-shake`（标准/轻柔/关闭）与 `#set-steady`；`Modals.js` 绑定同步；`Game` 构造 `cameraCtrl` 后与 `_syncSettingsUI()` 调用 `applyComfort`；`SaveSystem.importString` 导入后应用；`tests/unit/cameraComfort.test.js`。
+  - `CollectiblesSystem.js`：迁入 `updatePickups()`（鱼收集：统计 / XP / missions / achievements / 特效 / 飘字 / 鱼王 toast / 金鱼 coinBurst；车内与步行 power-up 检测）与 `collectPowerUp(pu)`（shield / magnet / boost / banana 分支含 skid / toast / shake）；`Game` 构造 `this.collectiblesSystem`，`_collectPickups / _collectPowerUp` 保留薄委托；移除 `FISH_TYPES` 导入；`tests/unit/collectiblesSystem.test.js`。
+  - 长期目标：`WeeklyChallenge.js` 新增 `weekRangeInfo / weekRangeLabel`（ISO 周日期范围，跨年 / 53 周 / 非法回退）；`GameMenus` 每周历史行新增 `role=button / tabindex / aria-expanded`、点击与 Enter/Space 展开 `.pf-weekly-hist-detail`（日期、站点、金牌线、`+¥200 · +150 EXP`、领取状态），保留 `.pf-weekly-hist-row` 原 data-* / 子元素 / 精确文本，`_bindWeeklyHistory` 每次渲染重新绑定；`Achievements.js` 新增 `ACHIEVEMENT_POINTS_PER = 10`、`ACHIEVEMENT_RANKS`（0/10/30/60/90/103）、`achievementPoints`、`achievementRank`；成就页顶部 `.pf-medal-strip`（点数 / 当前勋章 / 下一等级 / 进度条 / 6 级阶梯）；`tests/unit/profileExtras.test.js`。
+  - 文档 / 数据：`cityLayout.js` 注释 25 → 49+4=53；`docs/UI-DESIGN.md` 补镜头舒适度与档案增强；README / 本文件 / `package.json` 4.17.0 / `index.html` meta 与版本号；新增 `tests/e2e/city417.spec.js`（3 用例）。
 - [x] 4.15 绿化实例化、警察目击分级、每周挑战历史与 CarControlSystem 拆分（详见 `docs/TODO-4.15.md`、`docs/AUDIT-4.0.md` 4.15 增补）：
   - 绿化：新建 `src/scene/Foliage.js`（`FoliageBatch`，按材质分桶 InstancedMesh：树干静态 / 叶与花动态矩阵，`update(t)` 重写树冠摆动，X 轴系数 CityGrid 0.8 / City 0.83、振幅 ×0.6，与旧版逐顶点等价）；`props.js` 导出 `treeGeometries`；`CityGrid` 中央公园 5 棵树（`ParkFoliage`）13 → 7 个 InstancedMesh（`TreeTrunks:trunk#5`、`TreeLeaves:{leafTeal,leafGreen#10,leafLight,leafLime}`、`TreeBlossoms:{leafBlossom#14,leafAutumn#7}`，投影 10 → 5）；`City.js` 口袋公园 8 棵（`localPolar` + `yaw = aP + GT`）与街道 16 棵同步实例化（City.js 当前未被 Game 实例化）。
   - 警察：`PoliceVision.js` 新增 `WITNESS_TIERS`（close 7 / far 14 / 权重 1 · 0.5）、`witnessTier`、`pedestrianPos`、`countWitnessesWeighted`（`{ total, close, far, weight }`），`countWitnesses` 委托 `.total`；`PoliceSystem.witnessReport` 用加权统计：`spawnTimer ≤ close ? 0.25 : 0.35`、14 m 内路人 `fleeT = max(prev, close ? 3.2 : 2.4)`、近距且 `0 < wantedStars < 5` 时静默 `+≤0.15` 热度（封顶 `stars + 1 − 0.01`，`_inWitnessReport` 递归保护，空 label 不额外 toast）、toast 近距「目击者报警！」/ 仅远距「有人报警！」，节流 2.5 s；`WantedSystem.js` 行为未改。
@@ -73,26 +80,25 @@ node tests/tools/stress.mjs
 
 ## 四、正在进行任务
 
-- 无进行中的半成品代码。4.16 已验证：
-  - `pnpm test`：38 文件 **488/488** 通过（无增删）；`pnpm test:audit`：101 模块 / 308 边 / **0 循环依赖 / 0 缺失导入**；`pnpm exec playwright test`：18 文件 **78/78** 通过（`EXIT:0`、`test-results/.last-run.json` = passed / failedTests []，含新增 `city416.spec.js` 2 用例）。
-  - `pnpm build` 通过：app JS `index-BLJkFGwc.js` 938.49 kB / gzip 311.90 kB、`three-vendor-DIpJsZHZ.js` 686.94 kB / gzip 193.05 kB、CSS `index-DmjrLc7k.css` 119.13 kB / gzip 23.76 kB、HTML 38.04 kB / gzip 11.44 kB；子路径构建通过，资源前缀 `/game_3d/assets/`，无 1500 kB 体积警告。
-  - 卡顿探针（16 s 行走 + 转向，1440×900 high）：最大帧 437.5 → **53.9 ms**、>70 ms 长帧 3 → **0**、avg 37.4 → **41.4 FPS** / p95 45.5 → **38.8 ms**；`geometries / textures / programs` 启动即 901 / 109 / 129 并在行走中稳定；动态降档 1 → 0.9 → 0.8 → 0.7 无长帧。
-  - 手感探针：直走 FOV 50 → 50°（旧 50 → 52.74°）、相机高度 3.05–3.116 m（旧 3.05–3.269）；走 + 右转滞后 8.4° / 9.7°（旧 14.4° / 17.2°）、roll 0°（旧 −2.01°）、最大帧 64.6 ms（旧 514.9）；原地转身滞后 6.2° / 9.1°（旧 9.8° / 11.6°）、roll 0°；启停 FOV 50 → 50°、相机高度 3.05–3.105 m；长走 12 s 最大帧 63.4 ms（旧 492.7）、距离 59.94 m（旧 54.06）、单帧相机位移 0.316 m（旧 0.679）。
-  - 动态分辨率探针（1280×800 high）：`setDynamicScale(0.6)` 同步 0.3 ms、canvas 1280×800 不变、`pixelRatio 1`、`renderPixelRatio 1 → 0.6`、`post._pr 0.6`、bloom bright 640×400 → 384×240；截图确认全屏正确、HUD 原生清晰。启动探针：boot→done 3.5 s、`warmed: true`、`env: true`、计数稳定、`ERRORS []`。
-  - 压力复测（最终构建，headless Chromium 1440×900，high 档，`ERRORS none`；取两次运行中的第二次）：基线 **41.8 FPS / 23.9 ms / p95 28.7 / 413 calls / 1.56 M 三角 / 行人 0.68 ms / `_updatePlaying` 0.73 ms（max 3.3）/ 渲染提交 20.76 ms**；100 车 42.8 FPS（spawn 11.6 ms）；200 NPC 41.8 FPS；500 动态对象 Instanced 38.7 FPS（423 calls；独立 Mesh 42.6 FPS / 555 calls）；5 星通缉 38.1 FPS；480 粒子 44.5 FPS；组合极端 47.5 FPS / 317 calls；动态灯光 before 46.5 / x6 37.3 / x12 44.3 / after 45.3 FPS；堆 111–137 MB；完整表格见 `docs/AUDIT-4.0.md` 4.16 增补。
-  - Playwright：`city416.spec.js` 2 用例（预热计数 / 行走内存稳定 + 动态分辨率只改 composer 不改画布且同步 <80 ms / low 档不动画布；步行固定 FOV / 零 roll / yaw 滞后均值 <12° 最大 <15° / 无启停推拉 / 原地转身 45–70°）单独 2/2 通过；全量 18 文件 / 78 用例通过。
-- 发布状态：4.16 仅本地 commit（按用户 2026-12-22 要求**不 push、不触发部署**）；4.14 及更早版本此前已推送并上线。
+- 无进行中的半成品代码。4.17 已验证：
+  - `pnpm test`：**41 文件 / 531 用例全部通过**（新增 `cameraComfort` / `collectiblesSystem` / `profileExtras`；`saveData` 期望补两项新默认设置）。
+  - `pnpm test:audit`：**102 模块 / 318 边 / 0 循环依赖 / 0 缺失导入**；`Game.js` **3434 行**（4.16 3495 → −61）。
+  - `npx playwright test`：**19 文件 / 81 用例全部通过**（新增 `tests/e2e/city417.spec.js` 3 用例：镜头舒适度设置 UI / 实时生效 / 重载持久化 / 倍率与固定 FOV；每周历史行展开详情 + 键盘切换 + 成就点数 / 铜牌勋章条；CollectiblesSystem 拾取鱼后统计与 HUD 鱼收集 chip 同步）。
+  - `pnpm build`（含子路径 `GITHUB_ACTIONS=true GITHUB_REPOSITORY=violet-evergarden/game_3d`）：app JS `index-givMxWHR.js` **942.87 kB / gzip 313.93 kB**、`three-vendor-DIpJsZHZ.js` **686.94 kB / gzip 193.05 kB**、CSS `index-nB6SK_G4.css` **248.55 kB / gzip 44.91 kB**、HTML **41.04 kB / gzip 12.08 kB**；子路径资源前缀 `/game_3d/assets/` 正常。
+  - 压力测试（`node tests/tools/stress.mjs`，headless Chromium 1440×900 high，`ERRORS none`）：基线 **42.6 FPS / 23.5 ms / p95 28.3 ms / 411 calls / 1.56 M 三角 / 堆 133 MB**；100 车 42.6 FPS（spawn 14.1 ms）；200 NPC 41.2 FPS；500 动态对象 Instanced 37.6 FPS（424 calls，独立 Mesh 43.7 FPS / 557 calls）；5 星通缉 23.0 FPS；480 粒子 40.5 FPS；组合极端 48.0 FPS / 329 calls；HUD 0.03 ms / camera 0.03 ms / collectibles 0.02 ms / `_updatePlaying` 0.74 ms（max 2.8 ms）；完整结果见 `tests/tools/stress-results.json`。
+  - UI 轮记录：`fce9872` 明亮 Nintendo UI 已通过全量 e2e 78/78、Vitest 489/489、stress ERRORS none 与多视口截图验收；本轮保留其全部视觉与交互。
+- 发布状态：git 远程跟踪引用 `origin/main` 显示已更新到 `fce9872`（明亮 UI）；4.17 本轮按用户约定只做本地 commit、不主动 push（是否推送由用户决定）。
 
 ## 五、未完成任务 / 下一轮计划
 
-### 4.17 候选（按价值排序）
+### 4.18 候选（按价值排序）
 
-1. **步行控制与镜头可选设置**：设置面板新增「镜头晃动强度 / 锁定视角（水平保持）/ 鼠标或触屏滑动视角」，进一步照顾易晕玩家；可考虑轻量头部 / 步伐摆动开关（默认关）。
-2. **继续架构拆分 `Game.js`（3495 行）**：`CarControlSystem` 已抽离；下一步抽 `CollectiblesSystem`（拾取 / 宝箱 / 纪念品 / 升级）/ `InteractionSystem`（F 键交互判定）/ `WeatherQualitySystem`（画质与天气接线）之一，附单测并保持 78 项 e2e 全绿。
+1. **镜头舒适度续作**：在已有 `cameraShake` / `steadyCamera` 基础上增加鼠标 / 触屏滑动自由视角（drag look）、镜头灵敏度 / 距离与锁定视角预设；保持触控转向 / 雷达点击不冲突。
+2. **继续架构拆分 `Game.js`（3434 行）**：`CarControlSystem`、`CollectiblesSystem`（鱼类 / power-up 拾取）已抽离；下一步抽 `InteractionSystem`（F 键交互判定 / 城市提示拼装）或 `WeatherQualitySystem`（画质与天气接线），附单测并保持 81 项 e2e 全绿。
 3. **性能 / 场景续作**：把已实例化的 `City.js` 口袋公园与街道树（或 CityGrid 的街道树）接入 live 场景，扩展 `FoliageBatch` 到灌木 / 花丛（或长椅 / 路灯 InstancedMesh）；评估 CityGrid 静态建筑按材质合并；将启动预热改为分帧 / `compileAsync`。
 4. **警察深化五期**：5★ 特警 / 直升机探照灯、搜捕阶段步行警员下车搜查、路障与搜捕圈联动、目击者报警动画 / 逃跑路线与目击分级可视化（如 HUD 目击提示）、多级目击权重（距离连续衰减）。
 5. **战斗与武器扩展**：武器第 4 级「觉醒」、更多投掷物（香蕉皮 / 烟雾弹 / 燃烧瓶）、近战连击 / 格挡、弹弓连发 / 弹药变体、回旋镖接取后短暂强化 / 连击特效。
-6. **每周 / 长期目标扩展**：每周限定规则（限时 / 连续特技 / 指定连招）、历史周记录可点击查看详情 / 周最佳榜、每日挑战主界面 HUD 提示、竞速 / 职业每日任务、成就点数 / 勋章展示。
+6. **每周 / 长期目标扩展（续）**：每周限定规则（限时 / 连续特技 / 指定连招）、周最佳榜 / 历史周排行、每日挑战主界面 HUD 提示、竞速 / 职业每日任务（历史周详情与成就点数 / 勋章已于 4.17 完成）。
 7. **嘉年华二期 / 体验打磨**：幸运抽奖转盘动画与小游戏化、套圈移动靶 / 难度档位、节日限定烟花 / 摩天轮夜景拍照模式；`SpawnSystem` 对象池、HUD 状态对象复用、LOS / 视野锥按帧分片、水面屏幕空间反射 / 降雨涟漪、级联阴影或阴影缓存。
 
 **4.16 简化项（非阻塞）**
@@ -201,4 +207,4 @@ node tests/tools/stress.mjs
 | `src/ui/GameMenus.js` | 4.15 `.pf-weekly-history`「最近四周挑战」（`.pf-weekly-hist-row[data-week][data-site][data-best][data-claimed]`）；4.13 `.pf-weekly-card` 本周挑战卡片；4.11 `.pf-stunt-streak`；4.10 `#pf-stunt-board`；6 卡武器柜 / 强化 / 槽位改名 |
 | `src/game/Achievements.js` | **103 项成就** · 11 分类（4.13 `st_weekly1 / st_weekly4`；4.11 `st_streak3 / st_streak7`；4.10 `cmb_boom1/10 / st_daily1/7` 等） |
 | `src/game/PoliceSystem.js` / `HUD.js` / `Radar.js` / `HeldWeapons.js` / `Pelican.js` / `saveData.js` / `storage.js` / `Modals.js` / `SaveSystem.js` | 4.12 低血量警示 / 回旋镖抑制 / 雷达边缘标记 / 设置同步；既有系统 |
-| `tests/unit/*`、`tests/e2e/*`、`tests/tools/*` | 488 单元（38 文件）+ 78 端到端（18 文件）+ 依赖分析（101 模块 / 308 边 / 0 循环）+ 压力测试（`stress-results.json` 4.16） |
+| `tests/unit/*`、`tests/e2e/*`、`tests/tools/*` | 531 单元（41 文件）+ 81 端到端（19 文件）+ 依赖分析（102 模块 / 318 边 / 0 循环）+ 压力测试（`stress-results.json` 4.17） |

@@ -46,7 +46,6 @@ import {
   JUMP_VELOCITY,
   JUMP_GRAVITY,
   JUMP_AIR_SPEED,
-  FISH_TYPES,
   PELICAN_SCALE,
 } from './constants.js';
 import { isRoad, isOnRing, DISCOVERY_SPOTS, LANE_OFFSET, menuPose, MENU_LOOP_LENGTH } from './cityLayout.js';
@@ -84,6 +83,7 @@ import { WantedSystem } from './WantedSystem.js';
 import { StuntChallengeSystem } from './StuntChallengeSystem.js';
 import { RingTossSystem } from './RingTossSystem.js';
 import { CarControlSystem } from './CarControlSystem.js';
+import { CollectiblesSystem } from './CollectiblesSystem.js';
 import { dailyStatus, localDayKey } from './DailyChallenge.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
 import { prewarmCarPrototypes, getCarPrototypeGroups } from '../entities/TrafficCar.js';
@@ -134,6 +134,7 @@ export class Game {
     this.pelican = new Pelican();
     this.sm.scene.add(this.pelican.root);
     this.cameraCtrl = new CameraController(this.sm.camera);
+    this.cameraCtrl.applyComfort?.(this.settings); // 4.17: apply persisted camera comfort settings
     this.interiors = new Interiors(this.sm.scene);
 
     // ---------- Gameplay systems ----------
@@ -188,6 +189,7 @@ export class Game {
     // ---------- 4.0 growth, collection, races, achievements & save ----------
     this.achievements = new AchievementsManager(this);
     this.collectibles = new CollectibleManager(this);
+    this.collectiblesSystem = new CollectiblesSystem(this);
     this.races = new RaceManager(this);
     this.jobs = new JobsManager(this);
     this.chapters = new ChaptersManager(this);
@@ -532,6 +534,7 @@ export class Game {
     this.menu.sync(this.settings);
     this.pauseMenu.sync(this.settings);
     this.modals.sync();
+    this.cameraCtrl?.applyComfort?.(this.settings);
   }
 
   _toggleMusic() {
@@ -3282,76 +3285,11 @@ export class Game {
   /* ------------------------------------------------------------------ */
 
   _collectPickups() {
-    const inCar = this.player.mode === 'car';
-    const collected = inCar
-      ? this.spawn.collectFish(this.player.x, this.player.z, 2.3)
-      : this.collision.collectFish();
-    for (const fish of collected) {
-      fish.beginCollect();
-      const def = FISH_TYPES[fish.type] || FISH_TYPES.small;
-      const xpGain = fish.type === 'small' ? 4 : fish.type === 'golden' ? 14 : 40;
-      const stFish = this.economy.data.stats;
-      if (fish.type === 'golden') stFish.goldenFish = (stFish.goldenFish || 0) + 1;
-      else if (fish.type === 'special') stFish.specialFish = (stFish.specialFish || 0) + 1;
-      else stFish.fish = (stFish.fish || 0) + 1; // 4.3: small fish count feeds the fish book / collectibles progress
-      this.economy.bump('fish', 1);
-      if (this._runStats) this._runStats.fish += 1;
-      this.missions?.notify('fish', 1);
-      this.achievements?.notify('fish', 1);
-      if (fish.type === 'golden') this.achievements?.notify('goldenFish', 1);
-      if (fish.type === 'special') this.achievements?.notify('specialFish', 1);
-      this.addXp(xpGain, 'fish');
-      const pos = new THREE.Vector3(fish.x, fish.y || 1, fish.z);
-      this.effects.collectFish(pos, fish.type);
-      this.audio.sfxCollect(fish.type);
-      this.pelican.triggerChomp(def.color, fish.type !== 'small');
-      const variant = fish.type === 'golden' ? 'golden' : fish.type === 'special' ? 'special' : 'bonus';
-      const sub = fish.type === 'golden' ? '金鱼 · 图鉴 +1' : fish.type === 'special' ? '鱼王！ · 图鉴 +1' : '图鉴 +1';
-      this._floaterWorld({ text: `+${xpGain} EXP`, sub, variant, world: pos, lift: 0.5 });
-      if (fish.type === 'special') {
-        this.hud.toast({ title: '鱼王！+40 EXP', sub: '这可是城市里最稀有的美味 · 已录入图鉴', icon: 'fish', variant: 'special', duration: 2200 });
-        this.effects.ring(pos, [0xff6fb0, 0xffe066, 0x5eead4], 3.0, 20);
-      } else if (fish.type === 'golden') {
-        this.effects.coinBurst(pos);
-      }
-    }
-    const pu = inCar
-      ? this.spawn.findPowerUpCollision(this.player.x, this.player.z, 2.7)
-      : this.collision.checkPowerUps();
-    if (pu) this._collectPowerUp(pu);
+    this.collectiblesSystem?.updatePickups();
   }
 
   _collectPowerUp(pu) {
-    const p = this.player;
-    const type = pu.type;
-    const pos = new THREE.Vector3(pu.x, 1.1, pu.z);
-    const palette = {
-      shield: [0x58d7ff, 0xbdeeff, 0xffffff],
-      magnet: [0xf43f5e, 0xffd6dd, 0xffffff],
-      boost: [0xffd447, 0xff9a3c, 0xffffff],
-      banana: [0xffd21f, 0xfff3a6, 0x7be495],
-    };
-    this.spawn.consumePowerUp(pu);
-    this.effects.pickupBurst(pos, palette[type] || palette.shield);
-    this.addXp(8, 'powerup');
-    this.audio.sfxPowerUp(type);
-    this.hud.powerUpToast(type);
-    this._floaterWorld({ text: { shield: '护盾！', magnet: '磁铁！', boost: '冲刺！', banana: '香蕉皮！' }[type], variant: 'bonus', world: pos, lift: 0.7 });
-    if (type === 'shield') { const sh = grantShield(p); p.shieldT = sh.shieldT; p.shieldHp = sh.shieldHp; }
-    else if (type === 'magnet') p.magnetT = MAGNET_DURATION;
-    else if (type === 'boost') this.tryBoost(true);
-    else if (type === 'banana') {
-      const cars = this.spawn.skidCarsNear(p.x, p.z, 34);
-      this.audio.sfxBananaSkid();
-      cars.forEach((car, i) => {
-        this.effects.confetti(this._v.hit.set(car.x, 0.8, car.z), [0xffd21f, 0xffffff, 0xfff3a6, 0x9ca3af]);
-        if (i < 3) this.effects.smoke(this._v.hit, 0xd1d5db, 0.7);
-      });
-      if (cars.length > 0) {
-        this.hud.toast({ title: `香蕉皮命中 ${cars.length} 辆车！`, sub: '附近的汽车全都原地打滑啦', icon: 'banana', variant: 'banana', duration: 2000 });
-        this.cameraCtrl.addShake(0.22);
-      }
-    }
+    this.collectiblesSystem?.collectPowerUp(pu);
   }
 
   _isAirborneOver(ent) {
