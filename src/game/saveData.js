@@ -10,6 +10,7 @@
  */
 import { BIKE_TYPES, BIKE_UPGRADE_ORDER, normalizeBikeUpgrades } from './BikeTypes.js';
 import { normalizeWeapons, normalizeWeaponUpgrades } from './Weapons.js';
+import { normalizeWeeklyHistory } from './WeeklyChallenge.js';
 
 export const SAVE_KEY = 'pelican_roundabout_profile_v4';
 export const BACKUP_KEY = 'pelican_roundabout_profile_v4_backup';
@@ -217,6 +218,8 @@ export function defaultProfile() {
     dailyChallenge: { date: '', streak: 0, best: 0 },
     // 4.13 weekly stunt challenge: ISO week key, best score this week, claimed flag
     weeklyChallenge: { week: '', best: 0, claimed: false },
+    // 4.15 recent weekly results (newest first, max 4): [{ week, siteId, best, claimed }]
+    weeklyHistory: [],
   };
 }
 
@@ -369,6 +372,8 @@ export function normalizeProfile(input) {
   out.dailyChallenge = normalizeDailyChallenge(p.dailyChallenge);
   // 4.13: weekly stunt challenge record (strict week key whitelist; old saves → empty record)
   out.weeklyChallenge = normalizeWeeklyChallenge(p.weeklyChallenge);
+  // 4.15: recent weekly history (validated, deduped, sorted newest → oldest, max 4)
+  out.weeklyHistory = normalizeWeeklyHistory(p.weeklyHistory);
   return out;
 }
 

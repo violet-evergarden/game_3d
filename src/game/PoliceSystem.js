@@ -4,7 +4,7 @@ import { clamp } from '../utils/math.js';
 import { GeometryBatch } from '../utils/three.js';
 import { groundHeightAt } from './walkArea.js';
 import { SpikeStrips } from './SpikeStrips.js';
-import { canSeePlayer, searchScatterPoint, countWitnesses } from './PoliceVision.js';
+import { canSeePlayer, searchScatterPoint, countWitnessesWeighted, pedestrianPos, WITNESS_TIERS } from './PoliceVision.js';
 
 const MAX_LIGHT_CARS = 12;
 
@@ -25,6 +25,10 @@ const MAX_LIGHT_CARS = 12;
  *    search circle (`searchScatterPoint`), and crimes witnessed by pedestrians
  *    trigger `witnessReport` (refresh the last-seen spot / search circle,
  *    reset orbit waypoints and speed up the next backup spawn);
+ *  - 4.15: witness reports are distance-tiered — close witnesses (≤ 7 m) speed
+ *    backup spawns more (≤ 0.25 s), add a small capped heat nudge while wanted,
+ *    flee longer (3.2 s) and toast 「目击者报警！」; far-only witnesses (≤ 14 m)
+ *    use 0.35 s / 2.4 s and toast 「有人报警！」;
  *  - roadblocks are set up ahead of the player at 3+ stars;
  *  - spike strips (`this.spikes`, SpikeStrips.js) are dropped ahead of the player at 3+ stars;
  *  - changing vehicles while wanted briefly fools them (disguise).
@@ -51,6 +55,7 @@ export class PoliceSystem {
     this.nearestPlayer = Infinity;
     this._wasWanted = false;
     this._witnessToastT = -9;
+    this._inWitnessReport = false;
 
     const geo = new THREE.BoxGeometry(0.36, 0.15, 0.27);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
@@ -72,6 +77,7 @@ export class PoliceSystem {
     this.nearest = Infinity;
     this.nearestPlayer = Infinity;
     this._witnessToastT = -9;
+    this._inWitnessReport = false;
     this.searching = false;
     this.spotted = false;
     this._wasWanted = false;
@@ -466,19 +472,28 @@ export class PoliceSystem {
   }
 
   /**
-   * 4.13: a crime was committed at (x, z). When at least one pedestrian is
-   * within 14 m (not hidden / inside), refresh the last-seen spot and the
+   * 4.13/4.15: a crime was committed at (x, z). When at least one pedestrian
+   * is within 14 m (not hidden / inside), refresh the last-seen spot and the
    * active search circle to the crime scene, reset orbit waypoints so chasers
-   * re-scatter around it, speed up the next backup spawn and toast (throttled
-   * to one per 2.5 s). Returns true when a witness report was filed.
+   * re-scatter around it, speed up the next backup spawn (≤ 0.25 s with a
+   * close witness ≤ 7 m, else ≤ 0.35 s), make nearby witnesses flee, nudge
+   * heat slightly for close witnesses while wanted (capped below the next star
+   * threshold) and toast (throttled to one per 2.5 s; 「目击者报警！」 when a
+   * close witness saw it, 「有人报警！」 for far-only witnesses). Returns true
+   * when a witness report was filed.
    */
   witnessReport(x, z) {
+    if (this._inWitnessReport) return false;
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
     const g = this.game;
     if (!(Number(g?.wantedStars) > 0)) return false;
     const peds = g.pedestrians?.list || (Array.isArray(g.pedestrians) ? g.pedestrians : []);
-    const witnesses = countWitnesses(x, z, peds, { radius: 14 });
-    if (witnesses <= 0) return false;
+    const stats = countWitnessesWeighted(x, z, peds, {
+      radius: WITNESS_TIERS.FAR_RADIUS,
+      closeRadius: WITNESS_TIERS.CLOSE_RADIUS,
+    });
+    if (stats.total <= 0) return false;
+    const close = stats.close > 0;
     this.lastSeen.x = x;
     this.lastSeen.z = z;
     if (g.wantedSearch && g.wantedSearch.active) {
@@ -494,12 +509,49 @@ export class PoliceSystem {
         }
       }
     }
-    this.spawnTimer = Math.min(Number.isFinite(this.spawnTimer) ? this.spawnTimer : 1, 0.35);
+    this.spawnTimer = Math.min(Number.isFinite(this.spawnTimer) ? this.spawnTimer : 1, close ? 0.25 : 0.35);
+    // 4.15: nearby witnesses scatter from the crime scene (hidden / inside skipped).
+    const r2 = WITNESS_TIERS.FAR_RADIUS * WITNESS_TIERS.FAR_RADIUS;
+    const cr2 = WITNESS_TIERS.CLOSE_RADIUS * WITNESS_TIERS.CLOSE_RADIUS;
+    for (const ped of peds) {
+      const pos = pedestrianPos(ped);
+      if (!pos) continue;
+      const dx = pos.x - x;
+      const dz = pos.z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > r2) continue;
+      const prev = Number.isFinite(ped.fleeT) ? ped.fleeT : 0;
+      ped.fleeT = Math.max(prev, d2 <= cr2 ? 3.2 : 2.4);
+    }
+    // 4.15: close witnesses while already wanted add a small heat nudge (max
+    // +0.15), capped at 0.01 below the next star threshold so it can never
+    // escalate the star rating. The _inWitnessReport guard breaks the
+    // addHeat → witnessReport recursion.
+    const starsNow = Math.floor(Number(g.wantedStars));
+    if (close && starsNow > 0 && starsNow < 5) {
+      const curHeat = Number.isFinite(g.heat) ? g.heat : starsNow;
+      const capHeat = starsNow + 1 - 0.01;
+      const add = Math.min(0.15, capHeat - curHeat);
+      const addHeat = typeof g._addHeat === 'function'
+        ? (amount, label) => g._addHeat(amount, label)
+        : (typeof g.wanted?.addHeat === 'function' ? (amount, label) => g.wanted.addHeat(amount, label) : null);
+      if (add > 1e-6 && addHeat) {
+        this._inWitnessReport = true;
+        try {
+          // Empty label: the nudge is silent — the witness toast narrates the report
+          // (a label would also pop a separate 「通缉热度 +0.15」 info toast).
+          addHeat(add, '');
+        } finally {
+          this._inWitnessReport = false;
+        }
+      }
+    }
     const now = Number.isFinite(g.elapsed) ? g.elapsed : 0;
-    if (now - this._witnessToastT > 2.5) {
+    const lastToast = Number.isFinite(this._witnessToastT) ? this._witnessToastT : -Infinity;
+    if (now - lastToast > 2.5) {
       this._witnessToastT = now;
       g.hud?.toast?.({
-        title: '目击者报警！',
+        title: close ? '目击者报警！' : '有人报警！',
         sub: '路人看到了你的行为，警察正赶往现场——躲进建筑或离开视线',
         icon: 'info', variant: 'wanted', duration: 2000,
       });

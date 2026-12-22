@@ -19,6 +19,9 @@ export const WEEKLY_CHALLENGE = Object.freeze({
   BONUS_XP: 150,
 });
 
+/** 4.15: maximum entries kept in `profile.weeklyHistory` (most recent weeks). */
+export const WEEKLY_HISTORY_MAX = 4;
+
 const DAY_MS = 86400000;
 const WEEK_MS = 7 * DAY_MS;
 const DAY_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -160,12 +163,62 @@ export function weeklyStatus(profile, dayKey = localDayKey()) {
 }
 
 /**
+ * 4.15: normalise the weekly challenge history list to at most
+ * `WEEKLY_HISTORY_MAX` entries `{ week, siteId, best, claimed }` sorted by
+ * week key descending (newest → oldest). Non-array input returns [].
+ * Items with an invalid week key or unknown siteId are dropped; `best` is
+ * truncated to 0..9999 (non-numeric → 0) and `claimed` is strict true.
+ * Duplicate weeks merge into one entry: best = max, claimed = OR, and siteId
+ * comes from the entry with the higher best (first seen on a tie).
+ * Never mutates the input.
+ * @param {unknown} v
+ * @returns {Array<{week: string, siteId: string, best: number, claimed: boolean}>}
+ */
+export function normalizeWeeklyHistory(v) {
+  if (!Array.isArray(v)) return [];
+  const byWeek = new Map();
+  for (const raw of v) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    if (typeof raw.week !== 'string' || !WEEK_KEY_RE.test(raw.week)) continue;
+    if (typeof raw.siteId !== 'string' || !WEEKLY_CHALLENGE.SITES.includes(raw.siteId)) continue;
+    const best = typeof raw.best === 'number' && Number.isFinite(raw.best)
+      ? Math.min(9999, Math.max(0, Math.trunc(raw.best))) : 0;
+    const claimed = raw.claimed === true;
+    const prev = byWeek.get(raw.week);
+    if (!prev) {
+      byWeek.set(raw.week, { week: raw.week, siteId: raw.siteId, best, claimed });
+    } else {
+      byWeek.set(raw.week, {
+        week: raw.week,
+        siteId: best > prev.best ? raw.siteId : prev.siteId,
+        best: Math.max(prev.best, best),
+        claimed: prev.claimed || claimed,
+      });
+    }
+  }
+  return [...byWeek.values()]
+    .sort((a, b) => (a.week < b.week ? 1 : a.week > b.week ? -1 : 0))
+    .slice(0, WEEKLY_HISTORY_MAX);
+}
+
+/**
+ * 4.15: read-only normalised copy of `profile.weeklyHistory` (safe for missing
+ * / malformed profiles, never mutates the profile).
+ * @param {object | null | undefined} profile
+ */
+export function weeklyHistoryFor(profile) {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return [];
+  return normalizeWeeklyHistory(profile.weeklyHistory);
+}
+
+/**
  * Record one stunt-challenge finish for the weekly challenge.
  * `outcome` is `{ siteId, score }`. Only a finish on this week's featured site
  * updates `profile.weeklyChallenge = { week, best, claimed }` (best keeps the
  * highest score of the week; claiming happens once per week as soon as best
- * reaches the site's gold-medal target). Other sites leave the profile
- * untouched. Returns:
+ * reaches the site's gold-medal target) and upserts this week in
+ * `profile.weeklyHistory` (most recent `WEEKLY_HISTORY_MAX` weeks, newest
+ * first). Other sites leave the profile untouched. Returns:
  *   { ok, reason?, weekKey, siteId, target, best, claimed, done, bonusCoins, bonusXp }
  * where `claimed` is true only on the call that awards this week's bonus
  * (bonusCoins / bonusXp are 0 otherwise) and `done` reflects whether the week
@@ -225,6 +278,20 @@ export function recordWeekly(profile, outcome = {}, dayKey = localDayKey()) {
     claimedNow = true;
   }
   profile.weeklyChallenge = { week: weekKey, best, claimed: claimedAfter };
+  // 4.15: keep the most recent weeks' results alongside the live weekly record.
+  // Only a finish on this week's featured site reaches here (other sites leave
+  // both `weeklyChallenge` and `weeklyHistory` untouched).
+  const history = normalizeWeeklyHistory(profile.weeklyHistory);
+  const prevEntry = history.find((h) => h.week === weekKey);
+  const nextHistory = history.filter((h) => h.week !== weekKey);
+  nextHistory.push({
+    week: weekKey,
+    siteId: weeklySite,
+    best: Math.max(prevEntry ? prevEntry.best : 0, best),
+    claimed: (prevEntry ? prevEntry.claimed : false) || claimedAfter,
+  });
+  nextHistory.sort((a, b) => (a.week < b.week ? 1 : a.week > b.week ? -1 : 0));
+  profile.weeklyHistory = nextHistory.slice(0, WEEKLY_HISTORY_MAX);
   return {
     ok: true,
     weekKey,

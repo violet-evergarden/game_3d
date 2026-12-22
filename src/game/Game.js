@@ -53,7 +53,7 @@ import { isRoad, isOnRing, DISCOVERY_SPOTS, LANE_OFFSET, menuPose, MENU_LOOP_LEN
 import { FOOT_SPAWN, isCityWalkable, groundHeightAt } from './walkArea.js';
 import { ParkedBikes } from '../entities/ParkedBike.js';
 import { Radar } from '../ui/Radar.js';
-import { DriveCar, ParkedCars, VEHICLE_STATS, CAR_LABELS } from '../entities/DriveCar.js';
+import { DriveCar, ParkedCars } from '../entities/DriveCar.js';
 import { Thugs } from '../entities/Thugs.js';
 import { PoliceSystem } from './PoliceSystem.js';
 import { TrafficManager } from './TrafficManager.js';
@@ -83,15 +83,15 @@ import { RideSystem } from './RideSystem.js';
 import { WantedSystem } from './WantedSystem.js';
 import { StuntChallengeSystem } from './StuntChallengeSystem.js';
 import { RingTossSystem } from './RingTossSystem.js';
+import { CarControlSystem } from './CarControlSystem.js';
 import { dailyStatus, localDayKey } from './DailyChallenge.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
-import { getCarPrototype, prewarmCarPrototypes } from '../entities/TrafficCar.js';
+import { prewarmCarPrototypes } from '../entities/TrafficCar.js';
 import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
 import { loadSettings, saveSettings, loadStats, saveStats } from '../utils/storage.js';
 
 const $ = (id) => document.getElementById(id);
 const MENU_SPEED = 5.2;
-const CAR_PELICAN_SCALE = PELICAN_SCALE * 0.74;
 const FOOT_WALK_SPEED = 5.0;
 const FOOT_BACK_SPEED = 2.7;
 const FOOT_BOOST_SPEED = 9.0;
@@ -277,6 +277,7 @@ export class Game {
     this.player.x = FOOT_SPAWN.x;
     this.player.z = FOOT_SPAWN.z;
     this.player.yaw = FOOT_SPAWN.yaw;
+    this.carControl = new CarControlSystem(this);
 
     // ---------- UI ----------
     hydrateIcons(document);
@@ -2936,549 +2937,39 @@ export class Game {
   /* ------------------------------------------------------------------ */
 
   _enterCar(source, kind, opts = {}) {
-    const p = this.player;
-    const silent = Boolean(opts.silent);
-    this._cancelStuntChallenge({ silent: true });
-    this._cancelRingToss({ silent: true });
-    this._clearShots();
-    this._clearBoomerangs();
-    p.actionCooldown = 0.45;
-    let dc;
-    let newlyStolen = true;
-    if (kind === 'parked') {
-      const rec = this.parkedCars.take(source);
-      dc = new DriveCar(rec.type, rec.variant, rec.x, rec.z, rec.yaw, {
-        group: rec.mesh, proto: getCarPrototype(rec.type, rec.variant), parkedId: rec.id, hp: rec.hp,
-        maxHp: rec.maxHp, fuel: rec.fuel, upgrades: rec.upgrades || null,
-      });
-      dc.velYaw = rec.yaw;
-      dc.group.visible = true;
-      if (rec.owned) newlyStolen = false;
-    } else {
-      const cType = source.type, cVar = source.variant, cx = source.x, cz = source.z, cyaw = source.yaw;
-      const idx = this.spawn.cars.indexOf(source);
-      if (idx >= 0) this.spawn.cars.splice(idx, 1);
-      source.deactivate();
-      this.spawn.carPool.push(source);
-      dc = new DriveCar(cType, cVar, cx, cz, cyaw, { parkedId: -1 });
-      this.sm.scene.add(dc.group);
-    }
-    this.vehicle = dc;
-    this.spawn.playerVehicle = dc;
-    p.x = dc.x;
-    p.z = dc.z;
-    p.yaw = dc.yaw;
-    p.mode = 'car';
-    p.speed = dc.speed;
-    p.groundY = dc.y;
-    p.jumpY = 0;
-    p.jumpVel = 0;
-    p.grounded = true;
-    p.knockVx = 0;
-    p.knockVz = 0;
-    p.steerVis = 0;
-    p.accelVisual = 0.4;
-    this._interactTarget = null;
-    this._nearBike = null;
-    this.stealMarker.visible = false;
-    this.pelican.setOnFoot(false);
-    this.pelican.root.scale.setScalar(CAR_PELICAN_SCALE);
-    this.pelican.root.position.set(dc.x, dc.y, dc.z);
-    this.pelican.root.rotation.y = dc.yaw;
-    const isPolice = dc.type === 'police';
-    const isOwned = kind === 'parked' && Boolean(source.owned);
-    if (!silent) {
-      this.audio.sfxHorn(0.28, ['bus', 'delivery', 'truck', 'firetruck', 'ambulance'].includes(dc.type), 0, true, dc.engineType);
-      this.audio.sfxBell();
-      this.cameraCtrl.addShake(0.12);
-      this.hud.toast({
-        title: isOwned ? '发动座驾！' : isPolice ? '抢到警车！' : '抢到汽车！',
-        sub: `${CAR_LABELS[dc.type] || '汽车'} · W 加速 · S 刹车/倒车 · A/D 转向 · 空格 鸣笛 · F 下车`,
-        icon: 'car', variant: isPolice ? 'wanted' : 'boost', duration: 2400,
-      });
-      this._floaterWorld({ text: isOwned ? '出发！' : '抢车成功！', variant: 'golden', world: new THREE.Vector3(dc.x, dc.y + 1.7, dc.z), lift: 1.2 });
-    }
-    this.hud.setMode('car');
-    // Changed vehicle while wanted → brief disguise (police lose track faster)
-    if (!silent && this.wantedStars > 0 && this._wantedVehicleKey) {
-      const key = `${dc.parkedId}:${dc.type}:${dc.variant}`;
-      if (key !== this._wantedVehicleKey && this._disguiseT <= 0) {
-        this._disguiseT = 14;
-        this._wantedEngaged = true;
-        this._policePressureT = this.elapsed - 5.5;
-        this.hud.toast({ title: '换车伪装！', sub: '警察暂时没认出你——保持低调 4 秒就会开始降温', icon: 'car', variant: 'phase', duration: 2200 });
-      }
-    }
-    if (p.inside) { p.inside = null; this.interiors.leave(); }
-    if (newlyStolen && !isOwned) {
-      if (isPolice) this._addHeat(2, '当街抢走警车！');
-      else if (kind === 'traffic') this._addHeat(1, '当街抢车！');
-      else this._addHeat(1, '抢走汽车！');
-    }
-    if (this.missions) this.missions.notify('carEnter', 1);
-    if (!silent) {
-      this.achievements?.notify('carEnter', 1);
-      this.addXp(5, 'car');
-    }
-    this.cameraCtrl.resetChase(this._viewState(0, 0), true);
+    return this.carControl.enterCar(source, kind, opts);
   }
 
   _pickExitSpot(v, skipParkedId = -1) {
-    const cs = Math.cos(v.yaw);
-    const sn = Math.sin(v.yaw);
-    const side = (v.halfWidth || 1) + 0.75;
-    const back = (v.halfLength || 2) + 0.85;
-    const fx = Math.sin(v.yaw);
-    const fz = Math.cos(v.yaw);
-    const cands = [
-      [v.x + cs * side, v.z - sn * side],
-      [v.x - cs * side, v.z + sn * side],
-      [v.x - fx * back, v.z - fz * back],
-      [v.x + fx * back, v.z + fz * back],
-    ];
-    for (const [x, z] of cands) {
-      if (isCityWalkable(x, z, 0.42) && !this.parkedCars.hitTest(x, z, 0.42, skipParkedId)) return { x, z };
-    }
-    return { x: cands[0][0], z: cands[0][1] };
+    return this.carControl.pickExitSpot(v, skipParkedId);
   }
 
   _exitCar(opts = {}) {
-    const p = this.player;
-    if (this.vehicle) this.vehicle.tireFlatT = 0; // exiting resets tyre damage (car is parked)
-    const v = this.vehicle;
-    const silent = Boolean(opts.silent);
-    p.actionCooldown = 0.45;
-    if (!v) { p.mode = 'foot'; return; }
-    const parked = this.parkedCars.park(v);
-    parked.owned = true;
-    const spot = this._pickExitSpot(v, parked.id);
-    this.vehicle = null;
-    this.spawn.playerVehicle = null;
-    p.mode = 'foot';
-    p.x = spot.x;
-    p.z = spot.z;
-    p.yaw = v.yaw;
-    p.speed = 0;
-    p.groundY = groundHeightAt(spot.x, spot.z, v.y || 0);
-    p.jumpY = 0;
-    p.jumpVel = 0;
-    p.grounded = true;
-    p.boosting = false;
-    p.boostT = 0;
-    p.knockVx = 0;
-    p.knockVz = 0;
-    p.steerVis = 0;
-    this.pelican.root.scale.setScalar(PELICAN_SCALE);
-    this.pelican.setOnFoot(true);
-    this.pelican.root.position.set(p.x, p.groundY, p.z);
-    this.pelican.root.rotation.y = p.yaw;
-    if (!silent) { this.audio.sfxClick(); this.audio.sfxLand(); }
-    this.audio.setEngine(false, 'car', 0, 0);
-    if (this.lighting.playerHeadlight) this.lighting.playerHeadlight.intensity = 0;
-    if (!silent) this.effects.jumpDust(this._v.hit.set(p.x, p.groundY + 0.05, p.z), 7, 0.9);
-    this.hud.setMode('foot');
+    return this.carControl.exitCar(opts);
   }
 
   _carOverlapsParked(v, x, z, yaw) {
-    const off = Math.max(0.4, Math.min(v.halfLength - 1.0, 1.2));
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
-    const r1 = v.halfWidth * 0.98;
-    for (const c of this.parkedCars.list) {
-      if (c.taken) continue;
-      if (Math.abs(c.x - x) > 7 || Math.abs(c.z - z) > 7) continue;
-      const off2 = Math.max(0.4, Math.min(c.halfLength - 1.0, 1.2));
-      const cfx = Math.sin(c.yaw);
-      const cfz = Math.cos(c.yaw);
-      const r2 = c.halfWidth * 0.98;
-      for (const s1 of [-1, 1]) {
-        const ax = x + fx * off * s1;
-        const az = z + fz * off * s1;
-        for (const s2 of [-1, 1]) {
-          const bx = c.x + cfx * off2 * s2;
-          const bz = c.z + cfz * off2 * s2;
-          if (Math.hypot(ax - bx, az - bz) < r1 + r2) return true;
-        }
-      }
-    }
-    return false;
+    return this.carControl.carOverlapsParked(v, x, z, yaw);
   }
 
   _moveCarConstrained(v, dx, dz) {
-    const can = (x, z, yaw) => (isRoad(x, z, 1.0) || isCityWalkable(x, z, 1.0, v.y || 0, false)) && !this._carOverlapsParked(v, x, z, yaw);
-    const nx = v.x + dx;
-    const nz = v.z + dz;
-    if (can(nx, nz, v.yaw)) { v.x = nx; v.z = nz; return 'ok'; }
-    let moved = false;
-    if (Math.abs(dx) > 1e-6 && can(nx, v.z, v.yaw)) { v.x = nx; moved = true; }
-    if (Math.abs(dz) > 1e-6 && can(v.x, nz, v.yaw)) { v.z = nz; moved = true; }
-    return moved ? 'slide' : 'blocked';
+    return this.carControl.moveCarConstrained(v, dx, dz);
   }
 
   _updateCarControl(dt, simDt) {
-    const p = this.player;
-    const v = this.vehicle;
-    const st = VEHICLE_STATS[v.type] || VEHICLE_STATS.sedan;
-    const up = v.upgrades || {};
-    const engLv = up.engine || 0;
-    const hLv = up.handling || 0;
-    // 4.0: Driving skill — top speed, acceleration, steering & fuel economy
-    const gmC = this.progression.mods();
-    // 4.4 spike strips: punctured tyres cut top speed & grip and make the car wobble until tireFlatT expires
-    const flatT = Math.max(0, v.tireFlatT || 0);
-    const flatK = flatT > 0 ? Math.min(1, flatT / 0.8) : 0;
-    const maxF = (p.boosting ? st.max * 1.24 : st.max) * (1 + 0.07 * engLv) * gmC.driveTopMul * (1 - 0.28 * flatK);
-    const accelMul = (1 + 0.1 * engLv) * gmC.driveAccelMul;
-    const turnMul = (1 + 0.06 * hLv) * gmC.driveTurnMul;
-    const grip = Math.max(0.55, st.grip * (1 + 0.07 * hLv)) * (1 - 0.38 * flatK);
-    const noFuel = v.fuel <= 0 && !this.dying;
-    let target = 0;
-    let accelIn = 0;
-    if (this.dying) {
-      target = 0;
-      accelIn = -0.6;
-    } else if (this.keys.brake && !this.keys.accel) {
-      if (v.speed > 0.5) { target = 0; accelIn = -1; }
-      else { target = -st.reverse * (1 + 0.05 * engLv); accelIn = -0.6; }
-    } else if (this.keys.accel && !this.keys.brake && !noFuel) {
-      target = maxF;
-      accelIn = 1;
-    } else {
-      accelIn = v.speed > 0.4 ? 0.1 : 0;
-    }
-    const baseRate = target === 0 ? (this.keys.brake ? 4.8 : 2.7) : v.speed * target < 0 ? 10 : p.boosting ? st.accel * 1.5 : st.accel;
-    v.speed = damp(v.speed, target, baseRate * (target > 0.5 ? accelMul : 1), simDt);
-    if (Math.abs(v.speed) < 0.04) v.speed = 0;
-    v.braking = (this.keys.brake && v.speed > 0.02) || (target === 0 && v.speed > 0.5 && accelIn < 0);
-    v.reversing = v.speed < -0.3;
-    // fuel consumption
-    if (!this.dying && v.fuel > 0) {
-      const burn = (0.14 + Math.abs(v.accelVis) * 0.85 + Math.abs(v.speed) * 0.022 + (p.boosting ? 0.6 : 0)) * simDt * gmC.driveFuelMul;
-      v.fuel = Math.max(0, v.fuel - burn);
-      if (!v.lowFuelWarned && v.fuel < v.maxFuel * 0.2) {
-        v.lowFuelWarned = true;
-        this.hud.toast({ title: '油量不足！', sub: '开到海港加油站按 F 加油 · 点击画面可打开导航任务', icon: 'fuel', variant: 'banana', duration: 2600 });
-      }
-      if (v.fuel <= 0) {
-        this.hud.toast({ title: '没油了！', sub: '车辆熄火——按 F 下车，加油站就在工业区北侧', icon: 'fuel', variant: 'banana', duration: 2600 });
-        this.audio.sfxClick();
-      }
-    }
-    v.accelVis = damp(v.accelVis, accelIn, 6, dt);
-    v.throttle = clamp(v.accelVis, 0, 1);
-    p.accelVisual = v.accelVis;
-    v.steerVis = p.steerVis;
-
-    // steering: speed sensitive, inverted when reversing
-    const spdK = clamp(Math.abs(v.speed) / 4.2, 0, 1) * (Math.abs(v.speed) > maxF * 0.84 ? 0.8 : 1);
-    const dirSign = v.speed < -0.25 ? -1 : 1;
-    v.yaw -= p.steerVis * st.turn * turnMul * spdK * dirSign * simDt;
-    if (flatK > 0) {
-      v.yaw += Math.sin(this.elapsed * 7.5) * 0.32 * flatK * spdK * dirSign * simDt;
-      if (Math.abs(v.speed) > 2 && Math.random() < dt * 14) {
-        const bx = v.x - Math.sin(v.yaw) * (v.halfLength || 2) * 0.7;
-        const bz = v.z - Math.cos(v.yaw) * (v.halfLength || 2) * 0.7;
-        this.effects.smoke?.(this._v.hit.set(bx, (v.y || 0) + 0.35, bz), 0x9ca3af, 0.45);
-      }
-    }
-
-    // travel direction lags behind heading → drift when grip is low
-    const gripK = clamp(2.2 + grip * 5.2, 2, 10);
-    const slipErr = wrapAngle(v.yaw - v.velYaw);
-    v.velYaw += slipErr * (1 - Math.exp(-gripK * simDt));
-    if (Math.abs(v.speed) < 0.5) v.velYaw = v.yaw;
-    v.slip = wrapAngle(v.yaw - v.velYaw);
-    const spdNow = Math.abs(v.speed);
-    v.drifting = spdNow > 6.5 && Math.abs(v.slip) > 0.13;
-    if (v.drifting) {
-      v.driftTime += dt;
-      const pts = Math.abs(v.slip) * spdNow * dt * 3.2;
-      v.driftScore += pts;
-      v._driftAcc = (v._driftAcc || 0) + dt;
-      if (v._driftAcc > 0.045) {
-        v._driftAcc = 0;
-        const fx0 = Math.sin(v.yaw), fz0 = Math.cos(v.yaw);
-        const bx = v.x - fx0 * v.halfLength * 0.62;
-        const bz = v.z - fz0 * v.halfLength * 0.62;
-        const cs = Math.cos(v.yaw), sn = Math.sin(v.yaw);
-        for (const side of [-1, 1]) {
-          const wx = bx + cs * side * v.halfWidth * 0.72;
-          const wz = bz - sn * side * v.halfWidth * 0.72;
-          this.effects.driftSmoke(this._v.hit.set(wx, v.y + 0.26, wz), clamp(Math.abs(v.slip) * 2.4, 0.55, 1.45));
-          this.effects.skidMark(wx, wz, v.yaw, v.halfWidth * 0.5);
-        }
-      }
-      if (this.elapsed - (this._carHitCd.get('screech') || -9) > 0.45) {
-        this._carHitCd.set('screech', this.elapsed);
-        this.audio.sfxSkid?.(0.32);
-      }
-      this.missions?.notify('drift', pts);
-      this.achievements?.notify('drift', pts);
-      this.economy.data.records.driftTotal = Math.round((this.economy.data.records.driftTotal || 0) + pts);
-    } else {
-      v.driftTime = Math.max(0, v.driftTime - dt * 2);
-    }
-
-    const fx = Math.sin(v.velYaw);
-    const fz = Math.cos(v.velYaw);
-    const step = v.speed * simDt;
-    if (Math.abs(step) > 0.0005) {
-      const res = this._moveCarConstrained(v, fx * step, fz * step);
-      if (res === 'blocked') {
-        const impact = Math.abs(v.speed);
-        v.speed *= -0.2;
-        v.velYaw = v.yaw;
-        v.shakeT = Math.max(v.shakeT, Math.min(0.5, impact * 0.05));
-        if (impact > 4.2) {
-          this.cameraCtrl.addShake(Math.min(0.8, impact * 0.055));
-          this.audio.sfxCrash();
-          const hp = this._v.hit.set(v.x + fx * (v.halfLength * 0.8), v.y + 0.7, v.z + fz * (v.halfLength * 0.8));
-          this.effects.burst(hp, { count: 10, colors: [0xffd23f, 0xffffff, 0x9aa4b2, 0xff7a1a], speed: [2, 6], up: 3, size: [0.14, 0.3], life: [0.25, 0.5], gravity: 7, radius: 0.3 });
-          this.effects.sparks(hp, { count: 20, dirX: -fx, dirZ: -fz, power: 1.15 });
-          v.impact?.(Math.min(1.5, impact / 8 + 0.25));
-          this._damageVehicle(impact > 9 ? 14 : 6);
-        }
-      } else if (res === 'slide') {
-        v.velYaw += wrapAngle(v.yaw - v.velYaw) * Math.min(1, dt * 8);
-        if (Math.abs(v.speed) > 5 && this.elapsed - (this._carHitCd.get('scrapeT') || -9) > 0.25) {
-          this._carHitCd.set('scrapeT', this.elapsed);
-          const sp = this._v.hit.set(v.x + fx * (v.halfLength * 0.7), v.y + 0.5, v.z + fz * (v.halfLength * 0.7));
-          this.effects.burst(sp, { count: 5, colors: [0xffd23f, 0xffffff, 0xff8a3c], speed: [1.5, 3.5], up: 2.4, size: [0.1, 0.22], life: [0.2, 0.4], gravity: 8, radius: 0.2 });
-          this.effects.sparks(sp, { count: 7, dirX: fx, dirZ: fz, power: 0.75 });
-          this._damageVehicle(1.5);
-        }
-        v.speed *= Math.max(0, 1 - 1.25 * dt);
-      }
-    }
-
-    v.spin += (v.speed * simDt) / (v.wheelRadius || 0.33);
-    v.y = damp(v.y, groundHeightAt(v.x, v.z, v.y || 0), 14, dt);
-
-    // suspension: body roll from cornering, pitch from acceleration / braking, collision shake
-    const lean = p.steerVis * spdK * (0.05 + 0.022 * clamp(spdNow / 16, 0, 1)) * (1.4 - Math.min(1.1, grip) * 0.45) + clamp(v.slip, -0.5, 0.5) * 0.2;
-    v.roll = damp(v.roll, lean, 8, dt);
-    const targetPitch = -v.accelVis * 0.034 + (v.braking ? 0.045 : 0);
-    v.pitch = damp(v.pitch, targetPitch, 7, dt);
-    let shR = 0, shP = 0;
-    if (v.shakeT > 0) {
-      v.shakeT = Math.max(0, v.shakeT - dt);
-      shR = Math.sin(this.elapsed * 62) * v.shakeT * 0.2;
-      shP = Math.cos(this.elapsed * 55) * v.shakeT * 0.12;
-    }
-    v.group.position.set(v.x, v.y + 0.03, v.z);
-    v.group.rotation.set(v.pitch + shP, v.yaw, v.roll + shR);
-    // working lights (shared headlight SpotLight follows the car)
-    const nightK = Math.max(this.sky.night, this.sky.storm * 0.55);
-    v.setNight(nightK);
-    v.updateLights(dt, p.steerVis, v.braking, v.reversing);
-    const hl = this.lighting.playerHeadlight;
-    if (hl) {
-      const hfx = Math.sin(v.yaw), hfz = Math.cos(v.yaw);
-      hl.position.set(v.x + hfx * v.halfLength * 0.6, v.y + 1.05, v.z + hfz * v.halfLength * 0.6);
-      hl.target.position.set(v.x + hfx * (v.halfLength + 16), v.y + 0.2, v.z + hfz * (v.halfLength + 16));
-      hl.target.updateMatrixWorld();
-      hl.intensity = Math.max(0, Math.min(1, nightK)) * 78;
-    }
-    // 4.0: wet-road tyre spray behind the player's car
-    if (!this.dying && this.weatherFx && this.weatherFx.wetLevel > 0.28 && Math.abs(v.speed) > 3.5) {
-      v._sprayAcc = (v._sprayAcc || 0) + dt * (4 + Math.abs(v.speed) * 0.9) * this.weatherFx.wetLevel;
-      let n = 0;
-      while (v._sprayAcc >= 1 && n++ < 3) {
-        v._sprayAcc -= 1;
-        this.effects.tireSpray({ x: v.x, y: v.y + 0.08, z: v.z }, v.yaw, clamp(Math.abs(v.speed) / 12, 0.6, 1.4));
-      }
-    }
-
-    // damage smoke & fire
-    if (v.hp < 50) {
-      v.smokeAcc += dt * (v.hp < 22 ? 13 : 6.5);
-      while (v.smokeAcc >= 1) {
-        v.smokeAcc -= 1;
-        this.effects.smoke(this._v.hit.set(v.x + Math.sin(v.yaw) * (v.halfLength * 0.72) + rand(-0.25, 0.25), v.y + 1.0, v.z + Math.cos(v.yaw) * (v.halfLength * 0.72) + rand(-0.25, 0.25)), v.hp < 22 ? 0x4b5563 : 0x9ca3af, 0.55);
-      }
-    }
-    if (v.hp < 20) {
-      v.fireAcc += dt * 13;
-      while (v.fireAcc >= 1) {
-        v.fireAcc -= 1;
-        this.effects.flame(this._v.hit.set(v.x + Math.sin(v.yaw) * (v.halfLength * 0.62) + rand(-0.2, 0.2), v.y + 1.05, v.z + Math.cos(v.yaw) * (v.halfLength * 0.62) + rand(-0.2, 0.2)));
-      }
-    }
-
-    // mirror onto the player state (camera, discovery, spawning all read p.*)
-    p.x = v.x;
-    p.z = v.z;
-    p.yaw = v.yaw;
-    p.speed = v.speed;
-    p.groundY = v.y;
-    p.jumpY = 0;
-    p.jumpVel = 0;
-    p.grounded = true;
-
-    this._updateCarWorldCollisions(dt);
+    return this.carControl.updateCarControl(dt, simDt);
   }
 
   _updateCarWorldCollisions(dt) {
-    const v = this.vehicle;
-    if (!v) return;
-    if (v.crashCooldown > 0) v.crashCooldown -= dt;
-    const fx = Math.sin(v.yaw);
-    const fz = Math.cos(v.yaw);
-    const spd = Math.abs(v.speed);
-    const off = Math.max(0.4, Math.min(v.halfLength - 1.0, 1.2));
-
-    // ---- traffic cars ----
-    if (spd > 0.8 && v.crashCooldown <= 0) {
-      for (const c of this.spawn.cars) {
-        if (!c.active || c.skidded) continue;
-        if (Math.abs(c.x - v.x) > 6 || Math.abs(c.z - v.z) > 6) continue;
-        let hit = false;
-        for (const s of [-1, 1]) {
-          if (c.collidesCircle(v.x + fx * off * s, v.z + fz * off * s, v.halfWidth * 0.92)) { hit = true; break; }
-        }
-        if (!hit) continue;
-        v.crashCooldown = 0.55;
-        const rel = spd + c.speed;
-        c.skid();
-        const hx = (c.x + v.x) * 0.5;
-        const hz = (c.z + v.z) * 0.5;
-        this.effects.crash(new THREE.Vector3(hx, 0.9, hz));
-        const ip = this._v.hit.set(hx, 0.9, hz);
-        this.effects.burst(ip, { count: 10, colors: [0xffd23f, 0xffffff, 0xff7a1a], speed: [2, 5], up: 3, size: [0.14, 0.28] });
-        this.effects.sparks(ip, { count: 26, dirX: -fx, dirZ: -fz, power: 1.4 });
-        this.audio.sfxHorn(0.3, c.type === 'bus' || c.type === 'delivery', 0, true);
-        this.audio.sfxCrash();
-        this.cameraCtrl.addShake(0.55);
-        v.speed *= 0.42;
-        v.impact?.(Math.min(1.6, rel / 8 + 0.3));
-        this._damageVehicle(Math.min(30, 4 + rel * 1.4));
-        if (rel > 8) this._addHeat(0.4, '鲁莽驾驶！');
-        this._floaterWorld({ text: '砰！', variant: 'danger', world: new THREE.Vector3(hx, 1.2, hz), lift: 1.0 });
-        break;
-      }
-    }
-    // ---- roadwork obstacles ----
-    for (const o of this.spawn.obstacles) {
-      if (!o.active) continue;
-      if (Math.abs(o.gx - v.x) > 5 || Math.abs(o.gz - v.z) > 5) continue;
-      if (o.collidesCircle(v.x + fx * off, v.z + fz * off, 1.15) || o.collidesCircle(v.x - fx * off, v.z - fz * off, 1.15)) {
-        this.spawn.consumeHazard(o);
-        this.effects.crash(new THREE.Vector3(o.gx, 0.8, o.gz));
-        this.effects.sparks(this._v.hit.set(o.gx, 0.8, o.gz), { count: 18, dirX: -fx, dirZ: -fz, power: 1.1 });
-        v.impact?.(0.9);
-        this.audio.sfxHazardHit();
-        this.cameraCtrl.addShake(0.4);
-        v.speed *= 0.55;
-        this._damageVehicle(10);
-        this._floaterWorld({ text: '撞飞路障！', variant: 'golden', world: new THREE.Vector3(o.gx, 1.0, o.gz), lift: 1.0 });
-      }
-    }
-    // ---- pedestrians ----
-    if (spd > 2.2) {
-      for (const s of [-1, 1]) {
-        const ped = this.pedestrians.hitTest(v.x + fx * off * s, v.z + fz * off * s, v.halfWidth * 0.95 + 0.15);
-        if (ped) {
-          ped.hitCd = 5;
-          this.pedestrians.alarm(ped.wx, ped.wz, 13, 6);
-          this.audio.sfxHorn(0.22, false, 0, true);
-          this.effects.burst(this._v.hit.set(ped.wx, 1.0, ped.wz), { count: 10, colors: [0xffffff, 0xffd23f, 0xff8a5c], speed: [2, 4.5], up: 3.4, size: [0.16, 0.3] });
-          this._addHeat(1, '撞到路人！');
-          this._floaterWorld({ text: '通缉 +1', variant: 'danger', world: new THREE.Vector3(ped.wx, 1.4, ped.wz), lift: 1.2 });
-          v.speed *= 0.82;
-          break;
-        }
-      }
-    }
-    // ---- thugs run over ----
-    if (spd > 3.0) {
-      for (const t of this.thugs.list) {
-        if (t.state === 'ko') continue;
-        if (Math.hypot(t.x - v.x, t.z - v.z) > v.halfLength + 1.0) continue;
-        const dir = v.speed < 0 ? -1 : 1;
-        const ko = this.thugs.hitByCar(t, fx * dir, fz * dir, clamp(spd / 10, 0, 1));
-        this.audio.sfxPunch(true);
-        this.effects.burst(this._v.hit.set(t.x, 1.1, t.z), { count: 8, colors: [0xffe066, 0xffffff, 0xff8a5c], speed: [2, 4.5], up: 3, size: [0.14, 0.28] });
-        this.cameraCtrl.addShake(0.3);
-        this._addHeat(0.4, ko ? '开车撞倒混混！' : '开车撞人！');
-        v.speed *= 0.75;
-        break;
-      }
-    }
+    return this.carControl.updateCarWorldCollisions(dt);
   }
 
   _damageVehicle(amount) {
-    const v = this.vehicle;
-    if (!v || this.dying) return;
-    v.hp -= amount * this.progression.mods().driveDamageMul;
-    if (!v.warnedLow && v.hp <= 45) {
-      v.warnedLow = true;
-      this.hud.toast({ title: '车辆冒烟了！', sub: '快按 F 下车，不然就要爆炸啦', icon: 'bolt', variant: 'banana', duration: 2300 });
-      this.audio.sfxClick();
-    }
-    if (v.hp <= 0) this._explodeVehicle();
+    return this.carControl.damageVehicle(amount);
   }
 
   _explodeVehicle() {
-    const v = this.vehicle;
-    if (!v) return;
-    const p = this.player;
-    const ex = v.x;
-    const ez = v.z;
-    const eyaw = v.yaw;
-    const pos = new THREE.Vector3(ex, v.y + 0.8, ez);
-    this.effects.explosion(pos);
-    this.audio.sfxExplosion();
-    this.audio.sfxCrash();
-    this.cameraCtrl.addShake(1.3);
-    this.hud.flashHit();
-    this.effects?.hurtFlash?.(this._v.hit.set(this.player.x, (this.player.groundY || 0) + 1.3, this.player.z));
-    this.hud.toast({ title: '汽车爆炸了！', sub: '鹈鹕被气浪掀翻在地……', icon: 'bolt', variant: 'banana', duration: 2500 });
-
-    const rec = this.parkedCars.list.find((c) => c.taken && c.id === v.parkedId);
-    if (rec) {
-      rec.taken = true;
-      rec.hp = rec.maxHp;
-      rec.owned = false;
-      if (rec.home) {
-        if (rec.mesh.parent !== this.parkedCars.group) this.parkedCars.group.add(rec.mesh);
-        rec.mesh.visible = false;
-      } else {
-        if (rec.mesh.parent) rec.mesh.parent.remove(rec.mesh);
-        const idx = this.parkedCars.list.indexOf(rec);
-        if (idx >= 0) this.parkedCars.list.splice(idx, 1);
-      }
-    } else if (v.group && v.group.parent) {
-      v.group.parent.remove(v.group);
-    }
-    this.spawn.playerVehicle = null;
-    this.vehicle = null;
-    if (this.lighting.playerHeadlight) this.lighting.playerHeadlight.intensity = 0;
-
-    const spot = this._pickExitSpot(v, rec ? rec.id : -1);
-    p.mode = 'foot';
-    p.x = spot.x;
-    p.z = spot.z;
-    p.yaw = eyaw;
-    p.speed = 0;
-    p.groundY = groundHeightAt(spot.x, spot.z);
-    p.jumpY = 0;
-    p.jumpVel = 0;
-    p.grounded = true;
-    p.boosting = false;
-    p.boostT = 0;
-    p.steerVis = 0;
-    this.pelican.root.scale.setScalar(PELICAN_SCALE);
-    this.pelican.setOnFoot(true);
-    this.pelican.root.position.set(p.x, p.groundY, p.z);
-    this.pelican.root.rotation.y = p.yaw;
-    let ax = spot.x - ex;
-    let az = spot.z - ez;
-    const al = Math.hypot(ax, az) || 1;
-    p.knockVx = (ax / al) * 8;
-    p.knockVz = (az / al) * 8;
-    this.lastHitCause = 'vehicle';
-    this._damagePlayer(DAMAGE.explosion, { cause: 'vehicle', floater: '汽车爆炸！' });
-    this.hud.setMode('foot');
+    return this.carControl.explodeVehicle();
   }
 
   /* ------------------------------------------------------------------ */

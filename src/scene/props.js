@@ -11,6 +11,13 @@ const shared = {
   cone: new THREE.ConeGeometry(1, 1.7, 7, 1),
 };
 
+/** Shared unit geometries for tree instancing (same primitives createTree uses; do not mutate). */
+export const treeGeometries = {
+  trunk: shared.trunk,
+  leaf: shared.ico1,
+  blossom: shared.ico0,
+};
+
 /** Deterministic canopy-blob layout for a tree (shared by createTree & instanced park trees). */
 export function treeBlobParts(height, seed = 1) {
   const rng = (n) => {

@@ -4,6 +4,7 @@ import {
   SAVE_VERSION, MAX_LEVEL, EXPORT_SIGNATURE, defaultStats, defaultRecords,
   normalizeStuntChallengeBests, STUNT_CHALLENGE_SITES, normalizeDailyChallenge, normalizeWeeklyChallenge,
 } from '../../src/game/saveData.js';
+import { normalizeWeeklyHistory } from '../../src/game/WeeklyChallenge.js';
 
 describe('saveData', () => {
   it('default profile is a complete v4 save', () => {
@@ -500,5 +501,113 @@ describe('saveData 4.13 weekly stunt challenge', () => {
     const parsed = parseImportPayload(JSON.stringify(payload));
     expect(parsed.profile.weeklyChallenge).toEqual({ week: '2026-W52', best: 30, claimed: false });
     expect(parsed.profile.stats.weeklyChallenges).toBe(3);
+  });
+});
+
+describe('saveData 4.15 weekly challenge history', () => {
+  it('defaults weeklyHistory to [] (fresh array per profile) and fills old saves across migrations', () => {
+    const d = defaultProfile();
+    expect(d.weeklyHistory).toEqual([]);
+    expect(Array.isArray(d.weeklyHistory)).toBe(true);
+    expect(d.weeklyChallenge).toEqual({ week: '', best: 0, claimed: false });
+    d.weeklyHistory.push({ week: '2026-W52', siteId: 'court', best: 24, claimed: true });
+    expect(defaultProfile().weeklyHistory).toEqual([]);
+    expect(normalizeProfile({ coins: 10 }).weeklyHistory).toEqual([]);
+    for (const raw of [
+      { coins: 10 }, { coins: 10, saveVersion: 2 }, { coins: 10, saveVersion: 3 },
+      { coins: 10, saveVersion: 4 }, { coins: 10, saveVersion: 99 },
+    ]) {
+      expect(migrateProfile(raw).weeklyHistory).toEqual([]);
+    }
+    expect(parseImportPayload(JSON.stringify({ coins: 10, saveVersion: 3 })).profile.weeklyHistory).toEqual([]);
+    // valid history survives migrations from every save version
+    const valid = [
+      { week: '2026-W52', siteId: 'court', best: 24, claimed: true },
+      { week: '2026-W51', siteId: 'quay', best: 12, claimed: false },
+    ];
+    expect(migrateProfile({ coins: 10, saveVersion: 4, weeklyHistory: valid }).weeklyHistory).toEqual(valid);
+    expect(migrateProfile({ coins: 10, saveVersion: 2, weeklyHistory: valid }).weeklyHistory).toEqual(valid);
+    expect(migrateProfile({ coins: 10, weeklyHistory: valid }).weeklyHistory).toEqual(valid);
+  });
+
+  it('normalizeWeeklyHistory cleans, sorts, dedupes and truncates the history list', () => {
+    for (const bad of [null, undefined, 'x', 42, true, {}, { week: '2026-W52' }]) {
+      expect(normalizeWeeklyHistory(bad)).toEqual([]);
+    }
+    const dirty = [
+      { week: '2026-W50', siteId: 'quay', best: 10.9, claimed: true, injected: '<b>x</b>' },
+      { week: '2026-W54', siteId: 'court', best: 30, claimed: true }, // invalid week
+      { week: '2026-W52', siteId: 'harbor', best: 30, claimed: true }, // invalid site
+      null, 'x', [1], 42,
+      { week: '2026-W52', siteId: 'court', best: 18, claimed: false },
+      { week: '2026-W52', siteId: 'court', best: 24, claimed: true }, // duplicate merges
+      { week: '2026-W53', siteId: 'beach', best: 99999, claimed: 'yes' },
+      { week: '2026-W51', siteId: 'quay', best: -3, claimed: false },
+    ];
+    expect(normalizeWeeklyHistory(dirty)).toEqual([
+      { week: '2026-W53', siteId: 'beach', best: 9999, claimed: false },
+      { week: '2026-W52', siteId: 'court', best: 24, claimed: true },
+      { week: '2026-W51', siteId: 'quay', best: 0, claimed: false },
+      { week: '2026-W50', siteId: 'quay', best: 10, claimed: true },
+    ]);
+  });
+
+  it('normalizeProfile sanitises dirty weeklyHistory and keeps valid entries', () => {
+    expect(normalizeProfile({ coins: 10, weeklyHistory: 'nope' }).weeklyHistory).toEqual([]);
+    expect(normalizeProfile({ coins: 10, weeklyHistory: [] }).weeklyHistory).toEqual([]);
+    const dirty = normalizeProfile({
+      coins: 10,
+      weeklyHistory: [
+        { week: '2026-W52', siteId: 'court', best: 24, claimed: true, extra: 'x' },
+        { week: '<script>alert(1)</script>', siteId: 'court', best: 1, claimed: true },
+        { week: '2026-W52', siteId: 'court', best: 12, claimed: false },
+        { week: '2026-W51', siteId: 'quay', best: '99', claimed: true },
+      ],
+    });
+    expect(dirty.weeklyHistory).toEqual([
+      { week: '2026-W52', siteId: 'court', best: 24, claimed: true },
+      { week: '2026-W51', siteId: 'quay', best: 0, claimed: true },
+    ]);
+    // normalising twice is stable
+    expect(normalizeProfile(JSON.parse(JSON.stringify(dirty))).weeklyHistory).toEqual(dirty.weeklyHistory);
+    expect(migrateProfile(dirty).weeklyHistory).toEqual(dirty.weeklyHistory);
+  });
+
+  it('export → import round-trip keeps weeklyHistory (dirty payloads sanitised)', () => {
+    const entries = [
+      { week: '2026-W53', siteId: 'beach', best: 33, claimed: true },
+      { week: '2026-W52', siteId: 'court', best: 24, claimed: true },
+      { week: '2026-W51', siteId: 'quay', best: 15, claimed: false },
+      { week: '2026-W50', siteId: 'beach', best: 8, claimed: false },
+      { week: '2026-W49', siteId: 'court', best: 5, claimed: false }, // 5th → dropped
+    ];
+    const profile = normalizeProfile({ coins: 777, weeklyHistory: entries });
+    expect(profile.weeklyHistory).toHaveLength(4);
+    expect(profile.weeklyHistory.map((h) => h.week)).toEqual(['2026-W53', '2026-W52', '2026-W51', '2026-W50']);
+    const payload = buildExportPayload({ profile });
+    expect(payload.profile.weeklyHistory).toEqual(profile.weeklyHistory);
+    const parsed = parseImportPayload(JSON.stringify(payload));
+    expect(parsed.profile.weeklyHistory).toEqual(profile.weeklyHistory);
+    expect(parsed.profile.coins).toBe(777);
+    expect(parsed.profile.saveVersion).toBe(4);
+    // dirty history inside an imported payload is sanitised
+    const rawImport = JSON.stringify({
+      game: EXPORT_SIGNATURE,
+      saveVersion: 4,
+      profile: {
+        coins: 50,
+        weeklyHistory: [
+          { week: '2026-W52', siteId: 'court', best: 30, claimed: true },
+          { week: '<img src=x onerror=alert(1)>', siteId: 'quay', best: 99, claimed: true },
+          { week: '2026-W51', siteId: 'nope', best: 99, claimed: true },
+        ],
+      },
+    });
+    expect(parseImportPayload(rawImport).profile.weeklyHistory).toEqual([
+      { week: '2026-W52', siteId: 'court', best: 30, claimed: true },
+    ]);
+    // export without weeklyHistory still imports cleanly with []
+    const legacy = JSON.stringify({ game: EXPORT_SIGNATURE, saveVersion: 4, profile: { coins: 50 } });
+    expect(parseImportPayload(legacy).profile.weeklyHistory).toEqual([]);
   });
 });

@@ -17,6 +17,10 @@
  *    while searching the last-seen spot (4.11); `searchScatterPoint` spreads
  *    several cruisers over inner / middle / outer rings of the search circle
  *    (4.13); `countWitnesses` counts nearby pedestrians for witness reports.
+ *  - 4.15: witness reports are weighted by distance (`witnessTier`,
+ *    `WITNESS_TIERS`, `countWitnessesWeighted`): close witnesses (≤ 7 m) count
+ *    with weight 1, far witnesses (≤ 14 m) with weight 0.5. `countWitnesses`
+ *    keeps its original signature / return value.
  */
 import { isCityWalkable } from './walkArea.js';
 
@@ -162,10 +166,112 @@ export function searchScatterPoint(lastSeen, opts = {}) {
 }
 
 /**
+ * 4.15: witness distance tiers. Close witnesses (≤ 7 m) weigh 1.0; far
+ * witnesses (≤ 14 m) weigh 0.5.
+ */
+export const WITNESS_TIERS = Object.freeze({
+  CLOSE: 'close',
+  FAR: 'far',
+  CLOSE_RADIUS: 7,
+  FAR_RADIUS: 14,
+  CLOSE_WEIGHT: 1,
+  FAR_WEIGHT: 0.5,
+});
+
+/**
+ * 4.15: classify a witness distance.
+ * - dist ≤ closeRadius (default 7 m) → 'close'
+ * - dist ≤ radius (default 14 m) → 'far'
+ * - beyond the witness radius or non-finite / negative → null.
+ * The second argument may be an options object `{ closeRadius, radius }`
+ * (or `{ closeRadius, farRadius }`) or a numeric closeRadius override.
+ * @param {number} dist
+ * @param {{closeRadius?:number, radius?:number, farRadius?:number}|number} [opts]
+ * @param {number} [farRadius]
+ * @returns {'close'|'far'|null}
+ */
+export function witnessTier(dist, opts = WITNESS_TIERS.CLOSE_RADIUS, farRadius = WITNESS_TIERS.FAR_RADIUS) {
+  let closeRadius = WITNESS_TIERS.CLOSE_RADIUS;
+  let radius = WITNESS_TIERS.FAR_RADIUS;
+  if (opts !== null && typeof opts === 'object') {
+    if (Number.isFinite(opts.closeRadius) && opts.closeRadius >= 0) closeRadius = opts.closeRadius;
+    const r = opts.radius !== undefined ? opts.radius : opts.farRadius;
+    if (Number.isFinite(r) && r >= 0) radius = r;
+  } else {
+    if (Number.isFinite(opts) && opts >= 0) closeRadius = opts;
+    if (Number.isFinite(farRadius) && farRadius >= 0) radius = farRadius;
+  }
+  const d = typeof dist === 'number' ? dist : NaN;
+  if (!Number.isFinite(d) || d < 0) return null;
+  if (d <= closeRadius) return 'close';
+  if (d <= radius) return 'far';
+  return null;
+}
+
+/**
+ * Position of a pedestrian entry for witness checks, or null when it cannot
+ * be a witness. Accepts wx/wz (Pedestrians), x/z or pos:{x,z}; entries marked
+ * hidden / inside or with non-finite coordinates are skipped.
+ * @param {object} p
+ * @returns {{x:number, z:number}|null}
+ */
+export function pedestrianPos(p) {
+  if (!p || typeof p !== 'object') return null;
+  if (p.hidden || p.inside) return null;
+  let x = p.wx;
+  let z = p.wz;
+  if (!Number.isFinite(x) || !Number.isFinite(z)) { x = p.x; z = p.z; }
+  if ((!Number.isFinite(x) || !Number.isFinite(z)) && p.pos && typeof p.pos === 'object') { x = p.pos.x; z = p.pos.z; }
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  return { x, z };
+}
+
+/**
+ * 4.15: weighted witness count within `radius` metres of (px, pz). Each entry
+ * may expose wx/wz, x/z or pos:{x,z}; hidden / inside / invalid entries are
+ * skipped and the total is capped at `max`. Witnesses within `closeRadius`
+ * (default 7 m) are 'close' (weight 1), the rest are 'far' (weight 0.5).
+ * @param {number} px
+ * @param {number} pz
+ * @param {Array} pedestrians
+ * @param {{radius?:number, max?:number, closeRadius?:number}} [opts]
+ * @returns {{total:number, close:number, far:number, weight:number}}
+ */
+export function countWitnessesWeighted(px, pz, pedestrians, opts = {}) {
+  if (!Number.isFinite(px) || !Number.isFinite(pz)) return { total: 0, close: 0, far: 0, weight: 0 };
+  if (!Array.isArray(pedestrians)) return { total: 0, close: 0, far: 0, weight: 0 };
+  const o = opts !== null && typeof opts === 'object' ? opts : {};
+  const radius = Number.isFinite(o.radius) && o.radius >= 0 ? o.radius : WITNESS_TIERS.FAR_RADIUS;
+  const max = Number.isFinite(o.max) ? Math.max(0, Math.trunc(o.max)) : 99;
+  if (max === 0) return { total: 0, close: 0, far: 0, weight: 0 };
+  const closeRadius = Number.isFinite(o.closeRadius) && o.closeRadius >= 0 ? o.closeRadius : WITNESS_TIERS.CLOSE_RADIUS;
+  const r2 = radius * radius;
+  const cr2 = closeRadius * closeRadius;
+  let total = 0;
+  let close = 0;
+  for (const p of pedestrians) {
+    const pos = pedestrianPos(p);
+    if (!pos) continue;
+    const dx = pos.x - px;
+    const dz = pos.z - pz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 <= r2) {
+      total++;
+      if (d2 <= cr2) close++;
+      if (total >= max) break;
+    }
+  }
+  const far = total - close;
+  const weight = close * WITNESS_TIERS.CLOSE_WEIGHT + far * WITNESS_TIERS.FAR_WEIGHT;
+  return { total, close, far, weight };
+}
+
+/**
  * 4.13: count pedestrians within `radius` metres of (px, pz) for witness
  * reports. Each entry may expose wx/wz (Pedestrians), x/z or pos:{x,z};
  * entries marked hidden / inside or with non-finite coordinates are skipped.
  * Invalid inputs safely return 0; the result is capped at `max`.
+ * 4.15: delegates to `countWitnessesWeighted(...).total` (identical results).
  * @param {number} px
  * @param {number} pz
  * @param {Array} pedestrians
@@ -173,28 +279,5 @@ export function searchScatterPoint(lastSeen, opts = {}) {
  * @returns {number}
  */
 export function countWitnesses(px, pz, pedestrians, opts = {}) {
-  if (!Number.isFinite(px) || !Number.isFinite(pz)) return 0;
-  if (!Array.isArray(pedestrians)) return 0;
-  const o = opts !== null && typeof opts === 'object' ? opts : {};
-  const radius = Number.isFinite(o.radius) && o.radius >= 0 ? o.radius : 14;
-  const max = Number.isFinite(o.max) ? Math.max(0, Math.trunc(o.max)) : 99;
-  if (max === 0) return 0;
-  const r2 = radius * radius;
-  let count = 0;
-  for (const p of pedestrians) {
-    if (!p || typeof p !== 'object') continue;
-    if (p.hidden || p.inside) continue;
-    let x = p.wx;
-    let z = p.wz;
-    if (!Number.isFinite(x) || !Number.isFinite(z)) { x = p.x; z = p.z; }
-    if ((!Number.isFinite(x) || !Number.isFinite(z)) && p.pos && typeof p.pos === 'object') { x = p.pos.x; z = p.pos.z; }
-    if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
-    const dx = x - px;
-    const dz = z - pz;
-    if (dx * dx + dz * dz <= r2) {
-      count++;
-      if (count >= max) break;
-    }
-  }
-  return count;
+  return countWitnessesWeighted(px, pz, pedestrians, opts).total;
 }

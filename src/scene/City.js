@@ -11,12 +11,12 @@ import {
   makeTrafficSignTexture,
 } from './textures.js';
 import {
-  createTree,
   createFlowerInstances,
   batchBench,
   batchParkLamp,
   batchBush,
 } from './props.js';
+import { FoliageBatch } from './Foliage.js';
 
 const Q = Math.PI / 2;
 const GT = Math.PI / 2;
@@ -303,7 +303,8 @@ export class City {
     this.group = new THREE.Group();
     this.group.name = 'City';
     scene.add(this.group);
-    this.swayItems = [];
+    this._foliage = new FoliageBatch({ swayXSpeed: 0.83 });
+    this.swayItems = this._foliage.items;
     this.glows = [];
     this.ducks = [];
     this.flowerSpots = [];
@@ -318,6 +319,7 @@ export class City {
     this._buildPark();
     this._buildParkingLot();
     this._buildStreetTrees();
+    this._foliage.build(this.group, { name: 'Foliage' });
     this._buildPromenadeDetails();
     this._buildOuterTrees();
     this._buildFlowers();
@@ -678,18 +680,24 @@ export class City {
       [6.0, -1.0, 5.1, 'leafGreen', null, 'trunk'],
     ];
     treeDefs.forEach(([lx, lz, h, leaf, blossom, trunk], i) => {
-      const tree = createTree(p, {
+      // Instanced: bake the rotated park group transform → world position + yaw.
+      const wp = localPolar(aP, rP, lx, lz, 0.03);
+      this._foliage.addTree({
+        position: [wp.x, wp.y, wp.z],
+        yaw: aP + GT,
         height: h,
+        scale: 0.92,
+        seed: 40 + i,
         leafMat: p[leaf],
         blossomMat: blossom ? p[blossom] : null,
         trunkMat: p[trunk],
-        seed: 40 + i,
-        scale: 0.92,
+        leafKey: leaf,
+        blossomKey: blossom || undefined,
+        trunkKey: trunk,
+        phase: i * 1.3 + 0.5,
+        amp: 0.028,
+        speed: 0.82 + (i % 3) * 0.07,
       });
-      tree.group.position.set(lx, 0.03, lz);
-      tree.group.rotation.y = i * 1.1;
-      group.add(tree.group);
-      this.swayItems.push({ canopy: tree.canopy, phase: i * 1.3 + 0.5, amp: 0.028, speed: 0.82 + (i % 3) * 0.07 });
     });
 
     const batch = new GeometryBatch();
@@ -929,19 +937,25 @@ export class City {
         const h = 4.4 + ((q * 4 + i) % 4) * 0.35;
         const leafKey = leafCycle[(q * 3 + i * 2) % leafCycle.length];
         const blossomKey = leafKey === 'leafBlossom' ? null : (q + i) % 5 === 0 ? 'leafBlossom' : (q + i) % 7 === 3 ? 'leafAutumn' : null;
-        const tree = createTree(p, {
-          height: h,
-          leafMat: p[leafKey === 'leafBlossom' ? 'leafGreen' : leafKey],
-          blossomMat: blossomKey ? p[blossomKey] : leafKey === 'leafBlossom' ? p.leafBlossom : null,
-          trunkMat: p.trunk,
-          seed: 300 + n,
-          scale: 0.95,
-        });
         const pos = polarXZ(a, 28.95, 0.02);
-        tree.group.position.copy(pos);
-        tree.group.rotation.y = n * 0.9;
-        this.group.add(tree.group);
-        this.swayItems.push({ canopy: tree.canopy, phase: n * 1.17, amp: 0.026, speed: 0.8 + (n % 4) * 0.06 });
+        const leafMatKey = leafKey === 'leafBlossom' ? 'leafGreen' : leafKey;
+        const blossomMatKey = blossomKey || (leafKey === 'leafBlossom' ? 'leafBlossom' : null);
+        this._foliage.addTree({
+          position: [pos.x, pos.y, pos.z],
+          yaw: n * 0.9,
+          height: h,
+          scale: 0.95,
+          seed: 300 + n,
+          leafMat: p[leafMatKey],
+          blossomMat: blossomMatKey ? p[blossomMatKey] : null,
+          trunkMat: p.trunk,
+          leafKey: leafMatKey,
+          blossomKey: blossomMatKey || undefined,
+          trunkKey: 'trunk',
+          phase: n * 1.17,
+          amp: 0.026,
+          speed: 0.8 + (n % 4) * 0.06,
+        });
         n++;
       });
     }
@@ -1114,10 +1128,7 @@ export class City {
   update(dt, elapsed) {
     this.time += dt;
     const t = this.time;
-    for (const item of this.swayItems) {
-      item.canopy.rotation.z = Math.sin(t * item.speed + item.phase) * item.amp;
-      item.canopy.rotation.x = Math.cos(t * item.speed * 0.83 + item.phase) * item.amp * 0.6;
-    }
+    this._foliage.update(t);
     for (const duck of this.ducks) {
       const u = duck.userData;
       const a = t * u.speed + u.phase;

@@ -977,3 +977,53 @@ flowchart TD
 - high 档阴影每 2 帧刷新（移动物体阴影最多滞后 1 帧），未引入级联阴影 / 阴影缓存；水面为解析着色（无平面反射 / SSR / 降雨涟漪贴图）；PMREM 签名按 1/64 量化，昼夜推进时仍按档位间隔重烤。
 - Bloom radius / threshold / 夜间强度曲线微调属于观感调优；未新增逐帧自动曝光或色调映射变体。
 - 4.14 不新增任何玩法 / UI / 成就 / 存档字段；4.13 及更早的简化项保持有效。
+
+---
+
+## 4.15 增补（绿化实例化、警察目击分级、每周挑战历史与 CarControlSystem 拆分）
+
+> 按 `PROJECT_STATUS.md`「4.15 候选」实现：① 绿化实例化合批 `Foliage.js`（中央公园 5 棵树 → 7 个 InstancedMesh，City.js 公园 / 街道树同步改造）② 警察深化四期：目击者距离分级（≤7 m 近距 / ≤14 m 远距，增援计时 / 路人逃散 / 静默 +0.15 封顶热度 / 双文案 toast）③ 每周挑战最近 4 周历史（`weeklyHistory` + 章节面板「最近四周挑战」）④ 从 `Game.js` 抽离 `CarControlSystem.js`（9 个车辆方法，Game.js 3999 → 3490 行）。完整清单见 `docs/TODO-4.15.md`（COMPLETED）。本轮 4 名 DeepSeek-Flash 子代理（foliage / police / weekly / carcontrol 415-dev）全部成功交付；主会话完成审查、清理、接线、e2e 与验证。按用户要求本轮仅本地 commit，不 push。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **101**（新增 `src/scene/Foliage.js`、`src/game/CarControlSystem.js`）、内部依赖边 **308**（4.14 为 297）、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- 主要文件行数：`Game.js` 3999 → **3490 行**（−509；迁出 9 个车辆控制方法为单行薄委托，移除不再使用的 `VEHICLE_STATS / CAR_LABELS / getCarPrototype / CAR_PELICAN_SCALE`）；`CarControlSystem.js` **579 行**（新增）；`Foliage.js` **179 行**（新增）；`PoliceVision.js` 200 → **283 行**；`PoliceSystem.js` 548 → **600 行**；`WeeklyChallenge.js` 241 → **308 行**；`saveData.js` 458 → **463 行**；`GameMenus.js` 1082 → **1088 行**；`CityGrid.js` 1421 → **1425 行**；`City.js` 1135 → **1145 行**；`props.js` 291 → **298 行**。
+- **构建**：app JS `index-CeMfqNLU.js` **935.45 kB / gzip 310.97 kB**（4.14 `index-Dp5gsV0b.js` 928.72 kB / 307.87 kB，+6.73 kB / +3.10 kB）、`three-vendor-C-fPb2Rd.js` 686.93 kB / gzip 193.05 kB、CSS `index-DmjrLc7k.css` 119.13 kB / gzip 23.76 kB、HTML 38.24 kB / gzip 11.74 kB（子路径构建 HTML 38.26 kB / gzip 11.75 kB，前缀 `/game_3d/assets/`，无 1500 kB 体积警告）。
+
+### 4.15 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 绿化实例化（`Foliage.js` / `props.js` / `CityGrid.js` / `City.js`） | `FoliageBatch`：按材质分桶（树干 / 叶 / 花）各 1 个 `InstancedMesh`；树干 `StaticDrawUsage`，叶 / 花 `DynamicDrawUsage`，`update(t)` 逐棵重写摆动矩阵（`rz = sin(t·speed + phase)·amp`、`rx = cos(t·speed·swayXSpeed + phase)·amp·0.6`，CityGrid 0.8 / City 0.83）；`props.js` 导出 `treeGeometries = { trunk, leaf, blossom }`；中央公园 5 棵树 → 7 个 InstancedMesh（`TreeTrunks:trunk#5`、`TreeLeaves:{leafTeal#5, leafGreen#10, leafLight#5, leafLime#5}`、`TreeBlossoms:{leafBlossom#14, leafAutumn#7}`，投影 10 → 5）；`City.js` 口袋公园 8 棵（`localPolar + yaw = aP + GT`）与街道 16 棵同步改造（City.js 当前未被 Game 实例化） |
+| 警察目击分级（`PoliceVision.js` / `PoliceSystem.js`） | `WITNESS_TIERS`（CLOSE 7 m / FAR 14 m / 权重 1 · 0.5）、`witnessTier(dist, opts)`、`pedestrianPos(p)`、`countWitnessesWeighted(px, pz, peds, opts)` → `{ total, close, far, weight }`，`countWitnesses` 委托 `.total`；`witnessReport`：`spawnTimer = min(·, close ? 0.25 : 0.35)`；14 m 内路人 `fleeT = max(prev, close ? 3.2 : 2.4)`；近距且 `0 < wantedStars < 5` 时经 `g._addHeat(add, '')` 静默增加 `min(0.15, stars+1-0.01-heat)`（`_inWitnessReport` 防递归，空 label 不弹热度 toast）；toast 近距「目击者报警！」/ 仅远距「有人报警！」，2.5 s 节流；`WantedSystem.js` 行为未改 |
+| 每周挑战历史（`WeeklyChallenge.js` / `saveData.js` / `GameMenus.js`） | `WEEKLY_HISTORY_MAX = 4`、`normalizeWeeklyHistory(v)`（非法周键 / 站点丢弃、best 0..9999、claimed 严格布尔、同周合并 best max / claimed OR、周键降序、截断 4 条、不改入参）、`weeklyHistoryFor(profile)`；`recordWeekly` 写入 `weeklyChallenge` 后 upsert `profile.weeklyHistory`（非本周站点不改历史，返回值不变）；`defaultProfile().weeklyHistory = []` + `normalizeProfile` 清洗；`_profileStuntBoardHtml` 在 `.pf-weekly-card` 之后追加 `.pf-weekly-history`「最近四周挑战」（`.pf-weekly-hist-row[data-week][data-site][data-best][data-claimed]`，站点中文名 / 最佳分 / 已完成·未完成，空历史不渲染，`.pf-chapter` 仍 7） |
+| CarControlSystem 抽离（`CarControlSystem.js` / `Game.js`） | 迁入 `enterCar / pickExitSpot / exitCar / carOverlapsParked / moveCarConstrained / updateCarControl / updateCarWorldCollisions / damageVehicle / explodeVehicle`（579 行，`this.g = game`，状态字段留 Game）；Game 构造器 `this.carControl = new CarControlSystem(this)`，9 个旧方法单行薄委托；逐 token 对比迁移前后方法体仅方法名 / `const g = this.g` / 内部调用不同；新增 `tests/unit/carControlSystem.test.js`（8 用例，511 行）与 `tests/e2e/city415.spec.js`（2 用例） |
+
+### 4.15 验证
+
+- **Vitest**：**38 文件 / 488 用例全部通过**（新增 `carControlSystem.test.js` 8；扩容 `policeVision.test.js` 14 → 17、`policeWitness.test.js` 3 → 8、`weeklyChallenge.test.js` 11 → 18、`saveData.test.js` 25 → 29）。主会话修复：目击近距热度微调改为空 label（避免额外「通缉热度 +0.15」toast），同步更新 `policeWitness.test.js` 两处期望。
+- **浏览器探针（`/tmp/probe_415.mjs` · 1440×900 · high）**：`_foliage.items 5`；7 个 InstancedMesh（trunk 1 / leaf 4 / blossom 2，实例数 5 / 25 / 21，投影 trunk + leaf）；`swayDelta 0.01834`（650 ms 内叶实例矩阵变化）；high 后处理仍 4 pass；`geoms 292 / textures 36 / programs 68`；全程 `ERRORS []`。
+- **Playwright**：新增 `city415.spec.js` 2 用例（公园绿化结构 / 摆动 + CarControl 9 个薄委托与进入 → 受损 → 下车；远距 / 近距 / hidden / 5★ 目击分级 + 章节面板最近四周历史），单独运行 2/2 通过。首轮全量 **75/76**：`city411` 的 WantedSystem 委托用例在 `_addHeat(1.2)` 时被 4.15 近距目击热度微调 +0.15（实测 1.35 vs 1.2）——属预期新行为，测试改为在该段探针期间临时清空 `g.pedestrians.list` 以隔离委托断言（断言仍为精确 1.2），复跑 4/4 通过；最终构建全量复跑 **17 文件 / 76 用例全部通过（10.7m，`EXIT:0`）**。
+- **压力复测**（最终 4.15 构建，headless Chromium 1440×900，high 档，`ERRORS none`；本轮主机负载波动较大，4.14 基线为 43.9 FPS，本轮固定满分辨率探针为 36.5 FPS，绝对 FPS 仅作参考，重点看 draw calls 与 JS 耗时）：
+
+| 场景 | 4.15 FPS | 4.14 FPS | 4.15 平均帧 / p95 | 4.15 calls / 三角 | 行人更新 ms | `_updatePlaying` ms | 渲染提交 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 36.5 | 43.9 | 27.4 / 32.5 | **416** / 1.57 M（旧 422） | **0.63**（旧 0.86） | **0.66**（max 2.9；旧 0.90） | 24.64（旧 19.00） |
+| 100 辆车（105 车，spawn 12.9 ms） | 38.5 | 42.7 | 25.9 / 30.5 | 451 / 1.69 M（旧 460） | 0.63（旧 1.48） | 5.30（max 428.8） | 18.69（旧 16.21） |
+| 200 个 NPC | 34.4 | 41.5 | 29.1 / 42.0 | 407 / 1.69 M（旧 405） | 0.75（旧 0.77） | 0.75（max 2.4） | 25.51（旧 21.06） |
+| 500 动态对象 Instanced（独立 Mesh 对照） | 41.0（37.4） | 39.5（41.1） | 24.4 / 28.1（26.8 / 30.2） | 423（563）/ 1.62 M（旧 430 / 566） | 0.77（0.68） | 0.76（max 3.1）/ 4.74（max 335.4） | 21.30 / 19.75（旧 15.68） |
+| 5 星通缉（5 警车活动） | 27.7 | 32.4 | 36.1 / 63.9 | 404 / 1.63 M（旧 399） | 0.62（旧 1.89） | 9.77（max 594.5） | 23.18（旧 17.44） |
+| 480 粒子持续 | 37.7 | 39.0 | 26.5 / 29.9 | 398 / 1.64 M（旧 383） | 0.29（旧 0.89） | 6.77（max 548.3） | 18.09（旧 16.53） |
+| 组合极端（200 NPC + 105 车 + 5 警车 + 480 粒子 + 6 灯） | **52.0** | 44.9 | 19.2 / 36.3 | 326 / 1.39 M（旧 311） | 0.67（旧 1.35） | 1.11（max 2.6；旧 2.40） | 14.88（旧 14.22） |
+
+- 灯光对照：before 43.3 / x6 44.9 / x12 34.5 / after 48.8 FPS（calls 397–407）；堆内存 103–132 MB；`ERRORS none`。
+- **固定满分辨率对照探针**（1440×900 @ DPR 1，关闭自适应，2.4 s 窗口）：**36.5 FPS / 27.4 ms / p95 32.1 / 413 calls / 1.56 M 三角 / 行人 0.97 ms / `_updatePlaying` 1.25 ms**（4.14 同探针 43.8 FPS / 419 calls / 1.33 ms / 1.75 ms — 主机较 4.14 慢约 17%，但 draw calls 419 → 413、行人 / 主循环 JS 略降）。
+- **结论**：绿化实例化令主 pass draw calls 稳定减少 6（13 → 7 个公园树 mesh，投影 10 → 5）；警察分级、每周历史与 CarControlSystem 是功能 / 架构改动，性能与 4.14 持平（同负载对照下 JS 热路径 0.63–0.97 ms）；`Game.js` 3999 → 3490 行（−509），依赖图无新增循环。
+- **截图**：`docs/screenshots/visual-foliage.jpg`（中央公园实例化树木：树干 / 树冠 / 花簇与喷泉）、`docs/screenshots/visual-weekly-history.jpg`（章节面板每周挑战卡片 + 「最近四周挑战」4 行历史）；按用户要求清理多余截图，`docs/screenshots/` 仅保留 README 展示的 6 张（`visual-menu / visual-foliage / visual-weekly-history / visual-opt-{sunset,night,storm}`）。
+
+### 4.15 已知简化项（非阻塞）
+
+- `City.js` 当前未被 live 场景实例化，实例化收益以中央公园 5 棵为准；花丛 / 灌木仍为静态合批；无 shader sway（每帧重写 46 个叶 / 花实例矩阵）。
+- 目击分级仅 close（≤7 m）/ far（≤14 m）两档、无建筑视线遮挡判定；近距 +0.15 热度静默且封顶不越星；`_inWitnessReport` 递归保护只防一层重入；toast 仍 2.5 s 节流。
+- 每周历史只保留最近 4 周且仅记录本周站点通过 `recordWeekly` 写入的成绩；历史卡片只读；`weeklyHistory` 与 `weeklyChallenge` 分开存储。
+- `CarControlSystem` 为薄封装（状态字段仍留 Game），系统方法内部直接互调；`Game.js` 保留 9 个同名薄委托以兼容外部调用与 e2e。

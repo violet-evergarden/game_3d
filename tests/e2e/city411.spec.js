@@ -323,6 +323,9 @@ test.describe('Pelican City Ride 4.11 — police vision cone & search orbit, boo
       g.wanted.addHeat = (a, l) => { hits.add++; return oAdd(a, l); };
       g.wanted.update = (dt) => { hits.update++; return oUp(dt); };
       g.wanted.reset = () => { hits.reset++; return oReset(); };
+      // 4.15: isolate WantedSystem delegation from the distance-tiered witness heat nudge
+      // (a close pedestrian near the probe spot would silently add up to +0.15 heat)
+      const savedPeds = g.pedestrians.list; g.pedestrians.list = [];
       g._addHeat(1.2, 'probe');
       out.add = {
         heat: g.heat, stars: g.wantedStars, lastSeen: { x: g.police.lastSeen.x, z: g.police.lastSeen.z },
@@ -344,6 +347,7 @@ test.describe('Pelican City Ride 4.11 — police vision cone & search orbit, boo
       oReset(); oAdd(7, '直接');
       out.direct = { heat: g.heat, stars: g.wantedStars, policeSpotted: g.police.spotted };
       oReset();
+      g.pedestrians.list = savedPeds;
       g.wanted.addHeat = oAdd; g.wanted.update = oUp; g.wanted.reset = oReset;
       return out;
     });

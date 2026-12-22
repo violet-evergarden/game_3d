@@ -1,130 +1,16 @@
-# 城市鹈鹕 · Pelican City Ride 4.14
+# 城市鹈鹕 · Pelican City Ride 4.15
 
-> 一款 **GTA 风格**的 3D 卡通**开放世界**，而且是一座**会自己运转的城市**：车辆有目的地、按红绿灯通行、遇到拥堵会绕路、遇到行人会礼让；公交车沿固定线路停靠 19 个站点；150 多位居民按早中晚作息出门、吃饭、逛公园、泡电玩城；商店按时开门打烊；街头随时可能发生**街头赛车、交通事故、堵车、小偷抢劫、斗殴、警匪追逐、消防出勤、救护救援、城市节日和天气突变**——你可以参与，也可以旁观。再加上 2.0 的海港沙滩、昼夜天气、11 种车辆、6 处可进入室内、13 个任务、金币经济与车库改装，整座 Pelican City 真正「活」了起来！而 **3.1 视觉引擎升级** 则把整座城市搬进了新的 PBR 渲染管线：ACES Filmic 色调映射、动态天空 IBL、四套完整环境状态、完整特效库、四档画质（流畅 / 均衡 / 精致 / 极致）与显著的绘制调用优化，让 Low Poly 卡通世界拥有了独立游戏级的画面完成度与光影氛围。**4.0 长期成长系统** 则把自由探索升级为有长期目标的开放世界：等级 / 经验 / 技能树与特殊技能、全城收集品与图鉴、**10 种属性各异的自行车**、**6 类带 AI 对手的正式比赛**、**70 项成就**，以及支持版本化迁移与导出导入的 v4 存档。**4.1 城市职业与智慧城市** 又加入了可反复游玩的**出租车司机 / 快递配送**职业、**感应式自适应红绿灯与紧急车辆优先**、真实**拖车清理事故现场**、**雷达点击设置导航点**，以及随区域 / 时段 / 赛事 / 追捕变化的**自适应音乐与海岸环境声**。**4.2 街头特技、城市章节与海滨嘉年华** 则让城市更好玩也更有目标：骑车腾空的**转体 / 后空翻特技**与 3 处**特技飞坡**、6 章递进式**城市章节**与专属头衔、可以乘坐**摩天轮 / 旋转木马**的**沙滩嘉年华**，以及存档**自动备份 / 恢复**、暂停菜单快捷入口与 70 项成就。**4.3 质量与性能专项** 修复了章节主线数据断链（里程记录与路口发现未落盘）、保释弹窗软锁、导入 / 恢复不重开、开赛覆盖载具、警车清理遗漏等 20 余项缺陷，并将室内 / 事件点光源池化（消除运行时着色器重编译）、行人模拟耗时降低约 67%（2.94 → 0.95 ms）、嘉年华与坡道网格 112+ → 58。**4.4 玩法与体验更新** 带来 **3 个本地存档槽位 + 每槽位 3 份轮换自动备份**、**海滨嘉年华夜间烟花秀**（对象池粒子 + 合成烟花音效）、**警察钉刺带**（3★ 以上在车前路面部署，爆胎减速 / 打滑 / 冒烟 + 雷达警示）与 **玩家驾驶警车 / 救护车 / 消防车时的信号优先**，并完成首块架构拆分 `WaypointSystem.js`；同时修复骑乘嘉年华时开赛 / 接单冻结、环境循环声泄漏、导入记录 HTML 注入 / 非数字崩溃、竖屏追踪面板与速度表重叠、模态按钮与 toast 层级等问题。**4.5 成长与嘉年华更新** 带来 **自行车改装**（每种车型 3 条改装线 × 3 级，单车行直接购买并实时生效）、**幸运抽奖摊位**（¥5 加权奖池与头奖成就）、**乘坐摩天轮 / 旋转木马时城市继续运转**（车流 / 事件 / 巡逻照常，且不会被逮捕）与**夜间烟花观赏成就**，以及通关后日谈 **「传奇挑战」**（头衔「港城传奇」与丰厚奖励）。**4.6 GTA 化更新** 移除旧的道路积分与最高分体系，把角色生命值改为 **GTA 式 100 HP**（伤害数值化、40 点护盾吸收池、Second Wind、低血量告警、消耗品回血），并参考 GTA 重做 HUD 布局（左下小地图 + 绿色生命条 / 蓝色护甲条、右上金钱 / 通缉 / 时间天气、右下武器 / 速度表）与 WASTED / BUSTED 结算卡片。**4.7 街头战斗与嘉年华更新** 让右下角武器芯片真正可用：**近战武器系统**（修车厂车库「工具柜」购买棒球棍 / 撬棍 / 电击棍，按 `Q` 或点击芯片切换，各自拥有伤害 / 冷却 / 范围 / 击退 / 麻痹特性）、**沙滩 60 秒特技连招挑战**（转体 / 后空翻 / 连招计分、铜银金牌奖励、HUD 追踪面板与程序化挑战牌）、**海滨嘉年华「幸运套圈」时机小游戏**（第 4 摊位、3 环全中额外奖励），成就扩展至 **84 项**。**4.8 武器、特技与体验更新** 加入远程武器 **弹弓** 与投射物系统（5 件武器 · 车库「工具柜」5 卡商店）、**鹈鹕手持武器模型与挥击动画**（棒球棍 / 弹弓 / 撬棍 / 电击棍）、**沙滩 / 码头 / 球场三处特技挑战**（45 / 40 / 60 秒、独立奖牌线与每站最佳成绩）、**存档槽位重命名**与导出文件名、成就扩展至 **92 项**，并把 Three.js 拆为独立 vendor 包解决体积提示。**4.9 通缉与强化更新** 带来 **GTA 风格通缉搜捕圈**（警方最后目击区域 + 雷达红蓝脉冲圆环，跑出搜捕圈并保持低调才能脱身，五星逃脱成就）、**武器强化系统**（棒球棍 / 弹弓 / 撬棍 / 电击棍各 3 级：冷却 / 击退 / 射程 / 麻痹 / 石子速度提升，工具柜实时预览）、**嘉年华幸运套圈 3D 抛圈飞行**（彩色圆环沿弧线飞向套圈柱）与 **HudState 纯构建器抽离**，成就扩展至 **95 项**。**4.10 回旋镖与搜捕更新** 再添第 6 件可购买武器 **回旋镖**（¥520，掷出直飞后自动回旋，沿途可连续击倒多名混混，支持 3 级强化与「掷镖」HUD）、**警察视线遮挡与搜捕行为**（建筑阻挡目击，未目击时警车前往最后目击点搜索而非全知追踪）、**每日特技挑战与三站最佳成绩榜**（按本地日期轮换站点，当日首次完成额外 +¥120 / +60 EXP）与 **RideSystem 架构拆分**，成就扩展至 **99 项**。**4.11 搜捕与打卡更新** 深化警察 AI：警车只有在你处于前方约 ±70° **视野锥**内（9 米内除外）且视线未被建筑遮挡时才会目击，失去视线后警车会绕**最后目击点圆周搜索**，并修复玩家远离时警力生成 / 回收抖动；**回旋镖**新增手持模型与横扫投掷动作（第 5 件手持道具）；**每日特技挑战连续打卡**（`streak / best` 入档、连续 3 天 / 7 天成就「连战连捷 / 一周不辍」、章节面板连续天数与雷达今日站点标记）；抽离 **`WantedSystem.js`**，成就扩展至 **101 项**。 **4.12 体验与架构更新** 加入 **低血量屏幕边缘红色脉动警示**（≤25% 出现、≤10% 危急加速，可在设置关闭并随存档导入导出）、**回旋镖投掷期间手持道具自动隐藏**（接取 / 超时 / 清空后恢复）、**雷达每日挑战站点越界边缘标记**（纯函数 `radarRimMarker`，已完成变暗）与 **`StuntChallengeSystem.js` 抽离**。 **4.13 周挑战与搜捕更新** 加入**每周特技挑战**（ISO 周轮换站点、金牌线目标、首次达成 +¥200 / +150 EXP、章节面板本周卡片与 2 项周成就 → 103 项）、**警察深化**（搜捕圈内三环分散布点 + 路人**目击者报警**刷新最后目击点并加快增援）、**低血量合成心跳音效**、**回旋镖接取提示**与 **`RingTossSystem.js` 抽离**。 **4.14 画面与性能优化专项** 在不新增玩法、UI、成就与存档字段的前提下全面打磨渲染与模拟：后处理 high 档合并 FXAA + 调色（5 → 4 pass）、ultra bloom 真正全分辨率、阴影贴图 texel 对齐与 high 档隔帧刷新、自适应分辨率快速降档 / 持续高帧率恢复、行人 1 m 可行走网格 + 内联实例矩阵 + 远距 LOD（行人模拟 2.00 → 0.86 ms、主循环 1.52 → 0.90 ms、压力基线 37.9 → 43.9 FPS）、客机 / 云 / 小物件阴影合批，并重做银河星空与月面、分层海面与落日反射、车漆玻璃反射与全套程序化纹理细节。
+> 一款 **GTA 风格**的 3D 卡通**开放世界**，而且是一座**会自己运转的城市**：车辆有目的地、按红绿灯通行、遇到拥堵会绕路、遇到行人会礼让；公交车沿固定线路停靠 19 个站点；150 多位居民按早中晚作息出门、吃饭、逛公园、泡电玩城；商店按时开门打烊；街头随时可能发生**街头赛车、交通事故、堵车、小偷抢劫、斗殴、警匪追逐、消防出勤、救护救援、城市节日和天气突变**——你可以参与，也可以旁观。再加上 2.0 的海港沙滩、昼夜天气、11 种车辆、6 处可进入室内、13 个任务、金币经济与车库改装，整座 Pelican City 真正「活」了起来！而 **3.1 视觉引擎升级** 则把整座城市搬进了新的 PBR 渲染管线：ACES Filmic 色调映射、动态天空 IBL、四套完整环境状态、完整特效库、四档画质（流畅 / 均衡 / 精致 / 极致）与显著的绘制调用优化，让 Low Poly 卡通世界拥有了独立游戏级的画面完成度与光影氛围。**4.0 长期成长系统** 则把自由探索升级为有长期目标的开放世界：等级 / 经验 / 技能树与特殊技能、全城收集品与图鉴、**10 种属性各异的自行车**、**6 类带 AI 对手的正式比赛**、**70 项成就**，以及支持版本化迁移与导出导入的 v4 存档。**4.1 城市职业与智慧城市** 又加入了可反复游玩的**出租车司机 / 快递配送**职业、**感应式自适应红绿灯与紧急车辆优先**、真实**拖车清理事故现场**、**雷达点击设置导航点**，以及随区域 / 时段 / 赛事 / 追捕变化的**自适应音乐与海岸环境声**。**4.2 街头特技、城市章节与海滨嘉年华** 则让城市更好玩也更有目标：骑车腾空的**转体 / 后空翻特技**与 3 处**特技飞坡**、6 章递进式**城市章节**与专属头衔、可以乘坐**摩天轮 / 旋转木马**的**沙滩嘉年华**，以及存档**自动备份 / 恢复**、暂停菜单快捷入口与 70 项成就。**4.3 质量与性能专项** 修复了章节主线数据断链（里程记录与路口发现未落盘）、保释弹窗软锁、导入 / 恢复不重开、开赛覆盖载具、警车清理遗漏等 20 余项缺陷，并将室内 / 事件点光源池化（消除运行时着色器重编译）、行人模拟耗时降低约 67%（2.94 → 0.95 ms）、嘉年华与坡道网格 112+ → 58。**4.4 玩法与体验更新** 带来 **3 个本地存档槽位 + 每槽位 3 份轮换自动备份**、**海滨嘉年华夜间烟花秀**（对象池粒子 + 合成烟花音效）、**警察钉刺带**（3★ 以上在车前路面部署，爆胎减速 / 打滑 / 冒烟 + 雷达警示）与 **玩家驾驶警车 / 救护车 / 消防车时的信号优先**，并完成首块架构拆分 `WaypointSystem.js`；同时修复骑乘嘉年华时开赛 / 接单冻结、环境循环声泄漏、导入记录 HTML 注入 / 非数字崩溃、竖屏追踪面板与速度表重叠、模态按钮与 toast 层级等问题。**4.5 成长与嘉年华更新** 带来 **自行车改装**（每种车型 3 条改装线 × 3 级，单车行直接购买并实时生效）、**幸运抽奖摊位**（¥5 加权奖池与头奖成就）、**乘坐摩天轮 / 旋转木马时城市继续运转**（车流 / 事件 / 巡逻照常，且不会被逮捕）与**夜间烟花观赏成就**，以及通关后日谈 **「传奇挑战」**（头衔「港城传奇」与丰厚奖励）。**4.6 GTA 化更新** 移除旧的道路积分与最高分体系，把角色生命值改为 **GTA 式 100 HP**（伤害数值化、40 点护盾吸收池、Second Wind、低血量告警、消耗品回血），并参考 GTA 重做 HUD 布局（左下小地图 + 绿色生命条 / 蓝色护甲条、右上金钱 / 通缉 / 时间天气、右下武器 / 速度表）与 WASTED / BUSTED 结算卡片。**4.7 街头战斗与嘉年华更新** 让右下角武器芯片真正可用：**近战武器系统**（修车厂车库「工具柜」购买棒球棍 / 撬棍 / 电击棍，按 `Q` 或点击芯片切换，各自拥有伤害 / 冷却 / 范围 / 击退 / 麻痹特性）、**沙滩 60 秒特技连招挑战**（转体 / 后空翻 / 连招计分、铜银金牌奖励、HUD 追踪面板与程序化挑战牌）、**海滨嘉年华「幸运套圈」时机小游戏**（第 4 摊位、3 环全中额外奖励），成就扩展至 **84 项**。**4.8 武器、特技与体验更新** 加入远程武器 **弹弓** 与投射物系统（5 件武器 · 车库「工具柜」5 卡商店）、**鹈鹕手持武器模型与挥击动画**（棒球棍 / 弹弓 / 撬棍 / 电击棍）、**沙滩 / 码头 / 球场三处特技挑战**（45 / 40 / 60 秒、独立奖牌线与每站最佳成绩）、**存档槽位重命名**与导出文件名、成就扩展至 **92 项**，并把 Three.js 拆为独立 vendor 包解决体积提示。**4.9 通缉与强化更新** 带来 **GTA 风格通缉搜捕圈**（警方最后目击区域 + 雷达红蓝脉冲圆环，跑出搜捕圈并保持低调才能脱身，五星逃脱成就）、**武器强化系统**（棒球棍 / 弹弓 / 撬棍 / 电击棍各 3 级：冷却 / 击退 / 射程 / 麻痹 / 石子速度提升，工具柜实时预览）、**嘉年华幸运套圈 3D 抛圈飞行**（彩色圆环沿弧线飞向套圈柱）与 **HudState 纯构建器抽离**，成就扩展至 **95 项**。**4.10 回旋镖与搜捕更新** 再添第 6 件可购买武器 **回旋镖**（¥520，掷出直飞后自动回旋，沿途可连续击倒多名混混，支持 3 级强化与「掷镖」HUD）、**警察视线遮挡与搜捕行为**（建筑阻挡目击，未目击时警车前往最后目击点搜索而非全知追踪）、**每日特技挑战与三站最佳成绩榜**（按本地日期轮换站点，当日首次完成额外 +¥120 / +60 EXP）与 **RideSystem 架构拆分**，成就扩展至 **99 项**。**4.11 搜捕与打卡更新** 深化警察 AI：警车只有在你处于前方约 ±70° **视野锥**内（9 米内除外）且视线未被建筑遮挡时才会目击，失去视线后警车会绕**最后目击点圆周搜索**，并修复玩家远离时警力生成 / 回收抖动；**回旋镖**新增手持模型与横扫投掷动作（第 5 件手持道具）；**每日特技挑战连续打卡**（`streak / best` 入档、连续 3 天 / 7 天成就「连战连捷 / 一周不辍」、章节面板连续天数与雷达今日站点标记）；抽离 **`WantedSystem.js`**，成就扩展至 **101 项**。 **4.12 体验与架构更新** 加入 **低血量屏幕边缘红色脉动警示**（≤25% 出现、≤10% 危急加速，可在设置关闭并随存档导入导出）、**回旋镖投掷期间手持道具自动隐藏**（接取 / 超时 / 清空后恢复）、**雷达每日挑战站点越界边缘标记**（纯函数 `radarRimMarker`，已完成变暗）与 **`StuntChallengeSystem.js` 抽离**。 **4.13 周挑战与搜捕更新** 加入**每周特技挑战**（ISO 周轮换站点、金牌线目标、首次达成 +¥200 / +150 EXP、章节面板本周卡片与 2 项周成就 → 103 项）、**警察深化**（搜捕圈内三环分散布点 + 路人**目击者报警**刷新最后目击点并加快增援）、**低血量合成心跳音效**、**回旋镖接取提示**与 **`RingTossSystem.js` 抽离**。 **4.14 画面与性能优化专项** 在不新增玩法、UI、成就与存档字段的前提下全面打磨渲染与模拟：后处理 high 档合并 FXAA + 调色（5 → 4 pass）、ultra bloom 真正全分辨率、阴影贴图 texel 对齐与 high 档隔帧刷新、自适应分辨率快速降档 / 持续高帧率恢复、行人 1 m 可行走网格 + 内联实例矩阵 + 远距 LOD（行人模拟 2.00 → 0.86 ms、主循环 1.52 → 0.90 ms、压力基线 37.9 → 43.9 FPS）、客机 / 云 / 小物件阴影合批，并重做银河星空与月面、分层海面与落日反射、车漆玻璃反射与全套程序化纹理细节。 **4.15 绿化与架构更新** 把中央公园的树木改为共享 InstancedMesh 并保留随风摆动（新增 `Foliage.js`），**警察目击分级**（≤7 m 近距目击更快召来增援、路人四散并小幅提升热度但不越星，仅远距提示「有人报警！」），**每周挑战历史**（存档 `weeklyHistory` 保留最近 4 周，章节面板新增「最近四周挑战」），并从 `Game.js` 抽离 **`CarControlSystem.js`**（Game.js 3999 → 3490 行）。
 
 一款使用 **Three.js** 从零手写的 3D 卡通休闲游戏。所有模型、场景、贴图、后处理与音乐音效都在浏览器里**程序化生成**，不需要任何后端、数据库、付费 API 或外部素材，构建后可直接托管在 **GitHub Pages** 上免费畅玩。
 
-![主菜单](docs/screenshots/visual-menu.jpg)
-
-| 步行开局 · 深色 HUD · 任务追踪器 · 金币与时钟天气 | 抢一辆跑车 · 开车上街（W 加速 / S 刹车倒车 / 空格鸣笛 / F 下车） |
+| 主菜单 · 城市鹈鹕 | 4.15 · 中央公园绿化实例化（InstancedMesh）与随风摆动 |
 | --- | --- |
-| ![步行开局](docs/screenshots/gameplay.jpg) | ![开车](docs/screenshots/drive.jpg) |
-| 极速漂移 · 胎烟与胎痕 · 漂移挑战任务进度 | 海港 · 立体停车楼与集装箱码头 |
-| ![漂移](docs/screenshots/drift.jpg) | ![海港](docs/screenshots/harbor.jpg) |
-| 高架桥 · 驶向海港的高速匝道 | 夜晚 + 雨天 · 亮窗、霓虹、车灯与路灯 |
-| ![高架](docs/screenshots/viaduct.jpg) | ![夜雨](docs/screenshots/night-rain.jpg) |
-| 海滩 · 遮阳伞、救生塔、灯塔与货轮 | 木栈码头 · 海鸥、渔船与小商贩 |
-| ![沙滩](docs/screenshots/beach.jpg) | ![码头](docs/screenshots/pier.jpg) |
-| 穿山隧道 | 夜间海港 · 立体停车楼与加油站灯火 |
-| ![隧道](docs/screenshots/tunnel.jpg) | ![夜港](docs/screenshots/night-harbor.jpg) |
-| 室内场景 · 鲜果便利店（鱼干便当 / 幸运鱼干） | 室内场景 · 星光电玩城（街机小游戏） |
-| ![便利店室内](docs/screenshots/interior-shop.jpg) | ![电玩城室内](docs/screenshots/interior-arcade.jpg) |
-| 任务面板（M）· 13 个任务 7 大分类 | 车库 · 车行 · 改装升级 · 取出驾驶 |
-| ![任务面板](docs/screenshots/missions.jpg) | ![车库](docs/screenshots/garage.jpg) |
-| 鹈鹕服装店 · 5 套服装（围巾配色 + 帽子） | 通缉 ★★★ · 通缉星级与警车追捕 |
-| ![服装店](docs/screenshots/outfits.jpg) | ![通缉](docs/screenshots/police.jpg) |
-| 一键俯视 · 7×7 街区 + 环城大道 + 东侧海港 | 暂停菜单 |
-| ![俯视视角](docs/screenshots/overhead.jpg) | ![暂停](docs/screenshots/pause.jpg) |
-
-| 4.14 · 黄昏海面 · 开阔海平线、浅海分区与落日反射 | 4.14 · 白天海面 · 细风纹、岸线拍岸泡沫与沙滩纹理 |
-| --- | --- |
-| ![4.14 黄昏海面](docs/screenshots/visual-opt-sunset.jpg) | ![4.14 白天海面](docs/screenshots/visual-opt-ocean.jpg) |
-| 4.14 · 夜空 · 银河 / 星空与街景灯光 | 4.14 · 雷暴夜 · 雨夜氛围、湿地反光与亮窗 |
-| ![4.14 夜空](docs/screenshots/visual-opt-night.jpg) | ![4.14 雷暴夜](docs/screenshots/visual-opt-storm.jpg) |
-| 4.13 · 每周特技挑战 · 章节面板本周卡片（已完成 / 金牌线 24 分） | 4.13 · 目击者报警 · 路人旁犯罪触发通缉与「目击者报警！」 |
-| --- | --- |
-| ![每周特技挑战](docs/screenshots/visual-weekly-challenge.jpg) | ![目击者报警](docs/screenshots/visual-witness-alarm.jpg) |
-| 4.12 · 低血量屏幕边缘红色脉动警示（8/100 HP 危急样式） | 4.12 · 设置 · 低血量警示开关（可关闭） |
-| ![低血量警示](docs/screenshots/visual-low-hp.jpg) | ![设置低血量警示](docs/screenshots/visual-settings-lowhp.jpg) |
-| 4.12 · 雷达每日挑战站点越界边缘标记 | 4.11 · 鹈鹕手持回旋镖 · 投掷姿态与 HUD「掷镖」 |
-| ![雷达每日标记](docs/screenshots/visual-radar-daily.jpg) | ![手持回旋镖](docs/screenshots/visual-boomerang-held.jpg) |
-| 4.11 · 每日连续打卡 · 章节面板「连续 4 天 · 最长 5 天」 | 4.11 · 3★ 通缉搜捕圈 · 雷达红蓝脉冲圆环 |
-| ![每日连续打卡](docs/screenshots/visual-daily-streak.jpg) | ![搜捕圈](docs/screenshots/visual-police-search.jpg) |
-| 4.10 · 回旋镖一次放倒两名混混 · 成就横幅与 HUD「掷镖」 | 4.10 · 每日特技挑战 · 章节面板每日卡片与三站最佳榜 |
-| ![回旋镖](docs/screenshots/visual-boomerang.jpg) | ![每日挑战](docs/screenshots/visual-daily-challenge.jpg) |
-| 4.10 · 6 卡五金工具柜 · 回旋镖 Lv.2 使用中 | 4.9 · 武器强化 · 工具柜 3 级强化进度与实时数值 |
-| ![武器柜 4.10](docs/screenshots/visual-weapon-locker-410.jpg) | ![武器强化](docs/screenshots/visual-weapon-upgrades.jpg) |
-| 4.9 · 通缉搜捕圈 · 雷达红蓝脉冲圆环与 3★ 通缉 | 4.9 · 嘉年华套圈 3D 抛圈飞行 · 圆环弧线飞向套圈柱 |
-| ![通缉搜捕圈](docs/screenshots/visual-wanted-search.jpg) | ![3D 抛圈](docs/screenshots/visual-ring-flight.jpg) |
-| 4.8 · 弹弓远程命中（石子 / 麻痹 / 武器芯片「弹射」） | 4.8 · 手持撬棍近战 · 武器模型与挥击动画 |
-| ![弹弓](docs/screenshots/visual-slingshot.jpg) | ![手持撬棍](docs/screenshots/visual-weapon-held.jpg) |
-| 4.8 · 码头特技挑战 · 45 秒 HUD 追踪面板与飞坡 | 4.8 · 存档槽位重命名 · 3 槽位内联改名与导出 |
-| ![码头特技挑战](docs/screenshots/visual-stunt-quay.jpg) | ![槽位改名](docs/screenshots/visual-save-rename.jpg) |
-| 4.8 · 五金工具柜 · 5 件武器（含远程弹弓） | 4.7 · 修车厂工具柜 · 近战武器商店（棒球棍 / 撬棍 / 电击棍） |
-| ![武器商店 4.8](docs/screenshots/visual-weapon-locker-48.jpg) | ![武器商店](docs/screenshots/visual-weapon-locker.jpg) |
-| 4.7 · 武器战斗 · 棒球棍 / 撬棍近战与武器芯片 | 4.7 · 沙滩特技连击挑战 · 60 秒 HUD 追踪面板 |
-| ![武器战斗](docs/screenshots/visual-weapon-combat.jpg) | ![特技挑战](docs/screenshots/visual-stunt-challenge.jpg) |
-| 4.7 · 嘉年华幸运套圈 · 第 4 摊位与时机条 | 4.6 · GTA 风格 HUD · 左下生命 / 护甲条 + 右上金钱 / 通缉 / 天气 |
-| ![幸运套圈](docs/screenshots/visual-ring-toss.jpg) | ![GTA HUD](docs/screenshots/visual-hud-gta.jpg) |
-| --- | --- |
-| 4.6 · 护盾激活（蓝色护甲条吸收 40 伤害） | 4.6 · 低血量告警（生命条变红闪烁） |
-| ![护盾 HUD](docs/screenshots/visual-hud-gta-shield.jpg) | ![低血量](docs/screenshots/visual-hud-lowhp.jpg) |
-| 4.6 · WASTED 结算卡片（用时 / 等级 / 金币 / 击倒） | 4.6 · 移动端 390×844 GTA HUD（雷达 + 生命条） |
-| ![WASTED](docs/screenshots/visual-wasted.jpg) | ![移动端 HUD](docs/screenshots/visual-hud-mobile.jpg) |
-| 4.5 · 单车行改装 · 3 条改装线（车架 / 轮胎 / 前叉）与实时属性 | 4.5 · 章节后日谈「传奇挑战」· 通关解锁与头衔「港城传奇」 |
-| ![自行车改装](docs/screenshots/visual-bike-upgrades.jpg) | ![传奇挑战](docs/screenshots/visual-challenge.jpg) |
-| 4.5 · 海滨嘉年华第三摊位 · 幸运抽奖（¥5 加权奖池） | 4.4 · 多存档槽位 · 3 槽位摘要 / 轮换备份 / 导入导出 |
-| ![幸运抽奖](docs/screenshots/visual-lucky-draw.jpg) | ![多存档槽位](docs/screenshots/visual-save-slots.jpg) |
-| 4.4 · 警察钉刺带 · 3★ 部署、爆胎与雷达警示标记 | |
-| ![钉刺带](docs/screenshots/visual-spike-strip.jpg) | |
-| 4.2 · 城市章节「城市新星」· 6 章目标 / 头衔 / 奖励与进度 | 4.2 · 街头特技 · 腾空转体 + 后空翻（连击结算分数与经验） |
-| --- | --- |
-| ![城市章节](docs/screenshots/visual-chapters.jpg) | ![空中特技](docs/screenshots/visual-stunt-air.jpg) |
-| 4.2 · 特技落地结算 · 连击 ×2 飘字 / 成就 / 升级 | 4.2 · 沙滩飞坡 · 沙滩 / 码头 / 球场 3 处特技坡道 |
-| ![特技落地](docs/screenshots/visual-stunt-land.jpg) | ![特技坡道](docs/screenshots/visual-stunt-ramp.jpg) |
-| 4.2 · 海滨嘉年华 · 摩天轮 / 旋转木马 / 小吃摊（白天） | 4.2 · 海滨嘉年华夜景 · 灯泡与轮缘灯发光 |
-| ![嘉年华白天](docs/screenshots/visual-carnival-day.jpg) | ![嘉年华夜景](docs/screenshots/visual-carnival-night.jpg) |
-| 4.2 · 乘坐摩天轮 · 吊舱升空俯瞰海滩 | 4.1 · 职业介绍所 · 出租车司机 / 快递配送（接单、战绩与状态） |
-| ![乘坐摩天轮](docs/screenshots/visual-ferris-ride.jpg) | ![职业介绍所](docs/screenshots/visual-profile-jobs.jpg) |
-
-| 4.1 · 出租车司机 · 路边乘客招手与职业追踪面板 | 4.1 · 快递配送 · 取餐 / 准时送达 / 连击小费 |
-| --- | --- |
-| ![出租车司机](docs/screenshots/visual-job-taxi.jpg) | ![快递配送](docs/screenshots/visual-job-delivery.jpg) |
-| 4.1 · 事故拖车 · 到达现场、吊起事故车并驶离 | 4.1 · 点击雷达设置导航点 · 光柱 / 图钉 / 距离芯片 |
-| ![事故拖车](docs/screenshots/visual-tow-truck.jpg) | ![导航点](docs/screenshots/visual-waypoint.jpg) |
-| 4.1 · 感应式红绿灯 · 绿灯延长 / 间隙切换 / 紧急车辆优先 | |
-| ![感应信号灯](docs/screenshots/visual-signals.jpg) | |
-
-| 4.0 · 成长面板 · 等级 / 经验 / 技能树 / 技能点 | 4.0 · 城市收集图鉴 · 鱼类 / 宝箱 / 纪念品 / 特殊载具 / 自行车 |
-| --- | --- |
-| ![成长面板](docs/screenshots/visual-profile-growth.jpg) | ![收集图鉴](docs/screenshots/visual-profile-collection.jpg) |
-| 4.0 · 城市竞速联赛 · 6 项比赛 · AI 对手 · 记录与奖励 | 4.0 · 汽车竞速进行中 · 检查点光柱 / 对手 / 实时名次 |
-| ![竞速联赛](docs/screenshots/visual-profile-races.jpg) | ![竞速进行中](docs/screenshots/visual-race.jpg) |
-| 4.0 · 单车行 · 10 种自行车（属性 / 外观 / 手感各不相同） | 4.0 · 解锁黄金座驾 · 黄金自行车 |
-| ![单车行](docs/screenshots/visual-garage-bikes.jpg) | ![黄金自行车](docs/screenshots/visual-golden-bike.jpg) |
-| 4.0 · 60 项成就 · 8 大分类与进度 | 4.0 · 版本化存档 v4 · 导出 / 导入 / 旧档迁移 |
-| ![成就](docs/screenshots/visual-profile-achievements.jpg) | ![存档管理](docs/screenshots/visual-profile-save.jpg) |
-
-| 3.1 · 晴天 · ACES Filmic + 动态天空 IBL + 云影与软阴影 | 3.1 · 黄昏 · 暖色分离色调与长影 |
-| --- | --- |
-| ![3.1 晴天](docs/screenshots/visual-sunny.jpg) | ![3.1 黄昏](docs/screenshots/visual-dusk.jpg) |
-| 3.1 · 雨天 · 湿润 PBR 路面、积水反光、雨丝与地面涟漪 | 3.1 · 雷暴 · 最暗最冷的氛围与密集雨幕 |
-| ![3.1 雨天](docs/screenshots/visual-rain.jpg) | ![3.1 雷暴](docs/screenshots/visual-storm.jpg) |
-| 3.1 · 夜晚 · 星空、月光、亮窗、霓虹、路灯光池与车灯 | 3.1 · 雨夜驾驶 · 车灯光晕、轮胎水雾与湿路反射 |
-| ![3.1 夜晚](docs/screenshots/visual-night.jpg) | ![3.1 雨夜驾驶](docs/screenshots/visual-night-drive.jpg) |
-| 3.1 · 阴天海港 · 柔和漫射光与低对比色调 | 3.1 · 四档画质 · 流畅 / 均衡 / 精致 / 极致（+ 自动） |
-| ![3.1 阴天海港](docs/screenshots/visual-harbor.jpg) | ![3.1 画质设置](docs/screenshots/visual-settings.jpg) |
-
-| 3.0 · 城市节日庆典 · 舞台、气球与聚集的居民 | 3.0 · 街头赛车 · 驾车加入并穿过金色检查点 |
-| --- | --- |
-| ![节日庆典](docs/screenshots/event-festival.jpg) | ![街头赛车](docs/screenshots/event-race.jpg) |
-| 3.0 · 红绿灯真正管事 · 车辆在停止线前排队等灯 | 3.0 · 1 路公交进站停靠 · 站牌与候车居民 |
-| ![红绿灯排队](docs/screenshots/traffic-lights.jpg) | ![公交停靠](docs/screenshots/bus-stop.jpg) |
-| 3.0 · 消防车出勤 · 赶到现场喷水灭火 | 3.0 · 车辆事故 · 封道、冒烟与后车绕行 |
-| ![消防出勤](docs/screenshots/event-fire.jpg) | ![车辆事故](docs/screenshots/event-accident.jpg) |
-| 3.0 · 坐在公园长椅上歇脚（按钮变为「起身」） | 3.0 · 与路人交谈 · 按时段/角色的情境对话 |
-| ![坐下休息](docs/screenshots/interact-bench.jpg) | ![NPC 对话](docs/screenshots/interact-talk.jpg) |
-| 3.0 · 自动售货机 · 买汽水 / 电话亭叫车 | 3.0 · 立体停车楼 B1 停车场（第 6 处室内） |
-| ![自动售货机](docs/screenshots/interact-vending.jpg) | ![停车楼室内](docs/screenshots/interior-parking.jpg) |
-| 3.0 · 夜间娱乐街 · 电玩城亮灯、人群聚集 | 3.0 · 傍晚车流 · 等灯、跟车与街头烟火气 |
-| ![夜生活](docs/screenshots/night-nightlife.jpg) | ![傍晚车流](docs/screenshots/traffic-drive.jpg) |
-
-<p>
-  <img src="docs/screenshots/mobile-menu.jpg" width="23%" alt="手机竖屏首页" />
-  <img src="docs/screenshots/mobile-gameplay.jpg" width="23%" alt="手机步行开局 · 任务追踪器与金币天气" />
-  <img src="docs/screenshots/mobile-car.jpg" width="23%" alt="手机驾驶越野车 · 速度表与油量耐久" />
-  <img src="docs/screenshots/mobile-night.jpg" width="23%" alt="手机夜间雨天" />
-</p>
+| ![主菜单](docs/screenshots/visual-menu.jpg) | ![4.15 实例化公园树木](docs/screenshots/visual-foliage.jpg) |
+| 4.14 · 黄昏沙滩海面 · 开阔海平线、浅海分区与落日反射 | 4.14 · 夜空 · 银河 / 星空与街景灯光 |
+| ![4.14 黄昏海面](docs/screenshots/visual-opt-sunset.jpg) | ![4.14 夜空](docs/screenshots/visual-opt-night.jpg) |
+| 4.14 · 雷暴夜 · 雨夜氛围、湿地反光与亮窗 | 4.15 · 章节面板 · 每周挑战与「最近四周挑战」历史 |
+| ![4.14 雷暴夜](docs/screenshots/visual-opt-storm.jpg) | ![4.15 每周挑战历史](docs/screenshots/visual-weekly-history.jpg) |
 
 ---
 
@@ -139,7 +25,17 @@
 
 核心体验一以贯之：**步行 → 抢车 → 开车**（每局开始鹈鹕都是步行出门），路上可以抢 22 辆自行车、15 辆停放汽车与来往车流；可以飙车、漂移、飞跃、出拳斗殴，也会因为抢车、撞人、袭警而被通缉——警察现在会**巡逻、追捕、呼叫支援、在路口设路障**，而你可以**躲进室内**、**换一辆车伪装**，或者在被逮住后**交保释金出狱**。
 
-### 0. 4.14 画面与性能优化专项（本次更新）
+### 0. 4.15 绿化实例化、警察目击分级、每周挑战历史与 CarControlSystem 拆分（本次更新）
+
+完整清单与实现决策见 `docs/TODO-4.15.md`，测试 / 压力 / 构建数据见 `docs/AUDIT-4.0.md`（末尾含 4.15 增补）：
+
+- **城市绿化实例化（`Foliage.js` + `props.js` + `CityGrid.js` + `City.js`）**：新增 `FoliageBatch`，按材质分桶为树干 / 叶 / 花各建 InstancedMesh；树干静态矩阵，叶与花动态矩阵并在 `update(t)` 中逐棵重写树冠摆动（与旧 `canopy.rotation.z / x` 逐顶点等价，误差 ~4e-7）；`props.js` 导出共享 `treeGeometries`。中央公园 5 棵树由 13 个 mesh（10 个投影）合并为 7 个 InstancedMesh（5 个投影）；`City.js` 口袋公园 8 棵 + 街道 16 棵同步改造。
+- **警察目击分级（`PoliceVision.js` + `PoliceSystem.js`）**：`WITNESS_TIERS / witnessTier / pedestrianPos / countWitnessesWeighted`（≤7 m 权重 1、≤14 m 权重 0.5，`countWitnesses` 兼容不变）；`witnessReport` 近距目击：增援 ≤0.25 s、路人逃散 3.2 s、通缉中静默 +0.15 热度（封顶下一星阈值 −0.01，绝不越星）、toast「目击者报警！」；仅远距目击：增援 ≤0.35 s、逃散 2.4 s、toast「有人报警！」；`_inWitnessReport` 防止 `addHeat → witnessReport` 递归。
+- **每周挑战历史（`WeeklyChallenge.js` + `saveData.js` + `GameMenus.js`）**：`WEEKLY_HISTORY_MAX 4 / normalizeWeeklyHistory / weeklyHistoryFor`；`recordWeekly` 同步 upsert 本周记录（同周合并、按周倒序、截断 4 条、非本周站点不改历史）；v4 存档追加 `weeklyHistory: []` 并归一化，旧档自动补空；章节面板每周卡片下方新增 `.pf-weekly-history`「最近四周挑战」（周键 / 站点 / 最佳分 / 已完成·未完成，空历史不渲染，`.pf-chapter` 仍 7）。
+- **架构：`CarControlSystem.js` 抽离**：将 `Game._enterCar / _pickExitSpot / _exitCar / _carOverlapsParked / _moveCarConstrained / _updateCarControl / _updateCarWorldCollisions / _damageVehicle / _explodeVehicle` 迁入 `src/game/CarControlSystem.js`（579 行），状态仍留在 Game，9 个旧方法变为单行薄委托；`Game.js` 3999 → **3490 行**；新增 `tests/unit/carControlSystem.test.js` 8 用例。
+- **质量保障**：Vitest **38 文件 488 用例**（+1 文件 / +27 用例）、Playwright **17 文件 76 用例**（新增 `city415.spec.js` 2 用例）、依赖图 **101 模块 / 308 边 / 0 循环**；`pnpm build` 通过（app JS `index-CeMfqNLU.js` 935.45 kB / gzip 310.97 kB + `three-vendor` 686.93 kB / gzip 193.05 kB + CSS 119.13 kB / gzip 23.76 kB，子路径构建通过）；新增截图 `visual-foliage.jpg`、`visual-weekly-history.jpg`；本轮只本地 commit，不 push。
+
+### 0.005 4.14 画面与性能优化专项
 
 完整清单与实现决策见 `docs/TODO-4.14.md`，测试 / 压力 / 构建数据见 `docs/AUDIT-4.0.md`（末尾含 4.14 增补）。本轮**不新增玩法 / UI / 成就 / 存档字段**，专做画面观感与性能：
 
@@ -147,9 +43,9 @@
 - **阴影、自适应分辨率与光照（`SceneManager.js` + `Lighting.js` + `Game.js`）**：high 档阴影每 2 帧刷新（首帧 / 切档立即刷新）；阴影跟随中心吸附到贴图 texel 网格，消除 4 m 步进边缘抖动；`_computePixelRatio = min(dpr, cap) × dynamicScale`（1× 显示器也能自适应降分辨率），`setDynamicScale` 1/50 量化、resize 判重；`Game._updateAdaptiveQuality` 改为 2.4 s 节拍：<34 fps 快速 −0.16、<46 fps −0.10、>56 fps 连续 2 次 +0.08 恢复（下限 0.6）；补光位于主光反方位、轮廓光跟随主光方位混色；环境贴图签名未变时跳过 PMREM 重烤；雷达每日站点标记 `_radarDaily` 缓存（`Game.js` 3969 → 3999 行）。
 - **模拟热路径（`Pedestrians.js` + `SkySystem.js`）**：行人 1 m「保证可行走」网格 `_walkBlocked` 命中时跳过 ~300 形状精确碰撞扫描；`writeAffine / writePartRx / writePartRxRz` 直接写入 InstancedMesh 仿射矩阵，替代每部件 Euler→Quaternion→Matrix4 链；空间网格只清使用过的 key、3×3 邻格同时服务避让与搭话、>55 m 环境 NPC 半频 LOD、雨伞条件更新；`SkySystem._apply()` 去掉每帧颜色对象分配。压力基线行人 2.00 → **0.86 ms**、`_updatePlaying` 1.52 → **0.90 ms**、FPS 37.9 → **43.9**、p95 40.3 → **26.6 ms**。
 - **画面观感（`SkySystem.js` + `Environment.js` + `OuterWorld.js` + `MaterialLibrary.js` + `textures.js` + `Collectibles.js` + `props.js`）**：夜空 / 晨昏调色；星星 1500 颗、55% 沿银河带分布 + 十字星芒 + 多频闪烁；程序化月面纹理 + Sprite 柔光晕；天空穹顶三停渐变 / 朝向太阳的地平线雾带 / 太阳圆盘 + 日冕 + 散射 / 银河带 / dither；分层海面（解析波浪斜率、细风纹、泻湖—浅海—深海分区、菲涅尔天空反射、太阳 / 月光路径与闪烁高光、拍岸泡沫带 + 水线白边 + 白浪 crest、雨滴、夜间压暗）并修正波谷穿出草地基底、打开东侧海平线；车漆 / 车玻璃 / 光泽材质反射增强；重绘沥青 / 人行道 / 草地 / 立面 / 橱窗 / 招牌 / 木栈道并新增沙滩与集装箱纹理；云单 Mesh 顶点色明暗、客机 22 → 4 draw calls、宝箱盖 / 纪念品不再投影；`props.js` 抽出可复用的树冠 / 花簇 / 灌木布局辅助函数。
-- **质量保障**：不新增 / 删除用例（Vitest **37 文件 461 用例**、Playwright **16 文件 74 用例**），依赖图 **99 模块 / 297 边 / 0 循环**；`pnpm build` 通过（app JS `index-Dp5gsV0b.js` 928.72 kB / gzip 307.87 kB + `three-vendor` 686.92 kB / gzip 193.04 kB + CSS 119.13 kB / gzip 23.76 kB，子路径构建通过）；3 处墙钟计时敏感 e2e 改为轮询 / 逐帧采样加固（断言不变）；新增 4.14 截图 4 张（`visual-opt-{sunset,ocean,night,storm}.jpg`）。
+- **质量保障**：不新增 / 删除用例（Vitest **37 文件 461 用例**、Playwright **16 文件 74 用例**），依赖图 **99 模块 / 297 边 / 0 循环**；`pnpm build` 通过（app JS `index-Dp5gsV0b.js` 928.72 kB / gzip 307.87 kB + `three-vendor` 686.92 kB / gzip 193.04 kB + CSS 119.13 kB / gzip 23.76 kB，子路径构建通过）；3 处墙钟计时敏感 e2e 改为轮询 / 逐帧采样加固（断言不变）；新增 4.14 截图（现保留 README 展示的 `visual-opt-{sunset,night,storm}.jpg`）。
 
-### 0.005 4.13 每周特技挑战、警察分散搜索与目击者报警、低血量心跳与 RingTossSystem 拆分
+### 0.006 4.13 每周特技挑战、警察分散搜索与目击者报警、低血量心跳与 RingTossSystem 拆分
 
 完整清单与实现决策见 `docs/TODO-4.13.md`，测试 / 压力 / 构建数据见 `docs/AUDIT-4.0.md`（末尾含 4.13 增补）：
 
@@ -293,7 +189,7 @@
 - **竞速联赛（`RaceManager.js`）**：6 项可完整游玩的比赛 —— 环岛竞速、城市穿梭赛、自行车特技赛、汽车竞速（3 名 AI 车手）、警察追逐赛（起跑即 ★★ 通缉、甩开 AI 逃犯并解除通缉）、障碍赛（7 道路障）—— 全部带 **AI 对手（实时行驶、转向平滑、弯道减速、橡皮筋追赶）**、**实时排名**、**计时**、名次奖励（金币 + 经验）、最佳记录与 HUD 比赛追踪面板、雷达检查点与对手标记；完赛 / 放弃自动清理全部对手、路障与借用载具。
 - **成就系统（`Achievements.js`）**：**70 项成就**分 8 类 —— 探索 8、驾驶 10、骑行 5、战斗 8、收集 11、任务 8、职业 5、特殊隐藏 5；由真实游戏事件与轮询指标驱动，解锁即发放金币 / 经验（部分奖励技能点）并弹出横幅；成就页展示分类进度、进度条与隐藏成就问号。
 - **存档系统（`saveData.js` + `SaveSystem.js`）**：v4 存档 `pelican_roundabout_profile_v4` 覆盖等级 / 经验 / 技能、金币、车辆与自行车、任务与比赛记录、收集图鉴、成就、服装、统计与设置（4.6 起移除最高分）；**版本化迁移链 v2 → v3 → v4**（首次启动自动升级旧存档并回写）；`K` →「存档」支持**导出 JSON（下载文件 / 复制）与导入（粘贴 / 选择文件）**，校验签名、自动迁移旧版、应用到实时游戏，非法载荷给出中文错误且不破坏现有存档；localStorage 不可用时安全降级。
-- **质量保障**：Vitest 单元测试（4.14 后共 461 用例，纯逻辑模块覆盖约 99%）、Playwright 浏览器端到端测试（4.14 后共 74 用例）、模块依赖分析脚本（99 模块 / 297 边 / **0 循环依赖**）与真实浏览器压力测试（100 车 / 200 NPC / 500 动态对象 / 5 警车 / 480 粒子 / 12 动态光源）；据此修复了车流首次生成 28 ms 尖峰（启动预热 38 个原型）、栈桥尽头不可达、车辆几何 / 贴图重复创建、比赛资源未释放、`Game` 监听器无法清理等问题（详见 `docs/AUDIT-4.0.md`）。
+- **质量保障**：Vitest 单元测试（4.15 后共 488 用例，纯逻辑模块覆盖约 99%）、Playwright 浏览器端到端测试（4.15 后共 76 用例）、模块依赖分析脚本（101 模块 / 308 边 / **0 循环依赖**）与真实浏览器压力测试（100 车 / 200 NPC / 500 动态对象 / 5 警车 / 480 粒子 / 12 动态光源）；据此修复了车流首次生成 28 ms 尖峰（启动预热 38 个原型）、栈桥尽头不可达、车辆几何 / 贴图重复创建、比赛资源未释放、`Game` 监听器无法清理等问题（详见 `docs/AUDIT-4.0.md`）。
 
 ### 0.06 3.1 视觉引擎升级
 
@@ -643,6 +539,7 @@ GITHUB_ACTIONS=true GITHUB_REPOSITORY=你的用户名/仓库名称 pnpm preview
 - **3.1 视觉升级性能实测**（1440×900 headless Chromium · Metal ANGLE，详见 `docs/TODO-3.1.md` 完整矩阵）：四档画质下白天步行 FPS 为 low 46.7 / medium 43.3 / high 34.9 / ultra 29.8，绘制调用 336–398（阴影 + 后处理所有 Pass 累计），三角面 1.48–1.55 M（含阴影 / 后处理重复绘制），常驻 JS 堆 88–118 MB；雨夜雷暴驾驶 + 粒子全开时 draw calls 513–567、粒子峰值 145–369。通过静态网格合批（OuterWorld 336 → 157 个对象、299 个网格合并为 61 个）、互动道具材质外提、公交站柱合并，朝海港行驶视角 draw calls 从 969 降至 631；共享前照灯让上车时程序数只增加约 8 个；PMREM 天空 IBL 刷新约占 8% 帧率（36.6 vs 39.6 FPS）。
 - **4.0 性能压力测试**（`tests/tools/stress.mjs` · headless Chromium 1440×900 · high 档，完整表格与每系统 JS 分解见 `docs/AUDIT-4.0.md`）：基线 41.6 FPS / 397 calls / 1.56 M 三角，**100 辆车** 37.1 FPS（`traffic.update` 0.48 ms、`spawn.update` 0.80 ms）、**200 NPC** 37.1 FPS（`pedestrians.update` 3.89 ms，为最大 JS 热区）、**500 个动态对象**独立 Mesh 552 calls vs InstancedMesh 412 calls、**5 辆警车追捕** p95 55 ms、**480 粒子** 34.5 FPS（`effects.update` 0.01 ms）、**+6/+12 动态点光源**无显著下降（噪声内）。全部模拟逻辑 `_updatePlaying` 仅 0.84–1.82 ms/帧，**最大瓶颈是渲染提交（~19–20 ms/帧）而非游戏逻辑**；启动预热 38 个车流原型后消除了首次生成 28–41 ms 尖峰。
 - **自动化测试（4.0 新增）**：`pnpm test`（Vitest，17 文件 152 用例：存档迁移 ↔ 归一化 ↔ 导出导入 ↔ 自动备份恢复、经验 / 技能树、70 项成就逻辑、10 种自行车属性、6 项比赛与奖励 / 排名、收集品定义、经济系统、4.2 城市章节 / 街头特技 / 嘉年华布局）、`pnpm test:e2e`（Playwright，42 用例：菜单 / 步行 / 抢骑自行车 / 换车型 / 汽车碰撞与爆炸 / 死亡 / 警车追捕与通缉解除 / 任务成功失败 / 暂停恢复重启 / 存档持久化与 v2 迁移 / 窗口缩放 / 手机触控与布局 / 成长技能真实生效 / 档案面板 / 单车行 / 收集 / 比赛全流程 / 存档导出导入 UI，以及 4.1 的出租车 / 配送职业、自适应信号、拖车、导航点、自适应音频，还有 4.2 的真实按键转体 / 后空翻连招与飞坡、章节链与章节 UI、嘉年华乘坐 / 小吃 / 清理、暂停快捷入口 + 备份 / 恢复 / 损坏回退）、`pnpm test:audit`（81 模块 / 243 边 / 0 循环依赖）全部通过。
+- **4.15 质量验证**：Vitest **38 文件 488 用例**（新增 `carControlSystem.test.js` 8 用例，扩容 `policeVision / policeWitness / weeklyChallenge / saveData`）、Playwright **17 文件 76 用例**（新增 `city415.spec.js` 2 用例）、依赖图 **101 模块 / 308 边 / 0 循环**；`pnpm build` 通过（app JS 935.45 kB / gzip 310.97 kB + `three-vendor` 686.93 kB / gzip 193.05 kB + CSS 119.13 kB / gzip 23.76 kB，子路径构建通过）；压力复测与渲染探针见 `docs/AUDIT-4.0.md` 4.15 增补。
 - **4.14 画面与性能验证**：Vitest **37 文件 461 用例**、Playwright **16 文件 74 用例**（用例数不变；3 处计时敏感用例改为轮询 / 逐帧采样加固）、依赖图 **99 模块 / 297 边 / 0 循环**；`pnpm build` 通过（app JS 928.72 kB / gzip 307.87 kB + `three-vendor` 686.92 kB / gzip 193.04 kB + CSS 119.13 kB / gzip 23.76 kB，子路径构建通过）；压力复测基线 **43.9 FPS / 22.8 ms / p95 26.6 ms / 422 calls**（4.13：37.9 FPS / 26.4 ms / p95 40.3 ms / 427 calls），行人更新 **0.86 ms**（旧 2.00）、`_updatePlaying` **0.90 ms**（旧 1.52），满分辨率对照探针 43.8 FPS、high 后处理 5 → 4 pass、high 阴影 30 帧实际刷新 15 次、`ERRORS none`；完整表格与截图见 `docs/AUDIT-4.0.md` 4.14 增补与 `docs/TODO-4.14.md`。
 - **4.13 质量验证**：Vitest **37 文件 461 用例**、Playwright **16 文件 74 用例**（新增 `ringTossSystem / weeklyChallenge / lowHpAudio / policeWitness` 单测与 `city413.spec.js` 4 用例）、依赖图 **99 模块 / 296 边 / 0 循环**；`pnpm build` 通过（app JS 895.31 kB / gzip 296.85 kB + `three-vendor` 686.92 kB / gzip 193.04 kB + CSS 119.13 kB / gzip 23.76 kB，子路径构建通过）；压力复测与浏览器探针见 `docs/AUDIT-4.0.md` 4.13 增补。
 - **4.12 质量验证**：Vitest **33 文件 427 用例**、Playwright **15 文件 70 用例**（新增 `radarMarker / stuntChallengeSystem` 单测与 `city412.spec.js` 4 用例）、依赖图 **97 模块 / 290 边 / 0 循环**；`pnpm build` 通过（app JS 885.21 kB / gzip 294.26 kB + `three-vendor` 686.92 kB / gzip 193.04 kB + CSS 119.13 kB / gzip 23.76 kB，子路径构建通过）；压力复测与浏览器探针见 `docs/AUDIT-4.0.md` 4.12 增补。
@@ -667,7 +564,7 @@ game_3d/
 ├── src/
 │   ├── main.js                  # 入口：启动 Game，WebGL 失败兜底
 │   ├── game/
-│   │   ├── Game.js              # 总控（约 3999 行）：状态机、三形态物理、抢车 / 上下车、室内、服务区、通缉 / 保释（4.11 委托 WantedSystem）、特技挑战（4.12 委托 StuntChallengeSystem）、幸运套圈（4.13 委托 RingTossSystem）、4.6 100 HP、4.7 武器化近战 / 特技挑战 / 套圈、4.8 弹弓投射物 / 三站挑战与最佳 / 手持武器同步、4.9 搜捕圈 / 武器强化解析、4.10 回旋镖池 / 警察视线集成 / 每日挑战奖励、4.11 每日连续通知 / 雷达今日标记、4.14 自适应分辨率快速降档 / 恢复与雷达每日标记缓存、HUD 驱动、3.1 画质与特效接线、4.0 成长 / 收集 / 比赛 / 成就 / 存档编排
+│   │   ├── Game.js              # 总控（约 3490 行）：状态机、三形态物理、抢车 / 上下车（4.15 委托 CarControlSystem）、室内、服务区、通缉 / 保释（4.11 委托 WantedSystem）、特技挑战（4.12 委托 StuntChallengeSystem）、幸运套圈（4.13 委托 RingTossSystem）、4.6 100 HP、4.7 武器化近战 / 特技挑战 / 套圈、4.8 弹弓投射物 / 三站挑战与最佳 / 手持武器同步、4.9 搜捕圈 / 武器强化解析、4.10 回旋镖池 / 警察视线集成 / 每日挑战奖励、4.11 每日连续通知 / 雷达今日标记、4.14 自适应分辨率快速降档 / 恢复与雷达每日标记缓存、HUD 驱动、3.1 画质与特效接线、4.0 成长 / 收集 / 比赛 / 成就 / 存档编排
 │   │   ├── GameState.js / GameLoop.js / constants.js
 │   │   ├── outerZones.js        # 2.0 海港 / 沙滩 / 码头 / 工业区 / 高架 / 隧道 / 停车楼 数据与碰撞 / 高度查询
 │   │   ├── cityLayout.js / cityBlocks.js / roadGraph.js / walkArea.js
@@ -698,6 +595,7 @@ game_3d/
 │   │   ├── WantedSystem.js      # 4.11 自 Game 抽离的通缉 / 热度 / 搜捕圈 / 脱身状态机（addHeat / reset / update）
 │   │   ├── StuntChallengeSystem.js # 4.12/4.13 自 Game 抽离的三站特技挑战系统（start / removeLoaner / cancel / finish；4.13 接入每周挑战结算）
 │   │   ├── RingTossSystem.js    # 4.13 自 Game 抽离的嘉年华幸运套圈系统（start / update / throwRing / cancel）
+│   │   ├── CarControlSystem.js  # 4.15 自 Game 抽离的车辆控制（enterCar / pickExitSpot / exitCar / carOverlapsParked / moveCarConstrained / updateCarControl / updateCarWorldCollisions / damageVehicle / explodeVehicle，579 行）
 │   │   ├── WeeklyChallenge.js   # 4.13 每周特技挑战纯逻辑（ISO 周键 / 周一轮换 / 金牌线目标 / weeklyStatus / recordWeekly）
 │   │   ├── WantedSearch.js      # 4.9 GTA 风格通缉搜捕圈纯逻辑（目击 / 最后目击点 / 半径与目击范围 / 逃脱判定）
 │   │   ├── HudState.js          # 4.9 纯 HUD 状态构建器 buildHudState(game)（从 Game._updatePlaying 抽离）
@@ -727,6 +625,7 @@ game_3d/
 │   │   ├── CityGrid.js          # 街区 / 环道 / 建筑 / 4.1 感应式自适应红绿灯控制器（需求输入 / 间隙切换 / 紧急优先 / 夜间配时）
 │   │   ├── CameraController.js
 │   │   ├── Pedestrians.js       # 4.14 1 m 可行走网格 + 内联实例仿射矩阵 + 网格 key 复用 + 远距半频 LOD；6 类 NPC + 骑行者 + 132 名作息居民（实例化渲染、避让、撑伞、闲聊、巡警）
+│   │   ├── Foliage.js           # 4.15 树木实例化批次 FoliageBatch（树干 / 叶 / 花按材质 InstancedMesh，树冠摆动逐帧重写矩阵）
 │   │   ├── palette.js / props.js / textures.js / City.js / OuterTraffic.js / outerLayout.js
 │   │   └── ...
 │   ├── characters/
@@ -750,11 +649,11 @@ game_3d/
 │   └── styles/main.css          # 响应式 HUD 与弹窗样式（含 2.0 深色皮肤）
 ├── tests/                       # 自动化测试
 │   ├── unit/                    # Vitest 单元测试（37 文件 461 用例）
-│   ├── e2e/                     # Playwright 浏览器端到端测试（16 文件 74 用例）
+│   ├── e2e/                     # Playwright 浏览器端到端测试（17 文件 76 用例）
 │   └── tools/                   # dep-graph.mjs（依赖/循环依赖）、stress.mjs（压力测试）
 ├── playwright.config.js / vitest.config.js
 ├── docs/
-│   ├── screenshots/             # README 展示截图（2.0–4.14）
+│   ├── screenshots/             # README 展示截图（仅保留 6 张：visual-menu / visual-foliage / visual-weekly-history / visual-opt-{sunset,night,storm}）
 │   ├── TODO-2.0.md              # 2.0 分阶段开发进度与未完成项说明
 │   ├── TODO-3.0.md              # 3.0 动态城市生态模拟开发进度、简化说明与验证记录
 │   ├── TODO-3.1.md              # 3.1 视觉引擎升级清单、性能分析数据与简化说明
@@ -773,11 +672,12 @@ game_3d/
 │   ├── TODO-4.12.md             # 4.12 低血量警示 / 回旋镖手持同步 / 雷达每日边缘标记 / StuntChallengeSystem 拆分进度与验证
 │   ├── TODO-4.13.md             # 4.13 每周特技挑战 / 警察分散搜索与目击者报警 / 低血量心跳 / RingTossSystem 拆分进度与验证
 │   ├── TODO-4.14.md             # 4.14 画面与性能优化专项（后处理 / 阴影 / 自适应分辨率 / 行人热路径 / 天空海面视觉）进度与验证
-│   └── AUDIT-4.0.md             # 代码审计、性能压力测试、修复清单、未解决问题、依赖关系、测试覆盖与构建结果（含 4.1–4.14 增补）
+│   ├── TODO-4.15.md             # 4.15 绿化实例化 / 警察目击分级 / 每周挑战历史 / CarControlSystem 拆分进度与验证
+│   └── AUDIT-4.0.md             # 代码审计、性能压力测试、修复清单、未解决问题、依赖关系、测试覆盖与构建结果（含 4.1–4.15 增补）
 ├── .github/workflows/deploy.yml
 ├── index.html
 ├── PROJECT_STATUS.md            # 项目当前状态（已完成 / 进行中 / 未完成 / 已知 Bug / 下一轮计划 / 技术决策）
-├── package.json                 # version 4.14.0（scripts：dev/build/preview/test/test:e2e/test:stress/test:audit/test:all）
+├── package.json                 # version 4.15.0（scripts：dev/build/preview/test/test:e2e/test:stress/test:audit/test:all）
 ├── pnpm-lock.yaml
 ├── vite.config.js
 └── README.md
@@ -883,4 +783,4 @@ concurrency:
 - 渲染引擎：[Three.js](https://threejs.org/)（MIT License）。
 - 其余全部代码、3D 模型、UI、图标、音乐与音效均为本项目原创并在浏览器内实时生成。
 - 2.0 全部可玩内容已记录在 `docs/TODO-2.0.md`，其中暂未实现或采用简化方案的条目（动态云影、区域音乐切换、GTAO 级 AO、显式包围阵型等）也在该文档中如实列出。
-- 欢迎自由游玩、学习与二次创作；祝你在 Pelican City Ride 4.14 的港城玩得开心！ 🐟🚲🚕🚓⛵
+- 欢迎自由游玩、学习与二次创作；祝你在 Pelican City Ride 4.15 的港城玩得开心！ 🐟🚲🚕🚓⛵

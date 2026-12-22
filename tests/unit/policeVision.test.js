@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { POLICE_VISION, hasLineOfSight, canSeePlayer, inVisionCone, searchWanderPoint, searchScatterPoint, countWitnesses } from '../../src/game/PoliceVision.js';
+import { POLICE_VISION, hasLineOfSight, canSeePlayer, inVisionCone, searchWanderPoint, searchScatterPoint, countWitnesses, WITNESS_TIERS, witnessTier, countWitnessesWeighted, pedestrianPos } from '../../src/game/PoliceVision.js';
 import { isCityWalkable } from '../../src/game/walkArea.js';
 import { STREETS, BLOCK_CENTERS } from '../../src/game/cityLayout.js';
 
@@ -288,5 +288,88 @@ describe('police vision (4.10) — line of sight & spotting', () => {
     expect(countWitnesses(10, 0, peds, { radius: -5 })).toBe(5); // invalid radius falls back to 14
     // empty list
     expect(countWitnesses(0, 0, [])).toBe(0);
+  });
+
+  it('4.15 witnessTier / WITNESS_TIERS: close ≤ 7 m (weight 1), far ≤ 14 m (weight 0.5), beyond → null', () => {
+    expect(WITNESS_TIERS).toEqual({
+      CLOSE: 'close', FAR: 'far',
+      CLOSE_RADIUS: 7, FAR_RADIUS: 14,
+      CLOSE_WEIGHT: 1, FAR_WEIGHT: 0.5,
+    });
+    expect(Object.isFrozen(WITNESS_TIERS)).toBe(true);
+    expect(witnessTier(0)).toBe('close');
+    expect(witnessTier(3.5)).toBe('close');
+    expect(witnessTier(7)).toBe('close');
+    expect(witnessTier(7.0001)).toBe('far');
+    expect(witnessTier(10)).toBe('far');
+    expect(witnessTier(14)).toBe('far');
+    expect(witnessTier(14.0001)).toBe(null);
+    expect(witnessTier(100)).toBe(null);
+    // invalid distances
+    expect(witnessTier(-1)).toBe(null);
+    expect(witnessTier(NaN)).toBe(null);
+    expect(witnessTier(Infinity)).toBe(null);
+    expect(witnessTier(undefined)).toBe(null);
+    expect(witnessTier(null)).toBe(null);
+    expect(witnessTier('5')).toBe(null);
+    // custom thresholds (object opts, numeric override)
+    expect(witnessTier(5, { closeRadius: 4 })).toBe('far');
+    expect(witnessTier(4, { closeRadius: 4 })).toBe('close');
+    expect(witnessTier(8, { radius: 7 })).toBe(null);
+    expect(witnessTier(5, 4)).toBe('far');
+    expect(witnessTier(5, 4, 10)).toBe('far');
+    expect(witnessTier(9, 4, 10)).toBe('far');
+    expect(witnessTier(11, 4, 10)).toBe(null);
+  });
+
+  it('4.15 countWitnessesWeighted: close/far split, weights, compat fields, hidden/inside skipping and caps', () => {
+    const peds = [
+      { wx: 10, wz: 0 },              // 0 m → close
+      { wx: 23, wz: 0 },              // 13 m → far
+      { wx: 24.1, wz: 0 },            // 14.1 m → outside
+      { x: 5, z: 0 },                 // 5 m → close (x/z fallback)
+      { pos: { x: 0, z: 6 } },        // √136 ≈ 11.66 m → far (pos fallback)
+      { wx: NaN, wz: 0, x: 0, z: 0 }, // NaN wx/wz → x/z fallback, 10 m → far
+      { wx: 10, wz: 0, hidden: true },// hidden → skipped
+      { wx: 10, wz: 0, inside: true },// inside → skipped
+      { wx: 'bad', wz: 'bad' },       // invalid → skipped
+      null, 42, 'x', {},              // junk → skipped
+    ];
+    expect(countWitnessesWeighted(10, 0, peds)).toEqual({ total: 5, close: 2, far: 3, weight: 3.5 });
+    // countWitnesses stays identical to weighted.total across options
+    for (const opts of [undefined, { radius: 3 }, { max: 2 }, { max: 0 }, { radius: -5 }, { radius: 13 }]) {
+      expect(countWitnesses(10, 0, peds, opts)).toBe(countWitnessesWeighted(10, 0, peds, opts).total);
+    }
+    // radius 3 → only the 0 m witness (close)
+    expect(countWitnessesWeighted(10, 0, peds, { radius: 3 })).toEqual({ total: 1, close: 1, far: 0, weight: 1 });
+    // max caps the scan in list order: first two valid are (10,0) close + (23,0) far
+    expect(countWitnessesWeighted(10, 0, peds, { max: 2 })).toEqual({ total: 2, close: 1, far: 1, weight: 1.5 });
+    expect(countWitnessesWeighted(10, 0, peds, { max: 0 })).toEqual({ total: 0, close: 0, far: 0, weight: 0 });
+    // closeRadius override: 13 m includes the 13 m witness as close
+    expect(countWitnessesWeighted(10, 0, peds, { closeRadius: 13 })).toEqual({ total: 5, close: 5, far: 0, weight: 5 });
+    // closeRadius 0 → only the exact 0 m witness is close
+    expect(countWitnessesWeighted(10, 0, peds, { closeRadius: 0 })).toEqual({ total: 5, close: 1, far: 4, weight: 3 });
+    // radius negative falls back to 14; previous test's boundary stays
+    expect(countWitnessesWeighted(10, 0, peds, { radius: -5 })).toEqual({ total: 5, close: 2, far: 3, weight: 3.5 });
+    // malformed inputs return the zero shape
+    const zero = { total: 0, close: 0, far: 0, weight: 0 };
+    expect(countWitnessesWeighted(NaN, 0, peds)).toEqual(zero);
+    expect(countWitnessesWeighted(10, 0, null)).toEqual(zero);
+    expect(countWitnessesWeighted(10, 0, { length: 3 })).toEqual(zero);
+    expect(countWitnessesWeighted(0, 0, [])).toEqual(zero);
+    expect(countWitnessesWeighted(10, 0, peds, null)).toEqual({ total: 5, close: 2, far: 3, weight: 3.5 });
+  });
+
+  it('4.15 pedestrianPos: resolves wx/wz → x/z → pos, skips hidden/inside/invalid entries', () => {
+    expect(pedestrianPos({ wx: 1, wz: 2 })).toEqual({ x: 1, z: 2 });
+    expect(pedestrianPos({ x: 3, z: 4 })).toEqual({ x: 3, z: 4 });
+    expect(pedestrianPos({ pos: { x: 5, z: 6 } })).toEqual({ x: 5, z: 6 });
+    expect(pedestrianPos({ wx: NaN, wz: NaN, x: 7, z: 8 })).toEqual({ x: 7, z: 8 });
+    expect(pedestrianPos({ wx: 1, wz: 2, hidden: true })).toBe(null);
+    expect(pedestrianPos({ wx: 1, wz: 2, inside: true })).toBe(null);
+    expect(pedestrianPos({ wx: 'a', wz: 2 })).toBe(null);
+    expect(pedestrianPos(null)).toBe(null);
+    expect(pedestrianPos(42)).toBe(null);
+    expect(pedestrianPos({})).toBe(null);
   });
 });

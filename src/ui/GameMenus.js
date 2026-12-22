@@ -12,7 +12,7 @@ import { SLOT_NAME_MAX } from '../game/SaveSystem.js';
 import { CHAPTERS, chapterStatus } from '../game/Chapters.js';
 import { STUNT_CHALLENGES, challengeTier } from '../game/StuntChallenge.js';
 import { DAILY_CHALLENGE, dailySiteForDay, dailyStatus, dailyStreak, localDayKey } from '../game/DailyChallenge.js';
-import { weeklyStatus } from '../game/WeeklyChallenge.js';
+import { weeklyStatus, weeklyHistoryFor } from '../game/WeeklyChallenge.js';
 import {
   WEAPON_ORDER, WEAPON_UPGRADES, WEAPON_UPGRADE_MAX,
   weaponDef, weaponStatsText, weaponUpgradeLevel, weaponUpgradeCost, resolveWeaponStats,
@@ -663,6 +663,27 @@ export class GameMenus {
           <span class="pf-weekly-hint" style="font-size:11px;font-weight:700;color:rgba(214,230,250,.72)">本周内在该站点拿到金牌即可领取（每周一次）</span>
         </div>
       </div>`;
+    // 4.15: recent weekly history list (max 4, newest first); hidden when empty.
+    // Rendered as a sibling after `.pf-weekly-card` so that card's structure /
+    // attributes / text stay untouched for the 4.13 weekly e2e assertions.
+    const history = weeklyHistoryFor(profile);
+    const historySiteName = { beach: '海滩', quay: '码头', court: '球场' };
+    const historyHtml = history.length ? `<div class="pf-weekly-history" style="padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.035);border:1.5px solid rgba(255,255,255,.1);display:flex;flex-direction:column;gap:5px">
+        <div class="pf-weekly-history-head" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <b class="pf-weekly-history-title" style="font-family:var(--font-display);font-weight:900;font-size:12px;color:rgba(214,230,250,.88)">🗂 最近四周挑战</b>
+          <span class="pf-count pf-weekly-history-count" style="margin-left:auto;font-size:10.5px;font-weight:700;color:rgba(214,230,250,.62)">最近 ${history.length} 周</span>
+        </div>
+        ${history.map((h) => {
+          const hSite = STUNT_CHALLENGES.find((s) => s.id === h.siteId) || STUNT_CHALLENGES[0];
+          const hcol = esc(hSite.color || '#ffd447');
+          return `<div class="pf-weekly-hist-row" data-week="${esc(h.week)}" data-site="${esc(h.siteId)}" data-best="${h.best}" data-claimed="${h.claimed ? '1' : '0'}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 8px;border-radius:9px;background:rgba(255,255,255,.045);border:1px solid ${hcol}33;font-size:11px;font-weight:700">
+            <span class="pf-weekly-hist-week" style="font-family:var(--font-display);font-weight:900;color:${hcol}">${esc(h.week)}</span>
+            <span class="pf-weekly-hist-site">${esc(historySiteName[h.siteId] || h.siteId)}</span>
+            <span class="pf-weekly-hist-best">最佳 <b>${h.best} 分</b></span>
+            <span class="pf-weekly-hist-state" style="margin-left:auto;font-size:10px;font-weight:900;padding:1px 6px;border-radius:999px;background:${h.claimed ? 'rgba(83,194,107,.18)' : 'rgba(255,255,255,.08)'};color:${h.claimed ? '#86efac' : 'rgba(214,230,250,.82)'};border:1px solid ${h.claimed ? 'rgba(83,194,107,.5)' : 'rgba(255,255,255,.16)'}">${h.claimed ? '已完成' : '未完成'}</span>
+          </div>`;
+        }).join('')}
+      </div>` : '';
     const siteCards = STUNT_CHALLENGES.map((s) => {
       const best = bests[s.id] || 0;
       const goldLine = Math.max(0, ...s.tiers.map((t) => (Number.isFinite(Number(t?.min)) ? Number(t.min) : 0)));
@@ -690,6 +711,7 @@ export class GameMenus {
       <div class="pf-sec"><h4>🏆 三站最佳成绩</h4><span class="pf-count">累计完成 ${completed} 次</span></div>
       <div class="pf-grid">${siteCards}</div>
       ${weeklyCard}
+      ${historyHtml}
     </div>`;
   }
 

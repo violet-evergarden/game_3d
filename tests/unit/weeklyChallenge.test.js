@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
   WEEKLY_CHALLENGE,
+  WEEKLY_HISTORY_MAX,
   localDayKey,
   weeklyKeyForDay,
   weeklySiteForDay,
   weeklyTargetForSite,
   isWeeklySite,
   weeklyStatus,
+  normalizeWeeklyHistory,
+  weeklyHistoryFor,
   recordWeekly,
 } from '../../src/game/WeeklyChallenge.js';
 
@@ -136,7 +139,13 @@ describe('4.13 weekly stunt challenge (pure logic)', () => {
     expect(r1).toEqual({
       ok: true, weekKey: '2026-W52', siteId: 'court', target: 24, best: 18, claimed: false, done: false, bonusCoins: 0, bonusXp: 0,
     });
-    expect(profile).toEqual({ coins: 500, stats: { stunts: 1 }, weeklyChallenge: { week: '2026-W52', best: 18, claimed: false } });
+    expect(profile).toEqual({
+      coins: 500,
+      stats: { stunts: 1 },
+      weeklyChallenge: { week: '2026-W52', best: 18, claimed: false },
+      // 4.15: recordWeekly now also upserts the recent-weeks history
+      weeklyHistory: [{ week: '2026-W52', siteId: 'court', best: 18, claimed: false }],
+    });
     expect(profile.stats).toBe(statsRef);
     // lower score does not replace best; higher score below target updates it
     expect(recordWeekly(profile, { siteId: 'court', score: 10 }, '2026-12-21')).toMatchObject({ best: 18, claimed: false, done: false });
@@ -205,8 +214,203 @@ describe('4.13 weekly stunt challenge (pure logic)', () => {
     }
     const p = { coins: 1, nested: { a: 1 } };
     recordWeekly(p, { siteId: 'court', score: 24 }, '2026-12-21');
-    expect(Object.keys(p).sort()).toEqual(['coins', 'nested', 'weeklyChallenge']);
+    expect(Object.keys(p).sort()).toEqual(['coins', 'nested', 'weeklyChallenge', 'weeklyHistory']);
+    expect(p.weeklyHistory).toEqual([{ week: '2026-W52', siteId: 'court', best: 24, claimed: true }]);
     expect(p.coins).toBe(1);
     expect(p.nested).toEqual({ a: 1 });
+  });
+});
+
+describe('4.15 weekly challenge history', () => {
+  it('exposes WEEKLY_HISTORY_MAX = 4', () => {
+    expect(WEEKLY_HISTORY_MAX).toBe(4);
+  });
+
+  it('normalizeWeeklyHistory accepts only valid items, clamps best, sorts desc, dedupes and truncates', () => {
+    // non-arrays → []
+    for (const bad of [null, undefined, 'x', 42, true, {}, { 0: { week: '2026-W52' } }]) {
+      expect(normalizeWeeklyHistory(bad)).toEqual([]);
+    }
+    // invalid items (bad week / siteId / non-object) are dropped; extra keys stripped
+    const dirty = [
+      null, undefined, 'x', 42, [],
+      { week: 'bad', siteId: 'court', best: 30, claimed: true },
+      { week: '2026-W54', siteId: 'court', best: 30, claimed: true },
+      { week: '2026-W52', siteId: 'harbor', best: 30, claimed: true },
+      { week: '2026-W52', best: 30, claimed: true },
+      { week: '2026-W52', siteId: 'court' },
+    ];
+    expect(normalizeWeeklyHistory(dirty)).toEqual([
+      { week: '2026-W52', siteId: 'court', best: 0, claimed: false },
+    ]);
+    // best: finite numbers truncated to 0..9999; strings / NaN / Infinity / booleans → 0
+    const clamped = normalizeWeeklyHistory([
+      { week: '2026-W52', siteId: 'court', best: 18.9, claimed: true, extra: 'x' },
+      { week: '2026-W51', siteId: 'quay', best: 99999, claimed: 'yes' },
+      { week: '2026-W50', siteId: 'beach', best: -5, claimed: 1 },
+      { week: '2026-W49', siteId: 'court', best: '12', claimed: false },
+      { week: '2026-W48', siteId: 'quay', best: Infinity, claimed: false },
+      { week: '2026-W47', siteId: 'beach', best: NaN, claimed: false },
+    ]);
+    expect(clamped).toEqual([
+      { week: '2026-W52', siteId: 'court', best: 18, claimed: true },
+      { week: '2026-W51', siteId: 'quay', best: 9999, claimed: false },
+      { week: '2026-W50', siteId: 'beach', best: 0, claimed: false },
+      { week: '2026-W49', siteId: 'court', best: 0, claimed: false },
+    ]);
+    // sorted newest → oldest regardless of input order (ISO year boundary included)
+    expect(normalizeWeeklyHistory([
+      { week: '2026-W50', siteId: 'quay', best: 1, claimed: false },
+      { week: '2027-W01', siteId: 'quay', best: 2, claimed: false },
+      { week: '2026-W52', siteId: 'court', best: 3, claimed: false },
+    ]).map((h) => h.week)).toEqual(['2027-W01', '2026-W52', '2026-W50']);
+    // duplicate weeks merge: best = max, claimed = OR, siteId from the higher best (first seen on a tie)
+    expect(normalizeWeeklyHistory([
+      { week: '2026-W52', siteId: 'court', best: 12, claimed: true },
+      { week: '2026-W52', siteId: 'beach', best: 30, claimed: false },
+    ])).toEqual([{ week: '2026-W52', siteId: 'beach', best: 30, claimed: true }]);
+    expect(normalizeWeeklyHistory([
+      { week: '2026-W52', siteId: 'court', best: 10, claimed: false },
+      { week: '2026-W52', siteId: 'beach', best: 10, claimed: true },
+    ])).toEqual([{ week: '2026-W52', siteId: 'court', best: 10, claimed: true }]);
+    // truncated to the 4 most recent weeks
+    const many = normalizeWeeklyHistory([
+      { week: '2026-W49', siteId: 'court', best: 1, claimed: false },
+      { week: '2026-W50', siteId: 'beach', best: 2, claimed: false },
+      { week: '2026-W51', siteId: 'quay', best: 3, claimed: false },
+      { week: '2026-W52', siteId: 'court', best: 4, claimed: true },
+      { week: '2026-W53', siteId: 'beach', best: 5, claimed: true },
+    ]);
+    expect(many.map((h) => h.week)).toEqual(['2026-W53', '2026-W52', '2026-W51', '2026-W50']);
+    expect(many).toHaveLength(WEEKLY_HISTORY_MAX);
+    // never mutates the input
+    const input = [{ week: '2026-W52', siteId: 'court', best: 18, claimed: false }];
+    const copy = JSON.parse(JSON.stringify(input));
+    const out = normalizeWeeklyHistory(input);
+    expect(input).toEqual(copy);
+    expect(out).not.toBe(input);
+    expect(out[0]).not.toBe(input[0]);
+  });
+
+  it('weeklyHistoryFor returns a safe normalised copy of profile.weeklyHistory', () => {
+    for (const bad of [null, undefined, 'x', 42, [], {}, { weeklyHistory: 'nope' }]) {
+      expect(weeklyHistoryFor(bad)).toEqual([]);
+    }
+    const profile = {
+      weeklyHistory: [
+        { week: '2026-W51', siteId: 'quay', best: 20, claimed: true },
+        { week: 'bad', siteId: 'court', best: 99, claimed: true },
+        { week: '2026-W52', siteId: 'court', best: 18, claimed: false },
+      ],
+    };
+    const before = JSON.parse(JSON.stringify(profile));
+    expect(weeklyHistoryFor(profile)).toEqual([
+      { week: '2026-W52', siteId: 'court', best: 18, claimed: false },
+      { week: '2026-W51', siteId: 'quay', best: 20, claimed: true },
+    ]);
+    expect(profile).toEqual(before);
+  });
+
+  it('recordWeekly upserts this week in weeklyHistory (best max, claimed upgrade, no downgrade)', () => {
+    const profile = { weeklyHistory: [] };
+    expect(recordWeekly(profile, { siteId: 'court', score: 18 }, '2026-12-21')).toMatchObject({ best: 18, claimed: false, done: false });
+    expect(profile.weeklyHistory).toEqual([{ week: '2026-W52', siteId: 'court', best: 18, claimed: false }]);
+    // lower score keeps the stored best
+    recordWeekly(profile, { siteId: 'court', score: 10 }, '2026-12-21');
+    expect(profile.weeklyHistory).toEqual([{ week: '2026-W52', siteId: 'court', best: 18, claimed: false }]);
+    // reaching the gold line raises best and flips claimed
+    recordWeekly(profile, { siteId: 'court', score: 24 }, '2026-12-22');
+    expect(profile.weeklyHistory).toEqual([{ week: '2026-W52', siteId: 'court', best: 24, claimed: true }]);
+    // later higher score updates best but stays claimed
+    recordWeekly(profile, { siteId: 'court', score: 36 }, '2026-12-23');
+    expect(profile.weeklyHistory).toEqual([{ week: '2026-W52', siteId: 'court', best: 36, claimed: true }]);
+    // single finish on a fresh profile creates the history array
+    const bare = {};
+    recordWeekly(bare, { siteId: 'court', score: 24 }, '2026-12-21');
+    expect(bare.weeklyHistory).toEqual([{ week: '2026-W52', siteId: 'court', best: 24, claimed: true }]);
+  });
+
+  it('recordWeekly appends new weeks newest → oldest and keeps at most 4 entries', () => {
+    const profile = {};
+    recordWeekly(profile, { siteId: 'court', score: 24 }, '2026-12-21'); // 2026-W52
+    recordWeekly(profile, { siteId: 'beach', score: 32 }, '2026-12-28'); // 2026-W53
+    recordWeekly(profile, { siteId: 'quay', score: 10 }, '2027-01-04'); // 2027-W01
+    expect(profile.weeklyHistory).toEqual([
+      { week: '2027-W01', siteId: 'quay', best: 10, claimed: false },
+      { week: '2026-W53', siteId: 'beach', best: 32, claimed: true },
+      { week: '2026-W52', siteId: 'court', best: 24, claimed: true },
+    ]);
+    recordWeekly(profile, { siteId: 'court', score: 5 }, '2027-01-11'); // 2027-W02
+    recordWeekly(profile, { siteId: 'beach', score: 40 }, '2027-01-18'); // 2027-W03
+    expect(profile.weeklyHistory).toEqual([
+      { week: '2027-W03', siteId: 'beach', best: 40, claimed: true },
+      { week: '2027-W02', siteId: 'court', best: 5, claimed: false },
+      { week: '2027-W01', siteId: 'quay', best: 10, claimed: false },
+      { week: '2026-W53', siteId: 'beach', best: 32, claimed: true },
+    ]);
+    expect(profile.weeklyHistory).toHaveLength(WEEKLY_HISTORY_MAX);
+    // recording a week older than every kept entry still sorts correctly (and is dropped when full)
+    const full = {
+      weeklyHistory: [
+        { week: '2027-W03', siteId: 'beach', best: 40, claimed: true },
+        { week: '2027-W02', siteId: 'court', best: 5, claimed: false },
+        { week: '2027-W01', siteId: 'quay', best: 10, claimed: false },
+        { week: '2026-W53', siteId: 'beach', best: 32, claimed: true },
+      ],
+    };
+    recordWeekly(full, { siteId: 'court', score: 8 }, '2026-12-21'); // 2026-W52 → older than all 4
+    expect(full.weeklyHistory.map((h) => h.week)).toEqual(['2027-W03', '2027-W02', '2027-W01', '2026-W53']);
+    // inserting a middle week sorts it into position
+    const mid = {
+      weeklyHistory: [
+        { week: '2027-W03', siteId: 'beach', best: 40, claimed: true },
+        { week: '2026-W52', siteId: 'court', best: 24, claimed: true },
+      ],
+    };
+    recordWeekly(mid, { siteId: 'beach', score: 12 }, '2026-12-29'); // 2026-W53
+    expect(mid.weeklyHistory.map((h) => h.week)).toEqual(['2027-W03', '2026-W53', '2026-W52']);
+    expect(mid.weeklyHistory[1]).toEqual({ week: '2026-W53', siteId: 'beach', best: 12, claimed: false });
+  });
+
+  it('recordWeekly leaves weeklyHistory untouched for non-featured sites and invalid input', () => {
+    const profile = {
+      weeklyChallenge: { week: '2026-W52', best: 10, claimed: false },
+      weeklyHistory: [{ week: '2026-W51', siteId: 'quay', best: 20, claimed: true }],
+    };
+    const historyRef = profile.weeklyHistory;
+    // 2026-W52 features court → beach does not count
+    expect(recordWeekly(profile, { siteId: 'beach', score: 50 }, '2026-12-21')).toMatchObject({
+      ok: true, weekKey: '2026-W52', siteId: 'court', best: 10, claimed: false, done: false, bonusCoins: 0, bonusXp: 0,
+    });
+    expect(profile.weeklyHistory).toBe(historyRef);
+    expect(profile.weeklyHistory).toEqual([{ week: '2026-W51', siteId: 'quay', best: 20, claimed: true }]);
+    expect(profile.weeklyChallenge).toEqual({ week: '2026-W52', best: 10, claimed: false });
+    // invalid day keys never touch the history
+    for (const badKey of ['', 'bad', '2026-13-99', '2026-02-30', null, 42, {}]) {
+      const p = { weeklyHistory: [{ week: '2026-W51', siteId: 'quay', best: 20, claimed: true }] };
+      const ref = p.weeklyHistory;
+      expect(recordWeekly(p, { siteId: 'court', score: 30 }, badKey)).toMatchObject({ ok: false, reason: '无效日期' });
+      expect(p.weeklyHistory).toBe(ref);
+    }
+    // invalid profiles are handled without throwing
+    for (const badProfile of [undefined, null, 'profile', 42, true, [], ['x']]) {
+      expect(recordWeekly(badProfile, { siteId: 'court', score: 30 }, '2026-12-21')).toMatchObject({ ok: false, reason: '存档无效' });
+    }
+  });
+
+  it('recordWeekly cleans dirty history entries when it records a valid weekly finish', () => {
+    const profile = {
+      weeklyHistory: [
+        { week: 'bad', siteId: 'court', best: 99, claimed: true },
+        null, 'x',
+        { week: '2026-W51', siteId: 'quay', best: 'oops', claimed: false, junk: '<b>x</b>' },
+        { week: '2026-W50', siteId: 'harbor', best: 50, claimed: true },
+      ],
+    };
+    recordWeekly(profile, { siteId: 'court', score: 12 }, '2026-12-21'); // 2026-W52
+    expect(profile.weeklyHistory).toEqual([
+      { week: '2026-W52', siteId: 'court', best: 12, claimed: false },
+      { week: '2026-W51', siteId: 'quay', best: 0, claimed: false },
+    ]);
   });
 });

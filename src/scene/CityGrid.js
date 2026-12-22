@@ -9,7 +9,8 @@ import {
   makeRoundedSignTexture,
   toTexture,
 } from './textures.js';
-import { createTree, batchBench, batchParkLamp, batchStreetLamp, batchBush, createFlowerInstances } from './props.js';
+import { batchBench, batchParkLamp, batchStreetLamp, batchBush, createFlowerInstances } from './props.js';
+import { FoliageBatch } from './Foliage.js';
 import { getCarGeometry, carMat } from './OuterTraffic.js';
 import {
   STREETS,
@@ -100,7 +101,8 @@ export class CityGrid {
     this.group = new THREE.Group();
     this.group.name = 'CityGrid';
     scene.add(this.group);
-    this.swayItems = [];
+    this._foliage = new FoliageBatch({ swayXSpeed: 0.8 });
+    this.swayItems = this._foliage.items;
     this.flowerSpots = [];
     this.time = 0;
     this._signalTimer = 0;
@@ -123,6 +125,7 @@ export class CityGrid {
     this._buildSidewalkBlocks();
     this._buildBuildings();
     this._buildPark();
+    this._foliage.build(this.group, { name: 'ParkFoliage' });
     this._buildParking();
     this._buildCourtBlock();
     this._buildSiteBlock();
@@ -730,10 +733,22 @@ export class CityGrid {
       [-2.6, 7.6, 4.6, 'leafLime', null, 5],
     ];
     for (const [lx, lz, h, leaf, blossom, sd] of treeDefs) {
-      const tree = createTree(p, { height: h, leafMat: p[leaf], blossomMat: blossom ? p[blossom] : null, trunkMat: p.trunk, seed: 60 + sd, scale: 0.9 });
-      tree.group.position.set(lx, 0.05, lz);
-      group.add(tree.group);
-      this.swayItems.push({ canopy: tree.canopy, phase: sd * 1.3, amp: 0.028, speed: 0.82 + (sd % 3) * 0.06 });
+      // Instanced: park group sits at (cx, 0.2, cz) with no rotation → bake world position.
+      this._foliage.addTree({
+        position: [cx + lx, 0.25, cz + lz],
+        height: h,
+        seed: 60 + sd,
+        scale: 0.9,
+        leafMat: p[leaf],
+        blossomMat: blossom ? p[blossom] : null,
+        trunkMat: p.trunk,
+        leafKey: leaf,
+        blossomKey: blossom || undefined,
+        trunkKey: 'trunk',
+        phase: sd * 1.3,
+        amp: 0.028,
+        speed: 0.82 + (sd % 3) * 0.06,
+      });
     }
     const bushBatch = new GeometryBatch();
     for (const [lx, lz, s] of [[-7.8, 0.6, 0.55], [7.8, -0.6, 0.55], [0.8, -7.8, 0.5], [-0.8, 7.8, 0.5], [-3.2, -3.2, 0.4], [3.2, 3.2, 0.4], [3.6, -3.6, 0.36], [-3.6, 3.6, 0.36]]) {
@@ -1403,10 +1418,7 @@ export class CityGrid {
 
   update(dt, elapsed) {
     this.time += dt;
-    for (const s of this.swayItems) {
-      s.canopy.rotation.z = Math.sin(this.time * s.speed + s.phase) * s.amp;
-      s.canopy.rotation.x = Math.cos(this.time * s.speed * 0.8 + s.phase) * s.amp * 0.6;
-    }
+    this._foliage.update(this.time);
     if (this.fishStatue) this.fishStatue.rotation.y = Math.sin(this.time * 0.55) * 0.5;
     this._updateSignalLogic(dt);
   }
