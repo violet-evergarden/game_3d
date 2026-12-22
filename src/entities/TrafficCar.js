@@ -724,6 +724,12 @@ export function prewarmCarPrototypes() {
   return n;
 }
 
+/** Read-only list of all prewarmed prototype groups (for SceneManager.warmup). */
+export function getCarPrototypeGroups() {
+  prewarmCarPrototypes();
+  return [...protoCache.values()].map((p) => p.group);
+}
+
 export function disposeCarCaches() {
   for (const proto of protoCache.values()) {
     proto.group.traverse((c) => {

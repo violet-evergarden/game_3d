@@ -128,9 +128,14 @@ export class CameraController {
       this.fspeed = state.speed || 0;
       this._snapFollow = false;
     } else {
-      this.fx = damp(this.fx, state.x, 12, dt);
-      this.fz = damp(this.fz, state.z, 12, dt);
-      this.fyaw += wrapAngle(state.yaw - this.fyaw) * (1 - Math.exp(-9.5 * dt));
+      // 4.16: on foot the camera rig tracks position / heading more tightly so the
+      // view feels responsive and lag-free; bike & car keep their original feel.
+      const foot = state.mode === 'foot';
+      const posLambda = foot ? 18 : 12;
+      const yawLambda = foot ? 15 : 9.5;
+      this.fx = damp(this.fx, state.x, posLambda, dt);
+      this.fz = damp(this.fz, state.z, posLambda, dt);
+      this.fyaw += wrapAngle(state.yaw - this.fyaw) * (1 - Math.exp(-yawLambda * dt));
       this.fspeed = damp(this.fspeed, state.speed || 0, 5.5, dt);
     }
     this.boostVis = damp(this.boostVis, state.boost || 0, 6, dt);
@@ -200,13 +205,16 @@ export class CameraController {
     // Tall screens (phones / tablets in portrait) need a longer lens distance on foot so the pelican stays framed nicely
     const tall = aspect < 0.9;
     const inside = Boolean(state.inside);
-    const footDist = inside ? 3.8 + sp * 0.4 : (tall ? 6.7 : 5.3) + sp * 0.9;
-    const footH = inside ? 2.5 + sp * 0.15 : (tall ? 3.85 : 3.05) + sp * 0.4;
+    // 4.16: on-foot dolly / boom barely react to speed so starting & stopping no longer
+    // pumps the camera in and out (motion-sickness fix).
+    const footDist = inside ? 3.8 + sp * 0.12 : (tall ? 6.7 : 5.3) + sp * 0.25;
+    const footH = inside ? 2.5 + sp * 0.05 : (tall ? 3.85 : 3.05) + sp * 0.12;
     const carDist = 8.6 + sp * 1.8;
     const carH = 4.35 + sp * 0.8;
     const dist = (inCar ? carDist : foot ? footDist : 7.9 + sp * 1.9) * this.zoom;
     const camH = (inCar ? carH : foot ? footH : 4.55 + sp * 0.8) * (0.87 + 0.13 * this.zoom) + jumpY * 0.2 + groundY;
-    const sideShift = foot ? 0.65 : inCar ? 1.0 : 1.2;
+    // 4.16: minimal lateral sway & shoulder peek on foot; vehicles keep the full shift.
+    const sideShift = foot ? 0.15 : inCar ? 1.0 : 1.2;
     _chasePos.set(
       this.fx - fX * dist + rX * this.steerVis * sideShift,
       camH,
@@ -214,11 +222,11 @@ export class CameraController {
     );
     const ahead = inCar
       ? 5.4 + sp * 3.2 + this.boostVis * 1.2
-      : foot ? (tall ? 3.4 : 2.5) + sp * 1.5 + this.boostVis * 0.8 : 4.3 + sp * 2.8 + this.boostVis * 1.0;
-    const lookSide = foot ? 1.2 : inCar ? 1.6 : 2.1;
+      : foot ? (tall ? 3.4 : 2.5) + sp * 0.35 + this.boostVis * 0.4 : 4.3 + sp * 2.8 + this.boostVis * 1.0;
+    const lookSide = foot ? 0.35 : inCar ? 1.6 : 2.1;
     _chaseLook.set(
       this.fx + fX * ahead + rX * this.steerVis * lookSide,
-      (inCar ? 1.9 + sp * 0.3 : foot ? 1.45 + sp * 0.12 : 1.7 + sp * 0.3) + jumpY * 0.3 + groundY,
+      (inCar ? 1.9 + sp * 0.3 : foot ? 1.45 + sp * 0.05 : 1.7 + sp * 0.3) + jumpY * 0.3 + groundY,
       this.fz + fZ * ahead + rZ * this.steerVis * lookSide,
     );
     if (inside && state.camBounds) {
@@ -241,13 +249,15 @@ export class CameraController {
 
     _dPos.copy(_chasePos);
     _dLook.copy(_chaseLook);
+    // 4.16: on-foot FOV is fixed at 50° (speed no longer breathes the lens; only a slight
+    // 3° sprint push-in via boostVis) and steering causes no roll on foot.
     const fovChase = inCar
       ? 56 + sp * 7 + this.boostVis * 7.5 + (portrait ? 4 : 0)
       : foot
-        ? 50 + sp * 5 + this.boostVis * 6.5 + (portrait ? 4 : 0)
+        ? 50 + this.boostVis * 3 + (portrait ? 4 : 0)
         : 55 + sp * 6.5 + this.boostVis * 8.5 + (portrait ? 5 : 0);
     let fov = fovChase;
-    let roll = -this.steerVis * 0.035;
+    let roll = foot ? 0 : -this.steerVis * 0.035;
 
     if (this.overhead) {
       const fovOver = 46;
@@ -273,9 +283,12 @@ export class CameraController {
   update(dt, state) {
     this.time += dt;
     this.menuTime += dt;
-    this.overheadBlend = damp(this.overheadBlend, this.overhead ? 1 : 0, 3.8, dt);
-    this.shake = damp(this.shake, 0, 5.2, dt);
-    this._updateFollow(state, dt);
+    // 4.16: frame-hitch guard — smoothing uses a dt clamped to ≤ 50 ms (real dt still
+    // drives time / menuTime), preventing multi-metre camera jumps after a long frame.
+    const sdt = Math.min(Math.max(dt, 0), 0.05);
+    this.overheadBlend = damp(this.overheadBlend, this.overhead ? 1 : 0, 3.8, sdt);
+    this.shake = damp(this.shake, 0, 5.2, sdt);
+    this._updateFollow(state, sdt);
 
     const snap = this._snapNext;
     this._computeDesired(state);
@@ -286,12 +299,16 @@ export class CameraController {
       this.curRoll = this._rollTarget;
       this._snapNext = false;
     } else {
-      const posLambda = this.mode === 'menu' ? 4.4 : 15;
-      const lookLambda = this.mode === 'menu' ? 5.2 : 14;
-      this.curPos.lerp(_dPos, 1 - Math.exp(-posLambda * dt));
-      this.curLook.lerp(_dLook, 1 - Math.exp(-lookLambda * dt));
-      this.curFov = damp(this.curFov, this._targetFov, 4.5, dt);
-      this.curRoll = damp(this.curRoll, this._rollTarget ?? 0, 7, dt);
+      // 4.16: tighter position / look smoothing on foot so the camera keeps up with the
+      // pelican and turns without trailing; menu & vehicles keep the original lambdas.
+      const menu = this.mode === 'menu';
+      const foot = !menu && state.mode === 'foot';
+      const posLambda = menu ? 4.4 : foot ? 19 : 15;
+      const lookLambda = menu ? 5.2 : foot ? 17 : 14;
+      this.curPos.lerp(_dPos, 1 - Math.exp(-posLambda * sdt));
+      this.curLook.lerp(_dLook, 1 - Math.exp(-lookLambda * sdt));
+      this.curFov = damp(this.curFov, this._targetFov, 4.5, sdt);
+      this.curRoll = damp(this.curRoll, this._rollTarget ?? 0, 7, sdt);
     }
 
     const cam = this.camera;

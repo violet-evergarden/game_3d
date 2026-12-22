@@ -86,7 +86,7 @@ import { RingTossSystem } from './RingTossSystem.js';
 import { CarControlSystem } from './CarControlSystem.js';
 import { dailyStatus, localDayKey } from './DailyChallenge.js';
 import { resolveBikeStats, bikeType } from './BikeTypes.js';
-import { prewarmCarPrototypes } from '../entities/TrafficCar.js';
+import { prewarmCarPrototypes, getCarPrototypeGroups } from '../entities/TrafficCar.js';
 import { clamp, damp, pick, rand, wrapAngle } from '../utils/math.js';
 import { loadSettings, saveSettings, loadStats, saveStats } from '../utils/storage.js';
 
@@ -469,6 +469,9 @@ export class Game {
     this.loop.start();
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
+        // 4.16: compile shaders + upload scene geometry / textures behind the boot screen
+        // (prevents 300–500 ms first-turn GPU upload stalls during walking).
+        try { this.sm.warmup?.(getCarPrototypeGroups()); } catch (err) { console.warn('[Game] scene warmup skipped', err); }
         $('boot-screen')?.classList.add('done');
         this.app.classList.remove('state-boot');
       });
@@ -2029,7 +2032,7 @@ export class Game {
       steerIn = clamp(steerIn, -1, 1);
     }
     p.steerInput = steerIn;
-    p.steerVis = damp(p.steerVis, steerIn, foot ? 10 : 7.5, dt);
+    p.steerVis = damp(p.steerVis, steerIn, foot ? 12 : 7.5, dt);
 
     if (inCar && !this.vehicle) p.mode = 'foot';
     if (p.mode === 'car' && this.vehicle) {
@@ -2058,12 +2061,13 @@ export class Game {
         targetSpeed = -FOOT_BACK_SPEED;
         accelInput = -0.7;
       }
-      p.speed = damp(p.speed, targetSpeed, targetSpeed === 0 ? 12 : p.boosting ? 8.5 : 9, simDt);
+      // 4.16: snappier start / stop (and steer input) on foot for a more responsive feel
+      p.speed = damp(p.speed, targetSpeed, targetSpeed === 0 ? 14 : p.boosting ? 9 : 11, simDt);
       if (Math.abs(p.speed) < 0.03) p.speed = 0;
       p.accelVisual = damp(p.accelVisual, accelInput, 8, dt);
 
-      // Turn on the spot or while strolling (snappier at speed)
-      const turnRate = 2.25 + 1.05 * clamp(Math.abs(p.speed) / 5, 0, 1);
+      // Turn on the spot or while strolling (4.16: softer top turn rate, 3.3 -> 3.0 rad/s)
+      const turnRate = 2.15 + 0.85 * clamp(Math.abs(p.speed) / 5, 0, 1);
       if (!p.sitting) p.yaw -= p.steerVis * turnRate * (p.grounded ? 1 : 0.55) * simDt;
 
       const fx = Math.sin(p.yaw);
@@ -3211,10 +3215,11 @@ export class Game {
   }
 
   /**
-   * 4.14: tighter adaptive resolution loop.
-   *  - severe slowdowns (<34 fps) drop the render scale faster (-0.16)
-   *  - mild slowdowns (<46 fps) lower it gradually (-0.10)
+   * 4.16: tighter adaptive quality thresholds (2.4 s cadence).
+   *  - severe slowdowns (<32 fps) drop the render scale faster (-0.16)
+   *  - mild slowdowns (<42 fps) lower it gradually (-0.10)
    *  - sustained comfortable frame rates (>56 fps for two checks) recover up to 1.0
+   * The dynamic scale now only scales the post-processing render target (no canvas resize).
    * The resolution floor (0.6) and per-tier pixelRatioCap still apply inside SceneManager.
    */
   _updateAdaptiveQuality(dt) {
@@ -3223,10 +3228,10 @@ export class Game {
     this._qualityTimer = 0;
     const fps = this.loop.fps;
     const cur = this.sm._dynamicScale || 1;
-    if (fps > 0 && fps < 34 && cur > 0.6) {
+    if (fps > 0 && fps < 32 && cur > 0.6) {
       this.sm.setDynamicScale(Math.max(0.6, cur - 0.16));
       this._qualityGoodTicks = 0;
-    } else if (fps > 0 && fps < 46 && cur > 0.6) {
+    } else if (fps > 0 && fps < 42 && cur > 0.6) {
       this.sm.setDynamicScale(cur - 0.1);
       this._qualityGoodTicks = 0;
     } else if (fps > 56 && cur < 1) {

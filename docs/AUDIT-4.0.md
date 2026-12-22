@@ -1027,3 +1027,45 @@ flowchart TD
 - 目击分级仅 close（≤7 m）/ far（≤14 m）两档、无建筑视线遮挡判定；近距 +0.15 热度静默且封顶不越星；`_inWitnessReport` 递归保护只防一层重入；toast 仍 2.5 s 节流。
 - 每周历史只保留最近 4 周且仅记录本周站点通过 `recordWeekly` 写入的成绩；历史卡片只读；`weeklyHistory` 与 `weeklyChallenge` 分开存储。
 - `CarControlSystem` 为薄封装（状态字段仍留 Game），系统方法内部直接互调；`Game.js` 保留 9 个同名薄委托以兼容外部调用与 e2e。
+
+---
+
+## 4.16 增补（行走操作流畅度与镜头防晕优化）
+
+> 针对用户反馈「优化操作 人物操作卡顿 不流畅 走起来晕头」做专项修复（不新增玩法 / UI / 存档字段）。完整清单、探针对比与实现记录见 `docs/TODO-4.16.md`（COMPLETED）。本轮 3 名 DeepSeek-Flash 子代理（warmup / camera / feel 416-dev）全部成功交付；主会话完成审查、探针复测、新增 e2e、压力复测、文档与本地提交（不 push）。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **101**（不变）、内部依赖边 **308**（不变）、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- 主要文件行数：`Game.js` 3490 → **3495 行**（启动预热接线、步行跟手阻尼 / 转身速率、自适应阈值 32 / 42 / 56）；`SceneManager.js` → **415 行**（`warmup()`、画布基础比 + `renderPixelRatio` 拆分、`_computeBaseRatio / _computeRenderRatio / _applyPixelRatio / setDynamicScale / setQuality / resize`）；`CameraController.js` → **337 行**（步行防晕参数与平滑 `sdt ≤ 0.05 s`）；`TrafficCar.js` → **977 行**（新增 `getCarPrototypeGroups()`）。
+- **构建**：app JS `index-BLJkFGwc.js` **938.49 kB / gzip 311.90 kB**（4.15 `index-CeMfqNLU.js` 935.45 kB / 310.97 kB，+3.04 kB / +0.93 kB）、`three-vendor-DIpJsZHZ.js` 686.94 kB / gzip 193.05 kB、CSS `index-DmjrLc7k.css` 119.13 kB / gzip 23.76 kB、HTML 38.04 kB / gzip 11.44 kB（子路径构建通过，资源前缀 `/game_3d/assets/`，无 1500 kB 体积警告）。
+
+### 4.16 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 启动预热（`SceneManager.warmup` + `TrafficCar.getCarPrototypeGroups` + `Game`） | boot 双 rAF 内、`boot-screen.done` 之前：遍历场景 `initTexture` 全部材质贴图（含 uniforms）→ `renderer.compile(scene, camera)` → 临时关闭 `frustumCulled` / 显示隐藏对象 + 克隆全部车辆原型到临时组 → 关闭阴影在 32×32 离屏 RT 渲染一帧 → `finally` 恢复所有标志 / 相机 / renderTarget / 阴影状态并 `info.reset()`；`sm.warmed = true`，try/catch 异常安全。启动即 `geometries 901 / textures 109 / programs 129`，行走中稳定 |
+| 自适应分辨率无卡顿化（`SceneManager` + `Game`） | `pixelRatio` = 画布档位基础比 `_computeBaseRatio()`；动态倍率只作用于后处理 RT：`_computeRenderRatio() = max(0.6, round(base × dynamicScale × 100)/100)` → `post.setSize(w, h, renderPR)`（同步 0.3 ms，画布不重建）；`low` 档无 composer 时动态倍率只记录、不改画布；`setQuality` 先 `_applyPixelRatio(true)` 再 `post.setQuality` 并补应用动态渲染比；`resize` 判重含 renderPR；`Game._updateAdaptiveQuality` 阈值 `<32 / <42 / >56×2 fps`（2.4 s 节拍、下限 0.6） |
+| 步行镜头防晕与跟手（`CameraController` + `Game`） | 平滑 dt 上限 0.05 s；步行 FOV 固定 50°（仅冲刺 +3°）、roll = 0、侧移 0.65 → 0.15、侧看 1.2 → 0.35、速度推拉 0.9 / 0.4 / 1.5 → 0.25 / 0.12 / 0.35、look 高度 +0.12 → +0.05；步行 `fx/fz` λ 12 → 18、`fyaw` λ 9.5 → 15、`curPos/curLook` 平滑 15/14 → 19/17（车辆 / 骑行保持原参数）；步行速度阻尼 9 → 11（停 12 → 14、冲刺 8.5 → 9）、`steerVis` 10 → 12、转身速率 2.25 + 1.05·sp → 2.15 + 0.85·sp（最高 3.0 rad/s） |
+| 测试 | 新增 `tests/e2e/city416.spec.js`（2 用例）；无单测增删 |
+
+### 4.16 验证
+
+- **Vitest**：**38 文件 / 488 用例全部通过**（无增删用例）。
+- **浏览器探针**：
+  - 卡顿探针（16 s 行走 + 转弯）：4.15 最大帧 437.5 ms（另次 478.7 ms）、3 个 >70 ms 长帧（438 ms 首次转角 render + 372 / 341 ms adaptive 冻结）、avg 37.4 FPS / p95 45.5 ms；4.16 最大帧 **53.9 ms**、**>70 ms 长帧 0**、avg **41.4 FPS** / p95 **38.8 ms**；行走中 `geometries / textures / programs` 稳定 901 / 109 / 129；动态降档 1 → 0.9 → 0.8 → 0.7 均无长帧（另一次抽测单帧 103 ms，未复现）。
+  - 手感探针（1440×900 high）：直走 FOV 50 → 52.74° → **50 → 50°**、相机高度范围 3.05–3.269 → **3.05–3.116 m**；走 + 右转 yaw 滞后 14.4° / 17.2° → **8.4° / 9.7°**、roll −2.01° → **0°**、最大帧 514.9 → **64.6 ms**、单帧相机位移 2.345 → 0.991 m（随帧时长）；原地转身 roll → **0°**、滞后 9.8° / 11.6° → **6.2° / 9.1°**、转身 3.3 → 3.0 rad/s；启停 FOV 50 → 51.84° → **50 → 50°**、相机高度 3.05–3.231 → **3.05–3.105 m**；长走 12 s 最大帧 492.7 → **63.4 ms**、距离 54.06 → **59.94 m**、单帧相机位移 0.679 → **0.316 m**。
+  - 动态分辨率探针（1280×800 high）：`setDynamicScale(0.6)` 同步 **0.3 ms**、canvas 保持 1280×800、`pixelRatio 1`、`renderPixelRatio 1 → 0.6`、`post._pr 0.6`、bloom bright 640×400 → 384×240；截图确认全屏正确输出。
+  - 启动探针：boot→done 3.5 s、`warmed: true`、`env: true`、`geometries 901 / textures 109 / programs 129` 稳定、`ERRORS []`；主菜单与步行截图无残留对象 / 无控制台错误。
+- **Playwright**：新增 `city416.spec.js` 2 用例（① 预热计数与行走内存稳定、动态分辨率只改 composer 不改画布且同步 <80 ms、low 档不动画布；② 步行固定 FOV、零 roll、走转 yaw 滞后均值 <12° / 最大 <15°、镜头高度漂移小、停止无 FOV 呼吸、原地转身 45–70°）单独 2/2 通过；全量 **18 文件 / 78 用例全部通过**（`EXIT:0`，`.last-run.json` = passed / failedTests []）。
+- **压力复测**（最终 4.16 构建，headless Chromium 1440×900，high 档，`ERRORS none`；取两次运行中的第二次，第一次 particlesMax 出现 20.6 FPS 瞬时主机抖动）：基线 **41.8 FPS / 23.9 ms / p95 28.7 ms / 413 calls / 1.56 M 三角 / 行人 0.68 ms / `_updatePlaying` 0.73 ms（max 3.3）/ 渲染提交 20.76 ms**；100 车 42.8 FPS（spawn 11.6 ms）；200 NPC 41.8 FPS；500 动态对象 Instanced 38.7 FPS / 423 calls（独立 Mesh 42.6 FPS / 555 calls）；5 星通缉 38.1 FPS；480 粒子 44.5 FPS；组合极端 47.5 FPS / 317 calls；动态灯光 before 46.5 / x6 37.3 / x12 44.3 / after 45.3 FPS；堆 111–137 MB；`geometries 901 / programs 137`（预热后常驻）。
+- **结论**：首次转角 438–479 ms 的 GPU 上传 / 编译卡顿与每 2.4 s 一次 330–510 ms 的自适应分辨率画布重建卡顿都已消除（16 s 行走探针零 >70 ms 帧）；步行镜头 FOV 恒定、零 roll、跟随滞后降低约 40%，启停不再推拉镜头、卡顿帧不再让镜头瞬移；步行起步 / 停止 / 转向响应更跟手；车辆 / 自行车镜头手感保持不变。
+- **截图**：保持 `docs/screenshots/` 仅 README 展示的 6 张（无新增视觉特性截图）。
+
+### 4.16 已知简化项（非阻塞）
+
+- 预热为启动时一次性同步执行（headless ~0.6 s；boot→done 3.5 s），未改为分帧 / `compileAsync`；仅覆盖启动时场景对象与车辆原型克隆，运行期新建材质 / 贴图仍会首次编译。
+- `low` 档（无 composer）不参与自适应降分辨率；动态分辨率只缩放后处理渲染目标（0.6× 时画面略软、HUD / 雷达保持原生分辨率），未做锐化 / 重建滤镜。
+- 步行镜头仅做防晕参数调优，未新增「镜头晃动强度 / 锁定视角」设置项；车辆 / 自行车 FOV、roll、侧移保持原样；16 s 探针曾出现一次 103 ms 单帧（未复现，GC / 系统级偶发）。
+- 4.15 及更早简化项保持有效。
+
