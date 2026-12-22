@@ -46,8 +46,11 @@ export class Environment {
       midColor: { value: new THREE.Color(0x7ecbff) },
       horizonColor: { value: new THREE.Color(0xdff4ff) },
       bottomColor: { value: new THREE.Color(0xc8e8f2) },
+      hazeColor: { value: new THREE.Color(0xfff0d6) },
       sunColor: { value: new THREE.Color(0xfff4d2) },
       sunDir: { value: SUN_DIRECTION.clone() },
+      uNight: { value: 0 },
+      uCloud: { value: 0.2 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms,
@@ -67,26 +70,56 @@ export class Environment {
         uniform vec3 midColor;
         uniform vec3 horizonColor;
         uniform vec3 bottomColor;
+        uniform vec3 hazeColor;
         uniform vec3 sunColor;
         uniform vec3 sunDir;
+        uniform float uNight;
+        uniform float uCloud;
         varying vec3 vDir;
         void main() {
           vec3 d = normalize(vDir);
           float h = d.y;
-          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.22, h));
-          col = mix(col, topColor, smoothstep(0.18, 0.72, h));
-          col = mix(col, bottomColor, smoothstep(0.0, -0.28, h));
+          float hz = max(h, 0.0);
+          // three-stop vertical gradient (horizon → mid → zenith)
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.2, hz));
+          col = mix(col, topColor, smoothstep(0.12, 0.68, hz));
+          // thin atmospheric haze band hugging the horizon, strongest toward the sun
+          vec2 dxz = normalize(d.xz + vec2(1e-4));
+          vec2 sxz = normalize(sunDir.xz + vec2(1e-4));
+          float sunSide = pow(max(dot(dxz, sxz), 0.0), 3.0);
+          float hazeBand = exp(-abs(h) * 22.0);
+          col = mix(col, hazeColor, hazeBand * (0.10 + 0.40 * sunSide) * (1.0 - uCloud * 0.45));
+          col = mix(col, bottomColor, smoothstep(0.0, -0.26, h));
+          // sun disc + layered corona / atmospheric scatter (moon mesh takes over at night)
           float sd = max(dot(d, sunDir), 0.0);
-          float disc = smoothstep(0.9975, 0.9990, sd);
-          float glow = pow(sd, 14.0) * 0.28 + pow(sd, 3.0) * 0.10;
-          col += sunColor * (disc * 1.1 + glow);
+          float sunVis = (1.0 - uCloud * 0.5) * (1.0 - uNight * 0.9);
+          float disc = smoothstep(0.99935, 0.99968, sd);
+          float corona = pow(sd, 160.0);
+          float glow1 = pow(sd, 18.0);
+          float glow2 = pow(sd, 3.2);
+          col += sunColor * sunVis * (disc * 1.3 + corona * 0.55 + glow1 * 0.26 + glow2 * 0.11);
+          // faint Milky-Way band (matched to the star field's band axis in SkySystem)
+          float night = uNight * (1.0 - uCloud * 0.85);
+          if (night > 0.001) {
+            float bd = dot(d, normalize(vec3(0.42, 0.62, -0.66)));
+            float band = exp(-bd * bd / 0.032);
+            float lane = exp(-bd * bd / 0.0022);
+            float n1 = sin(d.x * 7.0 + d.z * 5.0) * sin(d.y * 6.0 - d.x * 3.0);
+            float n2 = sin(d.x * 15.0 - d.y * 9.0 + 1.7) * sin(d.z * 13.0 + d.y * 4.0);
+            float mw = max(band * (0.55 + 0.35 * n1 + 0.22 * n2) - lane * 0.3, 0.0);
+            vec3 mwCol = mix(vec3(0.28, 0.40, 0.85), vec3(0.78, 0.66, 0.96), 0.4 + 0.3 * n1);
+            col += mwCol * mw * 0.17 * night * smoothstep(-0.02, 0.22, h);
+          }
+          // tiny dither to hide 8-bit banding on the smooth gradient
+          float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+          col += dither * (1.5 / 255.0);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
     });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 20), mat);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1900, 40, 22), mat);
     dome.name = 'SkyDome';
     dome.renderOrder = -10;
     dome.frustumCulled = false;
@@ -112,9 +145,13 @@ export class Environment {
     this.group.add(ground);
 
     // Tidier mown lawn between the city blocks and the ring boulevard.
+    // Reuses the grass canvas (cloned texture, shared image → no extra texture memory).
+    const lawnTex = grass.clone();
+    lawnTex.repeat.set(14, 14);
+    lawnTex.needsUpdate = true;
     const outerGrass = new THREE.Mesh(
       new THREE.RingGeometry(116.5, 159.2, 128, 1),
-      new THREE.MeshStandardMaterial({ color: 0x8fce6c, roughness: 1 }),
+      new THREE.MeshStandardMaterial({ map: lawnTex, color: 0xd6ecc4, roughness: 1 }),
     );
     outerGrass.rotation.x = -Math.PI / 2;
     outerGrass.position.y = -0.05;
@@ -140,9 +177,32 @@ export class Environment {
       const rx = 70 + rng() * 60;
       const ry = 18 + rng() * 20;
       const rz = 52 + rng() * 44;
+      // 4.14: keep the eastern bay / beach horizon open — no land hills sitting in the sea
+      if (Math.cos(a) * r > 110) continue;
       batch.add(dome, mats[i % mats.length], {
         pos: [Math.cos(a) * r, -2.5, -Math.sin(a) * r],
         rot: [0, -a + rng() * 0.8, 0],
+        scale: [rx, ry, rz],
+      });
+    }
+    // Lower foreground ridges (reuse the same teal materials → no extra draw calls)
+    // that layer between the city ring and the far hills for depth. The eastern
+    // sector (beach / harbor / open bay) is left clear so the sea horizon stays open.
+    const ridges = 14;
+    for (let i = 0; i < ridges; i++) {
+      const a = (i / ridges) * TAU + rng() * 0.22 + 0.1;
+      const r = 400 + rng() * 70;
+      const rx = 48 + rng() * 40;
+      const ry = 8 + rng() * 10;
+      const rz = 38 + rng() * 26;
+      const yaw = -a + rng() * 0.7;
+      const px = Math.cos(a) * r;
+      const na = Math.atan2(Math.sin(a), Math.cos(a));
+      // Keep the whole east / harbour / beach sector and open bay clear of near ridges.
+      if (px > 110 || (na > -1.15 && na < 0.75)) continue;
+      batch.add(dome, mats[(i + 1) % mats.length], {
+        pos: [px, -2.2, -Math.sin(a) * r],
+        rot: [0, yaw, 0],
         scale: [rx, ry, rz],
       });
     }
@@ -167,6 +227,7 @@ export class Environment {
       const rad = 88 + rng() * 78;
       const px = Math.cos(a) * r;
       const pz = -Math.sin(a) * r;
+      if (px > 110) continue; // open sea horizon on the east side
       batch.add(peakGeo, rockMats[i % rockMats.length], {
         pos: [px, -4, pz],
         rot: [0, rng() * TAU, 0],
@@ -178,7 +239,7 @@ export class Environment {
         rot: [0, rng() * TAU, 0],
         scale: [rad * 0.34, h * 0.34, rad * 0.34 * (0.8 + rng() * 0.2)],
       });
-      if (i % 3 === 0) {
+      if (i % 3 === 0 && Math.cos(a + 0.09) * (r + 95) <= 110) {
         const a2 = a + 0.09;
         const r2 = r + 95;
         const h2 = 70 + rng() * 70;
@@ -204,24 +265,45 @@ export class Environment {
       transparent: true,
       opacity: 0.94,
       fog: false,
+      vertexColors: true,
     });
     this.cloudMaterial = mat;
-    const sphere = new THREE.SphereGeometry(1, 9, 6);
+    // One shared unit-sphere template; each cloud is merged into a single mesh and
+    // gets baked per-vertex shading (bright tops, cool dimmer undersides) for volume.
+    const sphere = new THREE.SphereGeometry(1, 9, 6).toNonIndexed();
+    const dummy = new THREE.Object3D();
     for (let i = 0; i < count; i++) {
-      const batch = new GeometryBatch();
-      const puffs = 4 + Math.floor(rng() * 3);
+      const parts = [];
+      const puffs = 5 + Math.floor(rng() * 3);
+      const center = Math.floor(puffs / 2);
       for (let p = 0; p < puffs; p++) {
-        const px = (p - (puffs - 1) / 2) * 4.2 + (rng() - 0.5) * 1.8;
-        const py = (rng() - 0.5) * 1.6 + (p === Math.floor(puffs / 2) ? 1.4 : 0);
+        const isCenter = p === center;
+        const px = (p - (puffs - 1) / 2) * 3.9 + (rng() - 0.5) * 1.8;
+        const py = (rng() - 0.5) * 1.5 + (isCenter ? 1.7 : 0.1);
         const pz = (rng() - 0.5) * 3.2;
-        const s = 2.8 + rng() * 2.4 + (p === Math.floor(puffs / 2) ? 1.4 : 0);
-        batch.add(sphere, mat, {
-          pos: [px, py, pz],
-          scale: [s * 1.25, s * 0.72, s],
-          rot: [rng() * 0.4, rng() * TAU, rng() * 0.3],
-        });
+        const s = 2.8 + rng() * 2.2 + (isCenter ? 1.6 : 0);
+        const g = sphere.clone();
+        const posAttr = g.attributes.position;
+        const colArr = new Float32Array(posAttr.count * 3);
+        const sideTint = isCenter ? 1.0 : 0.93;
+        for (let v = 0; v < posAttr.count; v++) {
+          const t = Math.max(0, Math.min(1, 0.5 + posAttr.getY(v) * 0.55));
+          colArr[v * 3] = (0.80 + 0.20 * t) * sideTint;
+          colArr[v * 3 + 1] = (0.85 + 0.15 * t) * sideTint;
+          colArr[v * 3 + 2] = (0.94 + 0.06 * t) * sideTint;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+        dummy.position.set(px, py, pz);
+        dummy.rotation.set(rng() * 0.4, rng() * TAU, rng() * 0.3);
+        dummy.scale.set(s * 1.25, s * 0.72, s);
+        dummy.updateMatrix();
+        g.applyMatrix4(dummy.matrix);
+        parts.push(g);
       }
-      const cloud = batch.build({ castShadow: false, receiveShadow: false, name: 'Cloud' });
+      const geo = mergeGeometries(parts, false);
+      geo.computeBoundingSphere();
+      const cloud = new THREE.Mesh(geo, mat);
+      cloud.name = 'Cloud';
       const angle = (i / count) * TAU + rng() * 0.5;
       const radius = 70 + rng() * 170;
       const y = 40 + rng() * 24;
@@ -297,15 +379,25 @@ export class Environment {
 
   _buildGulls() {
     this.gulls = [];
-    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+    // Vertex colours let the single shared material paint white bodies and grey wingtips
+    // (merged into each wing geometry — still 3 meshes per gull, no extra draw calls).
+    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, vertexColors: true });
+    const paint = (geo, r, g, b) => {
+      const n = geo.attributes.position.count;
+      const arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = r; arr[i * 3 + 1] = g; arr[i * 3 + 2] = b; }
+      geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      return geo;
+    };
     const bodyGeo = new THREE.SphereGeometry(0.14, 8, 6);
     bodyGeo.scale(0.8, 0.8, 2.1);
-    // One merged wing shape (inner wing + grey tip as a single geometry)
-    const wingGeo = new THREE.BufferGeometry();
-    const wingMain = new THREE.BoxGeometry(0.95, 0.035, 0.32).translate(0.475, 0, 0);
-    const wingTip = new THREE.BoxGeometry(0.3, 0.03, 0.22).translate(1.08, 0, 0);
-    const mergedWing = mergeGeometries([wingMain.toNonIndexed(), wingTip.toNonIndexed()], false);
-    wingGeo.copy(mergedWing);
+    paint(bodyGeo, 0.99, 0.985, 0.97);
+    // One merged wing shape (white inner wing + grey-blue tip with a dark trailing edge)
+    const wingMain = new THREE.BoxGeometry(0.95, 0.035, 0.32).translate(0.475, 0, 0).toNonIndexed();
+    const wingTip = new THREE.BoxGeometry(0.3, 0.03, 0.22).translate(1.08, 0, 0).toNonIndexed();
+    paint(wingMain, 0.96, 0.965, 0.97);
+    paint(wingTip, 0.62, 0.69, 0.79);
+    const wingGeo = mergeGeometries([wingMain, wingTip], false);
     for (let i = 0; i < 4; i++) {
       const gull = new THREE.Group();
       const body = new THREE.Mesh(bodyGeo, white);
@@ -339,58 +431,57 @@ export class Environment {
     const white = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.55, metalness: 0.15 });
     const blue = new THREE.MeshStandardMaterial({ color: 0x2f6fd0, roughness: 0.5, metalness: 0.2 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.6 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1b2a3c, roughness: 0.15, metalness: 0.6 });
+    // Collect every static part per material, then merge → 4 draw calls instead of ~22.
+    const buckets = new Map();
+    const dummy = new THREE.Object3D();
+    const addPart = (geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]) => {
+      const p = geo.index ? geo.toNonIndexed() : geo.clone();
+      for (const name of Object.keys(p.attributes)) {
+        if (name !== 'position' && name !== 'normal' && name !== 'uv') p.deleteAttribute(name);
+      }
+      dummy.position.set(pos[0], pos[1], pos[2]);
+      dummy.rotation.set(rot[0], rot[1], rot[2]);
+      dummy.scale.set(scale[0], scale[1], scale[2]);
+      dummy.updateMatrix();
+      p.applyMatrix4(dummy.matrix);
+      let list = buckets.get(mat);
+      if (!list) buckets.set(mat, (list = []));
+      list.push(p);
+    };
     // Fuselage (along z, nose toward -z)
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.35, 17, 12, 1), white);
-    body.rotation.x = Math.PI / 2;
-    g.add(body);
-    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.57, 1.42, 12, 12, 1, true), blue);
-    stripe.rotation.x = Math.PI / 2;
-    stripe.scale.set(1.002, 1, 0.34);
-    stripe.position.set(0, -0.25, 0.4);
-    g.add(stripe);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 8), white);
-    nose.scale.set(1, 0.92, 1.7);
-    nose.position.z = -8.4;
-    g.add(nose);
-    const tailCone = new THREE.Mesh(new THREE.ConeGeometry(1.35, 5, 10), white);
-    tailCone.rotation.x = Math.PI / 2;
-    tailCone.scale.set(1, 0.85, 1);
-    tailCone.position.z = 10.8;
-    g.add(tailCone);
+    addPart(new THREE.CylinderGeometry(1.55, 1.35, 17, 12, 1), white, [0, 0, 0], [Math.PI / 2, 0, 0]);
+    addPart(new THREE.CylinderGeometry(1.57, 1.42, 12, 12, 1, true), blue, [0, -0.25, 0.4], [Math.PI / 2, 0, 0], [1.002, 1, 0.34]);
+    addPart(new THREE.SphereGeometry(1.5, 12, 8), white, [0, 0, -8.4], [0, 0, 0], [1, 0.92, 1.7]);
+    addPart(new THREE.ConeGeometry(1.35, 5, 10), white, [0, 0, 10.8], [Math.PI / 2, 0, 0], [1, 0.85, 1]);
     // Wings + tailplane + fins
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(30, 0.32, 4.6), white);
-    wing.position.set(0, -0.35, -0.6);
-    g.add(wing);
-    const wingTipL = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.36, 3.0), blue);
-    wingTipL.position.set(14.6, -0.25, -0.2); wingTipL.rotation.y = -0.22;
-    const wingTipR = wingTipL.clone(); wingTipR.position.x = -14.6; wingTipR.rotation.y = 0.22;
-    g.add(wingTipL, wingTipR);
-    const tailplane = new THREE.Mesh(new THREE.BoxGeometry(11, 0.26, 2.6), white);
-    tailplane.position.set(0, 0.25, 10.0);
-    g.add(tailplane);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.34, 5.6, 3.4), blue);
-    fin.position.set(0, 3.0, 9.6); fin.rotation.x = -0.28;
-    g.add(fin);
+    addPart(new THREE.BoxGeometry(30, 0.32, 4.6), white, [0, -0.35, -0.6]);
+    addPart(new THREE.BoxGeometry(1.6, 0.36, 3.0), blue, [14.6, -0.25, -0.2], [0, -0.22, 0]);
+    addPart(new THREE.BoxGeometry(1.6, 0.36, 3.0), blue, [-14.6, -0.25, -0.2], [0, 0.22, 0]);
+    addPart(new THREE.BoxGeometry(11, 0.26, 2.6), white, [0, 0.25, 10.0]);
+    addPart(new THREE.BoxGeometry(0.34, 5.6, 3.4), blue, [0, 3.0, 9.6], [-0.28, 0, 0]);
     for (const sx of [-5.2, 5.2]) {
-      const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.7, 3.6, 10), dark);
-      eng.rotation.x = Math.PI / 2; eng.position.set(sx, -0.95, 1.2);
-      g.add(eng);
-      const cowl = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.5, 10), white);
-      cowl.rotation.x = Math.PI / 2; cowl.position.set(sx, -0.95, -0.45);
-      g.add(cowl);
+      addPart(new THREE.CylinderGeometry(0.85, 0.7, 3.6, 10), dark, [sx, -0.95, 1.2], [Math.PI / 2, 0, 0]);
+      addPart(new THREE.CylinderGeometry(0.98, 0.98, 0.5, 10), white, [sx, -0.95, -0.45], [Math.PI / 2, 0, 0]);
     }
     // Cockpit glass + lit cabin windows (HDR so they catch bloom at night)
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 1.2), new THREE.MeshStandardMaterial({ color: 0x1b2a3c, roughness: 0.15, metalness: 0.6 }));
-    glass.position.set(0, 0.85, -7.8); glass.rotation.x = 0.25;
-    g.add(glass);
-    const navL = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 5), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2a2a).multiplyScalar(3.2) }));
+    addPart(new THREE.BoxGeometry(1.7, 0.55, 1.2), glassMat, [0, 0.85, -7.8], [0.25, 0, 0]);
+    for (const [mat, list] of buckets) {
+      const merged = mergeGeometries(list, false);
+      if (!merged) continue;
+      merged.computeBoundingSphere();
+      g.add(new THREE.Mesh(merged, mat));
+    }
+    const navGeo = new THREE.SphereGeometry(0.32, 6, 5);
+    const navL = new THREE.Mesh(navGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2a2a).multiplyScalar(3.2) }));
     navL.position.set(-15.2, -0.2, 0.2);
-    const navR = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 5), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x2aff6a).multiplyScalar(3.2) }));
+    const navR = new THREE.Mesh(navGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0x2aff6a).multiplyScalar(3.2) }));
     navR.position.set(15.2, -0.2, 0.2);
     const strobeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(3.6) });
-    const strobT = new THREE.Mesh(new THREE.SphereGeometry(0.3, 6, 5), strobeMat);
+    const strobeGeo = new THREE.SphereGeometry(0.3, 6, 5);
+    const strobT = new THREE.Mesh(strobeGeo, strobeMat);
     strobT.position.set(0, 5.8, 10.4); // tail fin top
-    const strobeB = new THREE.Mesh(new THREE.SphereGeometry(0.3, 6, 5), strobeMat);
+    const strobeB = new THREE.Mesh(strobeGeo, strobeMat);
     strobeB.position.set(0, -1.5, 0.5); // belly beacon
     g.add(navL, navR, strobT, strobeB);
     g.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });

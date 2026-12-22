@@ -34,7 +34,11 @@ test.describe('Pelican City Ride 4.13 — weekly stunt challenge, police scatter
       g.player.mode = 'foot'; g.player.inside = null; g.player.ride = null; g.player.sitting = false;
       g.player.x = 295.6; g.player.z = 234.2; g.player.groundY = 0.12; g.player.attackCooldown = 0;
       g.player.attackCooldown = 0;
-      await sleep(120);
+      // let the periodic landmark/visit flush (every 0.3 s) award the beach discovery bonus first,
+      // then reset coins so the fee / prize deltas below are not shifted by the +40 achievement reward
+      await sleep(600);
+      g.economy.data.coins = 100; g.economy.save();
+      await sleep(80);
       const coinsBefore = g.economy.coins;
       const startOk = g.startRingToss({ x: 295.6, z: 234.2, price: 6 });
       await sleep(70);

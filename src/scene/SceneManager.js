@@ -29,7 +29,7 @@ export const QUALITY_PRESETS = {
     halos: false, lightPools: true, envIntensity: 0.42, label: '均衡',
   },
   high: {
-    pixelRatioCap: 2.0, shadows: true, shadowSize: 2048, shadowEvery: 1, antialias: true,
+    pixelRatioCap: 2.0, shadows: true, shadowSize: 2048, shadowEvery: 2, antialias: true,
     post: 'high', particles: 480, rain: 1100, clouds: 10, cloudShadows: true, envInterval: 2.4,
     halos: true, lightPools: true, envIntensity: 0.5, label: '精致',
   },
@@ -74,12 +74,24 @@ export class SceneManager {
     this.camera = new THREE.PerspectiveCamera(56, 1, 0.15, 3200);
     this.camera.position.set(0, 14, 34);
 
-    this.width = window.innerWidth;
-    this.height = window.innerHeight;
+    this.width = Math.max(1, Math.round(window.innerWidth || 1));
+    this.height = Math.max(1, Math.round(window.innerHeight || 1));
+    this._dynamicScale = 1;
     this.pixelRatio = 1;
+    this._appliedPR = 0;
+    this._appliedW = 0;
+    this._appliedH = 0;
     this._frameIndex = 0;
+    this._shadowDirty = true;
     this.frameInfo = { calls: 0, triangles: 0, points: 0, lines: 0 };
-    this.post = new PostFX(this.renderer, this.scene, this.camera, { quality: this.quality });
+    // Hand the real initial size/ratio to PostFX so the first build already allocates
+    // full-size bloom/AA targets (no tiny placeholder targets before the first resize).
+    this.post = new PostFX(this.renderer, this.scene, this.camera, {
+      quality: this.quality,
+      width: this.width,
+      height: this.height,
+      pixelRatio: this._computePixelRatio(),
+    });
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
     window.addEventListener('orientationchange', this._onResize);
@@ -97,32 +109,55 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = this.preset.shadows;
     if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = this.preset.envIntensity;
     this._frameIndex = 0;
-    this.post?.setQuality(quality);
+    this._shadowDirty = true;
+    // Update the pixel ratio / stored post size first so the rebuilt pass chain is
+    // created directly at the new resolution (never rebuilt twice).
     this._applyPixelRatio();
+    this.post?.setQuality(quality);
     return true;
   }
 
-  _applyPixelRatio() {
+  _computePixelRatio() {
     const dpr = window.devicePixelRatio || 1;
-    // Reduce resolution automatically when frame rate is poor on large screens.
-    const cap = this.preset.pixelRatioCap * (this._dynamicScale || 1);
-    this.pixelRatio = Math.max(0.6, Math.min(dpr, cap));
-    this.renderer.setPixelRatio(this.pixelRatio);
+    // Apply the tier ceiling first (low ≤ 1.0, medium ≤ 1.25, high/ultra ≤ 2.0), then
+    // the dynamic-resolution multiplier. Multiplying afterwards means adaptive scaling
+    // also lowers resolution on 1× displays, where min(dpr, cap) alone never drops.
+    const base = Math.min(dpr, this.preset.pixelRatioCap);
+    const pr = Math.max(0.6, base * (this._dynamicScale || 1));
+    // Quantise (1/100 steps) so fractional DPRs don't cause aimless sub-pixel resizes.
+    return Math.round(pr * 100) / 100;
+  }
+
+  _applyPixelRatio(force = false) {
+    const pr = this._computePixelRatio();
+    if (!force && pr === this._appliedPR && this.width === this._appliedW && this.height === this._appliedH) return;
+    this._appliedPR = pr;
+    this._appliedW = this.width;
+    this._appliedH = this.height;
+    this.pixelRatio = pr;
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(this.width, this.height, false);
-    this.post?.setSize(this.width, this.height, this.pixelRatio);
+    this.post?.setSize(this.width, this.height, pr);
   }
 
   /** Dynamically lower the render resolution if the device is struggling. */
   setDynamicScale(scale) {
-    const next = Math.max(0.6, Math.min(1, scale));
-    if (Math.abs(next - (this._dynamicScale || 1)) < 0.06) return;
+    const s = Number.isFinite(scale) ? scale : 1;
+    // Clamp 0.6..1 and snap to 1/50 steps: avoids micro-resizes / thrash between
+    // nearly identical scale requests while keeping the existing 0.6 floor.
+    const next = Math.max(0.6, Math.min(1, Math.round(s * 50) / 50));
+    if (Math.abs(next - (this._dynamicScale || 1)) < 0.02) return;
     this._dynamicScale = next;
     this._applyPixelRatio();
   }
 
   resize() {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const w = Math.max(1, Math.round(window.innerWidth || 1));
+    const h = Math.max(1, Math.round(window.innerHeight || 1));
+    const pr = this._computePixelRatio();
+    // Skip redundant work (ResizeObserver + resize events often fire together, and
+    // DPR-only changes keep w/h identical).
+    if (w === this.width && h === this.height && pr === this._appliedPR && w === this._appliedW && h === this._appliedH) return;
     this.width = w;
     this.height = h;
     this.camera.aspect = w / h;
@@ -138,9 +173,15 @@ export class SceneManager {
     const p = this.preset;
     this._frameIndex++;
     this.renderer.info.reset();
-    // Shadow map refresh cadence (low: every 3rd frame, medium: every 2nd, high/ultra: every frame)
+    // Shadow map refresh cadence (low: every 3rd frame, medium/high: every 2nd,
+    // ultra: every frame). The first frame after construction / a quality switch is
+    // always refreshed so shadows are never stale for more than one frame.
     if (p.shadows) {
-      this.renderer.shadowMap.needsUpdate = p.shadowEvery <= 1 || (this._frameIndex % p.shadowEvery) === 0;
+      const every = p.shadowEvery || 1;
+      this.renderer.shadowMap.needsUpdate = this._shadowDirty || every <= 1 || (this._frameIndex % every) === 1;
+      this._shadowDirty = false;
+    } else {
+      this.renderer.shadowMap.needsUpdate = false;
     }
     if (this.post) this.post.render(dt);
     else this.renderer.render(this.scene, this.camera);

@@ -65,7 +65,11 @@ test.describe('Pelican City Ride 4.8 — slingshot, held weapon props, three-sit
       g.player.mode = 'foot'; g.player.x = 0; g.player.z = 0; g.player.yaw = 0; g.player.attackCooldown = 0;
       g.tryAttack(); await sleep(40);
       const midShots = g.shots.length;
-      await sleep(1000);
+      // wait for the 20 m / 26 m/s flight to expire by polling (dt is clamped on frame hitches, so a
+      // fixed wall-clock sleep can land before the simulation has advanced the full 0.77 s)
+      const expireT0 = performance.now();
+      while (g.shots.length > 0 && performance.now() - expireT0 < 3000) await sleep(30);
+      await sleep(80);
       out.expire = { midShots, shots: g.shots.length, visibleMeshes: g._shotMeshes.filter((m) => m.visible).length };
       return out;
     });

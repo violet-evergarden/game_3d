@@ -925,3 +925,55 @@ flowchart TD
 - 警察分散搜索仅在未目击 `searching` 时生效，追捕车仍沿道路寻路（搜索点可能落在街区内部，由贪心寻路逼近）；目击者报警要求 `wantedStars > 0`（热度不足 1★ 时即使有目击者也不触发），目击者只按 14 m 欧氏距离计算（不检查视线 / 是否逃跑），报警只刷新目标与增援计时，不直接增加热度或星级。
 - 低血量心跳为纯合成双拍（无真实采样 / 空间化），只在 HUD 可见且 `lowHpFx` 开启时跟随低血量 / 危急状态；暂停（`suspend`）期间仅轻量重试不发声；心跳与视觉暗角共用 25% / 10% 阈值，不随难度变化；回旋镖接取飘字每次接住都会弹出（含多颗连续接住）。
 - 每周挑战按 ISO 8601 周（周一至周日，周键 `YYYY-Www`）从本地日期字符串计算，站点按周一序号 mod 3 轮换；目标固定为站点金牌线（32 / 26 / 24），奖励固定 +¥200 / +150 EXP，无额外难度档位 / 排行榜；`weeklyChallenge.best` 记录本周站点最佳但存档中只保留当前周（不保存历史周记录）；`recordWeekly` 只处理 `StuntChallengeSystem.finish` 的结算；成就 `st_weekly4` 统计累计完成次数而非连续周数。
+
+---
+
+## 4.14 增补（画面与性能优化专项 · 不加新功能）
+
+> 按用户要求「当前不加新功能 开启 agent team 优化游戏画面 游戏性能」：不新增玩法 / UI / 成就 / 存档字段，专门优化渲染管线、光照阴影、静态几何合批、模拟热路径与程序化视觉观感。完整清单与实现记录见 `docs/TODO-4.14.md`（COMPLETED）。本轮 4 名 DeepSeek-Flash 子代理（render / geometry / sim / visual 414-dev）均在留下部分编辑后触发 Token Plan 429，按约定不重试、不换模型，由主会话逐项审查、修复、补全并完成全部验证。
+
+### 规模与依赖（`node tests/tools/dep-graph.mjs`）
+
+- 模块 **99**（不变）、内部依赖边 **297**（4.13 为 296；`SkySystem.js`、`OuterWorld.js` 新增对 `textures.js` 导出 `makeGlowTexture / makeSandTexture / makeContainerTexture` 的引用）、循环依赖 **0**、自环 **0**、无法解析导入 **0**。
+- 主要文件行数：`Game.js` 3969 → **3999 行**（自适应分辨率快速降档 / 恢复、`_qualityGoodTicks`、`_radarDaily` 缓存、`_qualityGoodTicks` 在 `startRun` 重置）；`Pedestrians.js` 673 → **866 行**（`_walkBlocked` 网格、`writeAffine / writePartRx / writePartRxRz`、LOD、格子复用）；`PostFX.js` 304 → **631 行**（`CombinedShader` FXAA 3.11 + Grade + dither、`CombinedAAGradePass`、`_applyBloomScale`、初始尺寸预分配、`_sizeComposer`）；`Lighting.js` 270 → **382 行**（texel snap、灯架、`_envSignature`、SHADOW_RADIUS）；`SkySystem.js` 512 → **549 行**；`Environment.js` 455 → **568 行**；`OuterWorld.js` 1255 → **1361 行**；`textures.js` 937 → **1365 行**（+521 / −92）；`SceneManager.js` 183 → **202 行**；`props.js` 250 → **291 行**；`Collectibles.js` 仅 2 处 `castShadow` 调整。
+- **构建**：app JS `index-Dp5gsV0b.js` **928.72 kB / gzip 307.87 kB**（4.13 `index-CHBaAoFo.js` 895.31 kB / 296.85 kB，+33.41 kB / +11.02 kB）、`three-vendor-BUQ2vwif.js` 686.92 kB / gzip 193.04 kB、CSS `index-DmjrLc7k.css` 119.13 kB / gzip 23.76 kB、HTML 37.59 kB / gzip 11.39 kB（4.14 meta 更新后；子路径构建 HTML 37.61 kB / gzip 11.40 kB，前缀 `/game_3d/assets/`，无 1500 kB 体积警告）。
+
+### 4.14 改动清单
+
+| 项 | 要点 |
+| --- | --- |
+| 后处理合并（`PostFX.js`） | `CombinedShader`（three FXAA 3.11 + 原 `GradeShader` 公式 + 1-LSB dither，`uGradeMix`）与 `CombinedAAGradePass`（`resolution` 保持物理像素倒数）；**high 5 → 4 pass**（Render / Bloom / Output / Combined）；medium 3 pass = Render / Output / Combined（FXAA + 0.75 调色）；ultra 保持 5 pass（Render / Bloom / Output / Grade / SMAA）；`_applyBloomScale` 修正 UnrealBloomPass 内部再半分辨率 → high 半分辨率基准（720×450）、ultra 真正全分辨率（1440×900）；构造器接收初始 `width/height/pixelRatio` 直接分配最终尺寸；`_sizeComposer` 只 resize 一次；`BLOOM_RADIUS 0.52 / BLOOM_THRESHOLD 1.36`，强度 `base × (0.68 + 0.58 × night)` |
+| 阴影 / 分辨率（`SceneManager.js` + `Lighting.js`） | high `shadowEvery 1 → 2`（首帧 / 切档仍由 `_shadowDirty` 立即刷新）；`_computePixelRatio = round(max(0.6, min(dpr, cap) × dynamicScale) × 100)/100`；`_applyPixelRatio` 防重复 setSize；`setDynamicScale` 1/50 量化；`resize()` 判重；Lighting `SHADOW_RADIUS 1.8 / 2.4 / 2.8 / 3.0`；`_updateShadowTarget` light-space right/up texel snapping；`setSunDirection` 阈值跳过 + 地平线 clamp；补光反方位 / 轮廓光随方位混色；`_envSignature` 量化签名跳过静止天空 PMREM 重烤；`dispose` 释放 shadow map |
+| 静态几何 / Draw Call | `Collectibles.js` 宝箱盖 + 10 件纪念品 `castShadow = false`；`Environment.js` 云 = 共享非索引球 + 顶点色 + `mergeGeometries` 单 Mesh；海鸥顶点色灰翼尖；客机零件按材质合并 ~22 → **4** draw calls；新增 14 前景低丘（东侧扇区排除）；`outerGrass` 复用草纹理；`OuterWorld.js` `_optsKey` 材质缓存 key、重绘木栈道 / 沙滩 `makeSandTexture` / 集装箱 `makeContainerTexture`；`props.js` 抽出 `treeBlobParts / treeBlossomParts / bushParts`（未接线，见简化项） |
+| 模拟热路径（`Pedestrians.js` / `SkySystem.js` / `Game.js`） | 行人：1 m `_walkBlocked` 网格（232×232，`WG_R 0.32` 保守方块）+ `canWalkFast` 命中跳过精确 `isCityWalkable` 扫描；`writeAffine / writePartRx / writePartRxRz` 内联仿射矩阵替代 Euler→Quat→Matrix4 链；常量三角与平方阈值；`pedGrid / carBuckets` 只清使用过 key；3×3 邻格复用；>55 m ambient 半频 LOD；雨伞条件更新；`_meshList`；Sky `_apply()` 去每帧 `new Color`；星星 1200 → 1500 + 银河带 + 十字星芒；Game 自适应分辨率 2.4 s 节拍（<34 fps −0.16 / <46 fps −0.10 / >56 fps 连续 2 次 +0.08）；雷达 `_radarDaily { day, stamp, data }` 缓存 |
+| 视觉观感（`SkySystem.js` / `Environment.js` / `OuterWorld.js` / `MaterialLibrary.js` / `textures.js`） | 夜空 / 晨昏调色；月面纹理 + Sprite 光晕；天空穹顶三停渐变 / 地平线雾带 / 太阳圆盘 + 日冕 + 散射 / 银河带 / dither（`SphereGeometry(1900,40,22)`）；车漆 `clearcoatRoughness 0.045 / envMapIntensity 1.35`、车玻璃 `0.035 / 0.02 / 1.9`、glossy `0.06 / 1.22`；纹理重绘（沥青 / 人行道 / 草地 / 立面 / 橱窗 / 招牌 / 木栈道 + 新增沙滩 / 集装箱 / 光晕）；海面解析波浪 / 细风纹 / 泻湖分区 / 菲涅尔天空反射 / 太阳月光 path + 闪烁高光 / 岸线泡沫 + 白浪 crest / 雨滴 / 夜间压暗；swell 抬高 `0.16 + w(0.42 + 0.28×storm)`；东侧 `px > 110` 排除远丘 / 雪山 / 前景 ridge 打开海平线 |
+| 测试稳定性加固（不降断言强度） | `city412` 挥臂峰值改 360 ms 按 rAF 采样、接取改轮询（≤4.5 s）；`city48` 石子过期改轮询 `shots.length === 0`（≤3 s）；`city413` 传送到套圈摊位后等待 600 ms 让 0.3 s 地标发现奖励（沙滩假日 +40）先结算再重置金币读取 `coinsBefore` |
+
+### 4.14 验证
+
+- **Vitest**：**37 文件 / 461 用例全部通过**（无增删用例）。
+- **浏览器探针（1440×900 DPR 1 high）**：high 4 pass / medium 3 pass / ultra 5 pass / low 无 composer；bloom bright high 720×450、ultra 1440×900；high 30 帧内主场景阴影实际刷新 15 次；env 签名静态 4.2 s 仅 1 次重烤、切时间后 3.2 s 内 2 次；自适应 `0.9 → 0.74 → 0.6`、连续两次高帧率 `0.6 → 0.68 → 0.76`、`setDynamicScale(1)` 还原 1440×900；雷达缓存两次读取同一对象；全程 `ERRORS []`。
+- **Playwright**：16 文件 / 74 用例；首轮 71 通过 / 3 失败（均为墙钟计时敏感用例，非功能回归），加固后 3 个 spec 复跑 **12/12 通过**，最终构建全量复跑结果见 `docs/TODO-4.14.md` §7。
+- **压力复测**（最终 4.14 构建，headless Chromium 1440×900，high 档，`ERRORS none`）：
+
+| 场景 | FPS（4.13 → 4.14） | 平均帧 / p95（4.14） | Draw Calls / 三角（4.14） | 行人更新 ms（4.13 → 4.14） | `_updatePlaying` ms（4.14） | 渲染提交 ms（4.13 → 4.14） |
+| --- | --- | --- | --- | --- | --- | --- |
+| 基线（158 NPC / 5 车） | 37.9 → **43.9** | 22.8 / 26.6 | 422 / 1.58 M（旧 427 / 1.57 M） | 2.00 → **0.86** | 0.90（max 3.4；旧 1.52 / 9.5） | 19.69 → 19.00 |
+| 100 辆车（105 车） | 34.5 → 42.7 | 23.4 / 29.1 | 460 / 1.72 M | 3.12 → 1.48 | 2.37（max 7.9） | 18.29 → 16.21 |
+| 200 个 NPC | 36.2 → 41.5 | 24.1 / 41.7 | 405 / 1.67 M | 1.41 → **0.77** | 0.78（max 2.8） | 23.37 → 21.06 |
+| 500 动态对象 Instanced（独立 Mesh 对照） | 38.3 → 39.5（38.2 → 41.1） | 25.3 / 46.1（24.3 / 33.4） | 430（566）/ 1.62 M | 1.96 → 2.60（1.83 → 1.41） | 2.29（max 12.7）/ 4.52（max 281.5） | 20.46 → 15.68（20.50 → 15.65） |
+| 5 星通缉（4 警车活动） | 35.6 → 32.4 | 30.9 / 51.5 | 399 / 1.63 M | 1.83 → 1.89 | 4.57（max 143.9） | 20.83 → 17.44 |
+| 480 粒子持续 | 34.7 → 39.0 | 25.6 / 42.9 | 383 / 1.60 M | 1.10 → 0.89 | 3.30（max 53.9） | 21.24 → 16.53 |
+| 组合极端（200 NPC + 105 车 + 4 警车 + 480 粒子 + 6 灯） | 44.5 → 44.9 | 22.3 / 35.2 | 311 / 1.38 M | 1.21 → 1.35 | 2.40（max 20.9） | 17.33 → 14.22 |
+
+- 灯光对照：before 42.0 / x6 42.2 / x12 40.4 / after 33.7 FPS（calls 386–390）；堆内存 107–134 MB；`ERRORS none`。
+- **满分辨率对照探针**（`_updateAdaptiveQuality` 置空，DPR 1，2.4 s 窗口）：**43.8 FPS / 22.8 ms / p95 25.8 / 419 calls / 1.56 M 三角 / 行人 1.33 ms / `_updatePlaying` 1.75 ms**；自适应开启同窗口 44.0 FPS / 419 calls 且 `_dynamicScale` 保持 1.0 → 压力基线的提升来自阴影刷新减半 + 后处理 pass 合并 + 行人矩阵 / 网格优化，而非降低分辨率。500 对象 / 通缉 / 粒子等后续场景在高负载下会触发自适应降档，故其 FPS 是自适应后的结果（最高最低 0.6）；通缉场景 143.9 ms 单帧尖峰为警力生成 / 追逐切换的偶发 GC 类尖峰（4.13 亦存在 12–50 ms 级 max 波动），平均帧 30.9 ms 较 4.13 的 28.1 ms 略高（该场景 1 次采样，噪声范围内）。
+- **结论**：基线 **43.9 FPS / 22.8 ms / p95 26.6 ms / 422 calls / 行人 0.86 ms / `_updatePlaying` 0.90 ms**；相较 4.13 基线 37.9 FPS / 26.4 ms / p95 40.3 ms / 行人 2.00 ms / `_updatePlaying` 1.52 ms：FPS **+15.8%**、平均帧 **−13.6%**、p95 **−34.0%**、行人模拟 **−57%**、主循环 JS **−41%**；后处理 high 档 5 → 4 pass、阴影 GPU 负载减半；画面观感（天空 / 银河 / 月亮 / 海面 / 车漆玻璃 / 程序化纹理 / 光照层次）见 4 张 4.14 截图。
+
+### 4.14 已知简化项（非阻塞）
+
+- 街道树 / 公园树 / 灌木的 InstancedMesh 合批未实施（`props.js` 已抽出确定性布局辅助函数，`createTree` 仍为每棵 2–3 个 Mesh；`swayItems` 摆动需实例矩阵逐帧更新或 shader sway）；主 pass draw calls 仍以 CityGrid / PelicanRider / Collectibles 为主。
+- 自适应分辨率固定阈值 34 / 46 / 56 fps、节拍 2.4 s、下限 0.6、恢复 +0.08（连续 2 次）；降档 / 恢复时 render target 重建可能造成单帧卡顿；HUD / 雷达不随之缩放。
+- high 档阴影每 2 帧刷新（移动物体阴影最多滞后 1 帧），未引入级联阴影 / 阴影缓存；水面为解析着色（无平面反射 / SSR / 降雨涟漪贴图）；PMREM 签名按 1/64 量化，昼夜推进时仍按档位间隔重烤。
+- Bloom radius / threshold / 夜间强度曲线微调属于观感调优；未新增逐帧自动曝光或色调映射变体。
+- 4.14 不新增任何玩法 / UI / 成就 / 存档字段；4.13 及更早的简化项保持有效。

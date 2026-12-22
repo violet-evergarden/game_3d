@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GeometryBatch, roundedBox, mergeStaticMeshes } from '../utils/three.js';
 import { TAU, mulberry32 } from '../utils/math.js';
-import { makeRoundedSignTexture } from './textures.js';
+import { makeRoundedSignTexture, makeSandTexture, makeContainerTexture } from './textures.js';
 import {
   OUTER, OUTER_STRUCTURES, OUTER_CONTAINERS, OUTER_PALMS, OUTER_UMBRELLAS, HARBOR_POIS,
 } from '../game/outerZones.js';
@@ -9,8 +9,17 @@ import {
 // 4.0: cached material factory — identical colour/finish request share one material,
 // which lets mergeStaticMeshes() bake most of the outer world into a few dozen draw calls.
 const _stdCache = new Map();
+// Stable key for option bags that may carry textures (uses texture uuid instead of JSON.stringify).
+function _optsKey(opts) {
+  let s = '';
+  for (const k of Object.keys(opts).sort()) {
+    const v = opts[k];
+    s += `${k}:${v && typeof v === 'object' ? (v.uuid || 'obj') : v};`;
+  }
+  return s;
+}
 function cachedStd(color, opts = {}, base = { roughness: 0.88, metalness: 0.02 }) {
-  const key = `${color}|${JSON.stringify(opts)}|${base.roughness}|${base.metalness}`;
+  const key = `${color}|${_optsKey(opts)}|${base.roughness}|${base.metalness}`;
   let m = _stdCache.get(key);
   if (!m) {
     m = new THREE.MeshStandardMaterial({ ...base, color, ...opts });
@@ -69,6 +78,8 @@ export class OuterWorld {
       uSunDir: { value: new THREE.Vector3(52, 78, 34).normalize() },
       uSunI: { value: 1.0 },
       uStorm: { value: 0 },
+      uNight: { value: 0 },
+      uRain: { value: 0 },
       uFogColor: { value: new THREE.Color(0xcdeaf8) },
       uFogNear: { value: 118 },
       uFogFar: { value: 330 },
@@ -78,6 +89,7 @@ export class OuterWorld {
       uniforms,
       vertexShader: /* glsl */ `
         uniform float uTime;
+        uniform float uStorm;
         varying vec3 vWorld;
         varying float vWave;
         float waveField(vec2 p, float t) {
@@ -86,7 +98,8 @@ export class OuterWorld {
         void main() {
           vec4 wp = modelMatrix * vec4(position, 1.0);
           float w = waveField(wp.xz, uTime);
-          wp.y += w * 0.6;
+          // 4.14: lift the swell slightly so wave troughs never dip below the grass base disc
+          wp.y += 0.16 + w * (0.42 + uStorm * 0.28);
           vWorld = wp.xyz;
           vWave = w;
           gl_Position = projectionMatrix * viewMatrix * wp;
@@ -103,35 +116,86 @@ export class OuterWorld {
         uniform vec3 uFogColor;
         uniform float uSunI;
         uniform float uStorm;
+        uniform float uNight;
+        uniform float uRain;
         uniform float uFogNear;
         uniform float uFogFar;
         varying vec3 vWorld;
         varying float vWave;
-        float waveField(vec2 p, float t) {
-          return sin(p.x * 0.06 + t * 0.9) * 0.16 + sin(p.y * 0.045 - t * 0.7) * 0.14 + sin((p.x + p.y) * 0.11 + t * 1.6) * 0.06;
-        }
         void main() {
-          vec3 V = normalize(cameraPosition - vWorld);
-          float e = 0.7;
-          float hx = waveField(vWorld.xz + vec2(e, 0.0), uTime);
-          float hz = waveField(vWorld.xz + vec2(0.0, e), uTime);
-          vec3 N = normalize(vec3(-(hx - vWave) / e, 1.0, -(hz - vWave) / e));
+          vec3 toCam = cameraPosition - vWorld;
+          float dist = length(toCam);
+          vec3 V = toCam / max(dist, 1e-4);
+          vec2 p = vWorld.xz;
+          float t = uTime;
+
+          // analytic slope of the swell (matches the vertex displacement — no finite differences)
+          vec2 g = vec2(0.0);
+          g.x += 0.0096 * cos(p.x * 0.06 + t * 0.9);
+          g.y += 0.0063 * cos(p.y * 0.045 - t * 0.7);
+          float c3 = cos((p.x + p.y) * 0.11 + t * 1.6) * 0.0066;
+          g += vec2(c3, c3);
+
+          // fine wind ripples — fade with distance to avoid shimmer/aliasing
+          float detail = 1.0 - smoothstep(110.0, 480.0, dist);
+          float a = p.x * 0.55 + p.y * 0.38 + t * 2.1;
+          float b = p.x * -0.31 + p.y * 0.72 - t * 1.7;
+          float c = p.x * 1.35 - p.y * 0.90 + t * 3.1;
+          float sa = sin(a), ca = cos(a);
+          float sb = sin(b), cb = cos(b);
+          float sc = sin(c), cc = cos(c);
+          float rip = detail * (1.0 + uStorm * 0.6);
+          g += vec2(0.55, 0.38) * ca * 0.032 * rip;
+          g += vec2(-0.31, 0.72) * cb * 0.026 * rip;
+          g += vec2(1.35, -0.90) * cc * 0.010 * rip;
+          vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
+
           float distShore = abs(vWorld.x - 298.0);
-          float shoreK = 1.0 - smoothstep(0.0, 30.0, distShore);
-          vec3 water = mix(uDeep, uShallow, shoreK * 0.85 + 0.15 * smoothstep(-0.1, 0.25, vWave));
-          float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-          vec3 sky = mix(uSkyHorizon, uSkyTop, clamp(V.y * 1.5, 0.0, 1.0));
-          vec3 col = mix(water, sky, clamp(fres * 0.7, 0.0, 0.9));
-          vec3 H = normalize(V + normalize(uSunDir));
+          float shoreK = 1.0 - smoothstep(0.0, 34.0, distShore);
+          float lagoonK = 1.0 - smoothstep(0.0, 13.0, distShore);
+
+          // body colour: turquoise lagoon near the beach → clear blue → deeper navy far out
+          vec3 deepC = mix(uDeep, uDeep * vec3(0.78, 0.90, 1.08), uStorm);
+          // note: shader uniforms are linear-space, so keep the tint constants linear too
+          vec3 shallowC = mix(uShallow, vec3(0.03, 0.50, 0.62), 0.45 + 0.25 * uStorm);
+          vec3 water = mix(deepC, shallowC, clamp(shoreK * 0.85 + 0.15 * smoothstep(-0.1, 0.25, vWave), 0.0, 1.0));
+          water = mix(water, shallowC * 1.10 + vec3(0.004, 0.035, 0.04), lagoonK * 0.38);
+          water *= mix(vec3(1.0), vec3(0.09, 0.15, 0.30), uNight);
+
+          // Fresnel sky reflection sampled along the reflected ray (plus sun/moon glow path)
+          vec3 R = reflect(-V, N);
+          vec3 sky = mix(uSkyHorizon, uSkyTop, smoothstep(0.0, 0.55, clamp(R.y, 0.0, 1.0)));
+          vec3 L = normalize(uSunDir);
+          float sunPath = max(dot(R, L), 0.0);
+          sky += uSunColor * pow(sunPath, 140.0) * (0.05 + 0.16 * uSunI + 0.12 * uNight);
+          float ndv = max(dot(N, V), 0.0);
+          float fres = 0.035 + 0.965 * pow(1.0 - ndv, 4.0);
+          vec3 col = mix(water, sky, clamp(fres * 0.72 + 0.03, 0.0, 0.86));
+
+          // sun / moon glitter: tight sparkle highlights modulated by the ripple interference
+          vec3 H = normalize(V + L);
           float nh = max(dot(N, H), 0.0);
-          float spec = pow(nh, 170.0) * 1.5 + pow(nh, 14.0) * 0.10;
-          col += uSunColor * spec * uSunI;
-          float foam = smoothstep(0.55, 1.0, sin(distShore * 1.35 - uTime * 1.5) * 0.5 + 0.5) * (1.0 - smoothstep(0.0, 7.0, distShore));
-          float edge = 1.0 - smoothstep(0.0, 1.7, distShore);
-          col = mix(col, vec3(0.96, 0.99, 1.0), clamp(foam * 0.7 + edge * 0.85, 0.0, 1.0));
+          float lightI = max(uSunI, uNight * 0.85) * (1.0 - uStorm * 0.55);
+          float sparkle = mix(1.0, 0.55 + 0.65 * sa * sb, detail);
+          float spec = pow(nh, 260.0) * 2.6 * sparkle + pow(nh, 40.0) * 0.24 + pow(nh, 6.0) * 0.05;
+          col += uSunColor * spec * lightI;
+
+          // shore foam: lapping band + crisp waterline + occasional crest whitecaps
+          float lap = sin(distShore * 0.95 - t * 1.6 + sa * 0.9) * 0.5 + 0.5;
+          float foamBand = smoothstep(0.58, 0.97, lap) * (1.0 - smoothstep(0.0, 10.0, distShore));
+          float edge = 1.0 - smoothstep(0.0, 1.9, distShore);
+          float crest = smoothstep(0.22, 0.36, vWave) * (0.03 + uStorm * 0.45 + uRain * 0.20);
+          float foam = clamp(foamBand * 0.72 + edge * 0.9 + crest * (0.6 + 0.4 * detail), 0.0, 1.0);
+          vec3 foamCol = mix(vec3(0.96, 0.99, 1.0), uFogColor, 0.08) * mix(1.0, 0.34, uNight);
+          col = mix(col, foamCol, foam);
+
+          // rain: tiny cool sparkle speckles on the water surface near the camera
+          float rainK = uRain * (1.0 - smoothstep(25.0, 140.0, dist));
+          float drops = smoothstep(0.86, 1.0, sin(p.x * 3.1 + t * 9.0) * sin(p.y * 2.7 - t * 8.0));
+          col += vec3(0.45, 0.56, 0.66) * drops * rainK * 0.22;
+
           col = mix(col, col * vec3(0.52, 0.6, 0.7), uStorm);
-          float d = length(vWorld - cameraPosition);
-          col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, d));
+          col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, dist));
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -191,13 +255,17 @@ export class OuterWorld {
     this.group.add(stripe.build({ castShadow: false, receiveShadow: false, name: 'QuayStripes' }));
 
     // beach sand (gently shaded strips) + wet band
-    const sandMat = std({ color: 0xe6ca8e, roughness: 1 });
+    const sandTex = makeSandTexture();
+    const sandMat = std({ color: 0xffffff, map: cloneTex(sandTex, 4, 36), roughness: 1 });
     const sand = new THREE.Mesh(new THREE.BoxGeometry(OUTER.beach.x1 - OUTER.beach.x0 + 2, 0.08, OUTER.beach.z1 - OUTER.beach.z0), sandMat);
     sand.position.set((OUTER.beach.x0 + OUTER.beach.x1) / 2, 0.08, (OUTER.beach.z0 + OUTER.beach.z1) / 2);
     sand.receiveShadow = true;
     sand.name = 'BeachSand';
     this.group.add(sand);
-    const wet = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.02, OUTER.beach.z1 - OUTER.beach.z0), std({ color: 0xc9ab74, roughness: 0.5 }));
+    const wet = new THREE.Mesh(
+      new THREE.BoxGeometry(4.5, 0.02, OUTER.beach.z1 - OUTER.beach.z0),
+      std({ color: 0xc4a878, map: cloneTex(sandTex, 1.5, 36), roughness: 0.5 }),
+    );
     wet.position.set(OUTER.shoreX - 2.0, 0.135, (OUTER.beach.z0 + OUTER.beach.z1) / 2);
     this.group.add(wet);
 
@@ -739,7 +807,7 @@ export class OuterWorld {
   /* ------------------------------ containers ------------------------------ */
   _buildContainers() {
     const geo = new THREE.BoxGeometry(2.8, 2.55, 6.2);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.15, vertexColors: false });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: getContainerTexture(), roughness: 0.7, metalness: 0.15, vertexColors: false });
     const count = OUTER_CONTAINERS.reduce((a, c) => a + c[4], 0);
     const inst = new THREE.InstancedMesh(geo, mat, count);
     inst.castShadow = true;
@@ -829,7 +897,7 @@ export class OuterWorld {
       for (let col = 0; col < 2; col++) {
         for (let stack = 0; stack < 2; stack++) {
           if ((row + col + stack) % 5 === 0) continue;
-          const c = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.5, 6.0), std(cCols[ci++ % cCols.length], { roughness: 0.65 }));
+          const c = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.5, 6.0), std(cCols[ci++ % cCols.length], { roughness: 0.65, map: getContainerTexture() }));
           c.position.set(-2.6 + col * 5.2, 7.5 + stack * 2.55, -20 + row * 14 + stack * 0.2);
           ship.add(c);
         }
@@ -1184,7 +1252,7 @@ export class OuterWorld {
   }
 
   /** Called by SkySystem each frame with lighting/weather colours. */
-  setEnvironment({ skyTop, skyHorizon, sunDir, sunColor, sunI = 1, storm = 0, fogColor, fogNear = 118, fogFar = 330, daylight = 1 }) {
+  setEnvironment({ skyTop, skyHorizon, sunDir, sunColor, sunI = 1, storm = 0, fogColor, fogNear = 118, fogFar = 330, daylight = 1, rain = 0 }) {
     const u = this.waterUniforms;
     if (skyTop) u.uSkyTop.value.copy(skyTop);
     if (skyHorizon) u.uSkyHorizon.value.copy(skyHorizon);
@@ -1197,6 +1265,8 @@ export class OuterWorld {
     u.uFogFar.value = fogFar;
     this._daylight = daylight;
     this._night = 1 - Math.min(1, Math.max(0, (daylight - 0.25) / 0.45));
+    u.uNight.value = this._night;
+    u.uRain.value = rain;
   }
 
   update(dt, elapsed) {
@@ -1232,18 +1302,49 @@ function makePlankTexture() {
   const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#c9925c';
+  const rng = mulberry32(9901);
+  g.fillStyle = '#b9834f';
   g.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 8; i++) {
-    g.fillStyle = i % 2 ? '#bd8650' : '#d19b64';
-    g.fillRect(0, i * 16, 128, 15);
-    g.fillStyle = 'rgba(80,45,20,0.35)';
-    g.fillRect(0, i * 16 + 15, 128, 1.5);
-    g.fillStyle = 'rgba(80,45,20,0.25)';
-    for (let k = 0; k < 3; k++) {
-      const x = ((i * 37 + k * 53) % 120) + 4;
-      g.fillRect(x, i * 16, 1.5, 15);
+    const y = i * 16;
+    const shade = 186 + Math.floor(rng() * 22);
+    g.fillStyle = `rgb(${shade + 16},${shade - 26},${shade - 74})`;
+    g.fillRect(0, y, 128, 15);
+    // bevel highlight along the top edge + deep groove between planks
+    g.fillStyle = 'rgba(255,232,190,0.22)';
+    g.fillRect(0, y, 128, 1.2);
+    g.fillStyle = 'rgba(60,32,14,0.45)';
+    g.fillRect(0, y + 15, 128, 1.4);
+    // wood grain streaks
+    for (let k = 0; k < 5; k++) {
+      g.fillStyle = k % 2 ? 'rgba(96,58,26,0.20)' : 'rgba(255,226,180,0.14)';
+      const gy = y + 2.5 + rng() * 10;
+      g.fillRect(rng() * 60, gy, 30 + rng() * 60, 0.9);
     }
+    // butt joints between plank ends
+    g.fillStyle = 'rgba(70,40,18,0.34)';
+    for (let k = 0; k < 3; k++) {
+      const x = ((i * 37 + k * 53) % 118) + 4;
+      g.fillRect(x, y, 1.4, 15);
+      // nail heads beside the joints
+      g.fillStyle = 'rgba(40,32,28,0.55)';
+      g.fillRect(x + 2.5, y + 4, 1.4, 1.4);
+      g.fillRect(x + 2.5, y + 10, 1.4, 1.4);
+      g.fillStyle = 'rgba(70,40,18,0.34)';
+    }
+    // occasional knot
+    if (rng() > 0.68) {
+      const kx = 14 + rng() * 100, ky = y + 5 + rng() * 5;
+      g.fillStyle = 'rgba(92,54,24,0.5)';
+      g.beginPath(); g.ellipse(kx, ky, 2.6, 1.6, 0.3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(120,74,36,0.65)';
+      g.beginPath(); g.ellipse(kx, ky, 1.2, 0.7, 0.3, 0, Math.PI * 2); g.fill();
+    }
+  }
+  // soft weathering streaks
+  for (let i = 0; i < 10; i++) {
+    g.fillStyle = rng() > 0.5 ? 'rgba(255,235,200,0.06)' : 'rgba(60,36,18,0.08)';
+    g.fillRect(rng() * 128, 0, 2 + rng() * 5, 128);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -1251,4 +1352,10 @@ function makePlankTexture() {
   tex.anisotropy = 4;
   _plankTex = tex;
   return tex;
+}
+
+let _containerTex = null;
+function getContainerTexture() {
+  if (!_containerTex) _containerTex = makeContainerTexture();
+  return _containerTex;
 }

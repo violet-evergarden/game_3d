@@ -265,6 +265,7 @@ export class Game {
     this._flickT = 0;
     this._boostSparkAcc = 0;
     this._qualityTimer = 0;
+    this._qualityGoodTicks = 0;
     this._shadowFrame = 0;
     this._jumpOver = new Set();
     this._floaterSide = 0;
@@ -673,6 +674,7 @@ export class Game {
     this.elapsed = 0;
     this._boostSparkAcc = 0;
     this._qualityTimer = 0;
+    this._qualityGoodTicks = 0;
     this._setAppState(GameState.PLAYING);
 
     const p = this.player;
@@ -1902,8 +1904,17 @@ export class Game {
       this._frameCount++;
       if ((this._frameCount & 1) === 0) {
         const pl = this.player;
-        const dailyNow = this.economy?.data ? dailyStatus(this.economy.data, localDayKey()) : null;
-        const dailyCfg = dailyNow ? challengeById(dailyNow.siteId) : null;
+        // 4.14: cache the daily site marker (recompute only when the local day or claim date changes)
+        const todayKey = localDayKey();
+        const dailyStamp = this.economy?.data?.dailyChallenge?.date || '';
+        if (!this._radarDaily || this._radarDaily.day !== todayKey || this._radarDaily.stamp !== dailyStamp) {
+          const dailyNow = this.economy?.data ? dailyStatus(this.economy.data, todayKey) : null;
+          const dailyCfg = dailyNow ? challengeById(dailyNow.siteId) : null;
+          this._radarDaily = {
+            day: todayKey, stamp: dailyStamp,
+            data: dailyCfg ? { x: dailyCfg.spot.x, z: dailyCfg.spot.z, color: dailyCfg.color, done: Boolean(dailyNow.done), siteId: dailyCfg.id } : null,
+          };
+        }
         this.radar.draw({
           x: pl.x, z: pl.z, yaw: pl.yaw, mode: pl.mode,
           range: this._radarRange(pl.mode),
@@ -1913,7 +1924,7 @@ export class Game {
           race: this.races ? this.races.radarInfo() : null,
           job: this.jobs ? this.jobs.radarInfo() : null,
           challenge: this.stuntChallenge?.active ? { x: this.stuntChallenge.config.spot.x, z: this.stuntChallenge.config.spot.z, color: this.stuntChallenge.config.color } : null,
-          daily: dailyCfg ? { x: dailyCfg.spot.x, z: dailyCfg.spot.z, color: dailyCfg.color, done: Boolean(dailyNow.done), siteId: dailyCfg.id } : null,
+          daily: this._radarDaily.data,
           wantedSearch: this.wantedStars > 0 && this.wantedSearch?.active && this.wantedSearch.radius > 0
             ? { x: this.wantedSearch.x, z: this.wantedSearch.z, radius: this.wantedSearch.radius } : null,
           waypoint: this.waypoint,
@@ -3708,14 +3719,33 @@ export class Game {
     this._addHeat(1, '袭警！');
   }
 
+  /**
+   * 4.14: tighter adaptive resolution loop.
+   *  - severe slowdowns (<34 fps) drop the render scale faster (-0.16)
+   *  - mild slowdowns (<46 fps) lower it gradually (-0.10)
+   *  - sustained comfortable frame rates (>56 fps for two checks) recover up to 1.0
+   * The resolution floor (0.6) and per-tier pixelRatioCap still apply inside SceneManager.
+   */
   _updateAdaptiveQuality(dt) {
     this._qualityTimer += dt;
-    if (this._qualityTimer < 3.2) return;
+    if (this._qualityTimer < 2.4) return;
     this._qualityTimer = 0;
     const fps = this.loop.fps;
-    if (fps > 0 && fps < 42) {
-      const cur = this.sm._dynamicScale || 1;
-      if (cur > 0.62) this.sm.setDynamicScale(cur - 0.14);
+    const cur = this.sm._dynamicScale || 1;
+    if (fps > 0 && fps < 34 && cur > 0.6) {
+      this.sm.setDynamicScale(Math.max(0.6, cur - 0.16));
+      this._qualityGoodTicks = 0;
+    } else if (fps > 0 && fps < 46 && cur > 0.6) {
+      this.sm.setDynamicScale(cur - 0.1);
+      this._qualityGoodTicks = 0;
+    } else if (fps > 56 && cur < 1) {
+      this._qualityGoodTicks = (this._qualityGoodTicks || 0) + 1;
+      if (this._qualityGoodTicks >= 2) {
+        this._qualityGoodTicks = 0;
+        this.sm.setDynamicScale(cur + 0.08);
+      }
+    } else {
+      this._qualityGoodTicks = 0;
     }
   }
 

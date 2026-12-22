@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, lerp, mulberry32, TAU } from '../utils/math.js';
+import { makeGlowTexture } from './textures.js';
 
 /**
  * Environment states. Every weather defines its lighting multiplier, fog
@@ -40,16 +41,16 @@ export const WEATHER_ORDER = ['sunny', 'cloudy', 'rain', 'storm', 'fog'];
 // than the old Neutral pipeline so the cartoon palette stays vivid).
 const PHASE_KEYS = [
   // hour, skyTop, skyMid, skyHorizon, fog, sunColor, sunI, hemiSky, hemiGround, hemiI, ambI, fillI, rimI, exposure
-  { h: 0.0, top: 0x060c22, mid: 0x0e1a3a, hor: 0x1b2c58, fog: 0x121b36, sun: 0x9db7ff, sunI: 0.44, hs: 0x2c4075, hg: 0x1a2238, hi: 0.62, amb: 0.19, fill: 0.16, rim: 0.1, exp: 1.06 },
-  { h: 5.0, top: 0x0b1532, mid: 0x1d2d5c, hor: 0x3a4078, fog: 0x1e2648, sun: 0xa7b8ff, sunI: 0.46, hs: 0x34497e, hg: 0x232b46, hi: 0.66, amb: 0.19, fill: 0.18, rim: 0.12, exp: 1.06 },
-  { h: 6.4, top: 0x3a5fa8, mid: 0x9a7bb8, hor: 0xffb27a, fog: 0xe8b79a, sun: 0xffb166, sunI: 1.35, hs: 0xb8c6ef, hg: 0x8a7f7a, hi: 0.8, amb: 0.2, fill: 0.26, rim: 0.3, exp: 1.0 },
+  { h: 0.0, top: 0x050a1f, mid: 0x0c1738, hor: 0x1c2d5e, fog: 0x111a35, sun: 0x9db7ff, sunI: 0.44, hs: 0x2c4075, hg: 0x1a2238, hi: 0.62, amb: 0.19, fill: 0.16, rim: 0.1, exp: 1.06 },
+  { h: 5.0, top: 0x0a1430, mid: 0x1f2f62, hor: 0x474482, fog: 0x1e2648, sun: 0xa7b8ff, sunI: 0.46, hs: 0x34497e, hg: 0x232b46, hi: 0.66, amb: 0.19, fill: 0.18, rim: 0.12, exp: 1.06 },
+  { h: 6.4, top: 0x3659a6, mid: 0xa27cc4, hor: 0xffb070, fog: 0xeab596, sun: 0xffb166, sunI: 1.35, hs: 0xb8c6ef, hg: 0x8a7f7a, hi: 0.8, amb: 0.2, fill: 0.26, rim: 0.3, exp: 1.0 },
   { h: 8.5, top: 0x2b8ee4, mid: 0x74c6ff, hor: 0xd8f1ff, fog: 0xc6e6f6, sun: 0xfff0d2, sunI: 2.12, hs: 0xd9f1ff, hg: 0x8fbf74, hi: 0.98, amb: 0.21, fill: 0.42, rim: 0.28, exp: 1.0 },
   { h: 12.5, top: 0x2585df, mid: 0x6cc2fc, hor: 0xddf3ff, fog: 0xc8e9f8, sun: 0xfff6e2, sunI: 2.3, hs: 0xdff4ff, hg: 0x94c47a, hi: 1.03, amb: 0.21, fill: 0.44, rim: 0.26, exp: 1.0 },
-  { h: 16.5, top: 0x2b88da, mid: 0x82c6f4, hor: 0xffe9c4, fog: 0xd6e6ea, sun: 0xffe6b0, sunI: 2.1, hs: 0xd0e8ff, hg: 0x8fb878, hi: 0.97, amb: 0.2, fill: 0.4, rim: 0.3, exp: 1.0 },
-  { h: 18.4, top: 0x4452a8, mid: 0xe07a8a, hor: 0xffb25e, fog: 0xf0b692, sun: 0xff9a55, sunI: 1.58, hs: 0xc0a0d0, hg: 0x8a6a60, hi: 0.86, amb: 0.21, fill: 0.28, rim: 0.38, exp: 1.02 },
-  { h: 19.6, top: 0x1a2456, mid: 0x3d3a7e, hor: 0xb0638a, fog: 0x4a4470, sun: 0xff7a55, sunI: 0.62, hs: 0x5a5d96, hg: 0x3a3348, hi: 0.7, amb: 0.19, fill: 0.2, rim: 0.16, exp: 1.04 },
-  { h: 21.0, top: 0x060c22, mid: 0x0e1a3a, hor: 0x1b2c58, fog: 0x121b36, sun: 0x9db7ff, sunI: 0.44, hs: 0x2c4075, hg: 0x1a2238, hi: 0.62, amb: 0.19, fill: 0.16, rim: 0.1, exp: 1.06 },
-  { h: 24.0, top: 0x060c22, mid: 0x0e1a3a, hor: 0x1b2c58, fog: 0x121b36, sun: 0x9db7ff, sunI: 0.44, hs: 0x2c4075, hg: 0x1a2238, hi: 0.62, amb: 0.19, fill: 0.16, rim: 0.1, exp: 1.06 },
+  { h: 16.5, top: 0x2a84d6, mid: 0x86c4f0, hor: 0xffe4b6, fog: 0xd6e6ea, sun: 0xffe6b0, sunI: 2.1, hs: 0xd0e8ff, hg: 0x8fb878, hi: 0.97, amb: 0.2, fill: 0.4, rim: 0.3, exp: 1.0 },
+  { h: 18.4, top: 0x3c4aa4, mid: 0xea7c8c, hor: 0xffac54, fog: 0xf0b48e, sun: 0xff9a55, sunI: 1.58, hs: 0xc0a0d0, hg: 0x8a6a60, hi: 0.86, amb: 0.21, fill: 0.28, rim: 0.38, exp: 1.02 },
+  { h: 19.6, top: 0x161e4e, mid: 0x3d367e, hor: 0xb85f8e, fog: 0x4a4470, sun: 0xff7a55, sunI: 0.62, hs: 0x5a5d96, hg: 0x3a3348, hi: 0.7, amb: 0.19, fill: 0.2, rim: 0.16, exp: 1.04 },
+  { h: 21.0, top: 0x050a1f, mid: 0x0c1738, hor: 0x1c2d5e, fog: 0x111a35, sun: 0x9db7ff, sunI: 0.44, hs: 0x2c4075, hg: 0x1a2238, hi: 0.62, amb: 0.19, fill: 0.16, rim: 0.1, exp: 1.06 },
+  { h: 24.0, top: 0x050a1f, mid: 0x0c1738, hor: 0x1c2d5e, fog: 0x111a35, sun: 0x9db7ff, sunI: 0.44, hs: 0x2c4075, hg: 0x1a2238, hi: 0.62, amb: 0.19, fill: 0.16, rim: 0.1, exp: 1.06 },
 ];
 for (const k of PHASE_KEYS) {
   k.topC = new THREE.Color(k.top); k.midC = new THREE.Color(k.mid); k.horC = new THREE.Color(k.hor);
@@ -62,9 +63,59 @@ const _c = new THREE.Color();
 const _d = new THREE.Color();
 const _e = new THREE.Color();
 const _tmpC = new THREE.Color();
-const _oc1 = new THREE.Color();
-const _oc2 = new THREE.Color();
+const _ocTop = new THREE.Color();
+const _ocMid = new THREE.Color();
+const _ocHor = new THREE.Color();
 const _ground = new THREE.Color();
+// scratch colours so _apply() (called every frame) does not allocate
+const _hsC = new THREE.Color();
+const _hgC = new THREE.Color();
+const _tintC = new THREE.Color();
+const _nightGrey = new THREE.Color(0x18203a);
+const _whiteC = new THREE.Color(0xffffff);
+
+// Shared Milky-Way band axis (matched by the sky-dome shader in Environment.js).
+const MW_NORMAL = { x: 0.42, y: 0.62, z: -0.66 };
+
+/** Procedural moon albedo (maria, craters, limb shading) on a tiny equirect canvas. */
+function makeMoonTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fbf6e8';
+  g.fillRect(0, 0, 128, 64);
+  const rng = mulberry32(9091);
+  for (const [x, y, rx, ry, a] of [
+    [30, 24, 16, 9, 0.30], [58, 34, 20, 10, 0.26], [88, 22, 14, 8, 0.24],
+    [104, 42, 12, 7, 0.22], [16, 44, 11, 6, 0.2], [68, 14, 10, 5, 0.18],
+  ]) {
+    g.save();
+    g.translate(x, y); g.scale(1, ry / rx); g.translate(-x, -y);
+    const grd = g.createRadialGradient(x, y, 1, x, y, rx);
+    grd.addColorStop(0, `rgba(150,164,196,${a})`);
+    grd.addColorStop(0.6, `rgba(162,174,202,${a * 0.65})`);
+    grd.addColorStop(1, 'rgba(162,174,202,0)');
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(x, y, rx, 0, TAU); g.fill();
+    g.restore();
+  }
+  for (let i = 0; i < 26; i++) {
+    const x = rng() * 128, y = 8 + rng() * 48, r = 1 + rng() * 2.6;
+    g.fillStyle = `rgba(120,132,160,${0.10 + rng() * 0.14})`;
+    g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.26)';
+    g.beginPath(); g.arc(x - r * 0.35, y - r * 0.35, r * 0.45, 0, TAU); g.fill();
+  }
+  const lg = g.createLinearGradient(0, 0, 0, 64);
+  lg.addColorStop(0, 'rgba(255,255,255,0.16)');
+  lg.addColorStop(0.5, 'rgba(255,255,255,0)');
+  lg.addColorStop(1, 'rgba(150,160,190,0.28)');
+  g.fillStyle = lg;
+  g.fillRect(0, 0, 128, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 /**
  * Day/night cycle + dynamic weather + mood grading.
@@ -103,25 +154,33 @@ export class SkySystem {
     this.scene.add(group);
 
     // ---- twinkling star field (single Points draw call, per-star size/colour/phase) ----
+    // 55% of the stars cluster along the Milky-Way great circle so the band reads at night.
     const rng = mulberry32(31337);
-    const N = 1200;
+    const N = 1500;
     const pos = new Float32Array(N * 3);
     const col = new Float32Array(N * 3);
     const size = new Float32Array(N);
     const phase = new Float32Array(N);
     const starCols = [0xffffff, 0xdfeaff, 0xbfd6ff, 0xfff1d6, 0xffe2c4, 0xcfe8ff];
     for (let i = 0; i < N; i++) {
-      const u = rng() * 2 - 1;
-      const phi = rng() * TAU;
-      const y = Math.abs(u) * 0.94 + 0.05;
-      const r = Math.sqrt(Math.max(0, 1 - y * y));
-      pos[i * 3] = Math.cos(phi) * r * 1750;
-      pos[i * 3 + 1] = y * 1750;
-      pos[i * 3 + 2] = Math.sin(phi) * r * 1750;
+      let dx = 0, dy = 1, dz = 0;
+      for (let tries = 0; tries < 6; tries++) {
+        const u = rng() * 2 - 1;
+        const phi = rng() * TAU;
+        const y = Math.abs(u) * 0.94 + 0.04;
+        const r = Math.sqrt(Math.max(0, 1 - y * y));
+        dx = Math.cos(phi) * r; dy = y; dz = Math.sin(phi) * r;
+        const bd = dx * MW_NORMAL.x + dy * MW_NORMAL.y + dz * MW_NORMAL.z;
+        const accept = 0.16 + 0.84 * Math.exp(-(bd * bd) / 0.04);
+        if (rng() < accept) break;
+      }
+      pos[i * 3] = dx * 1750;
+      pos[i * 3 + 1] = dy * 1750;
+      pos[i * 3 + 2] = dz * 1750;
       const c = _tmpC.setHex(starCols[Math.floor(rng() * starCols.length)]);
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
       const bright = rng();
-      size[i] = 1.6 + bright * bright * 5.6;
+      size[i] = 1.5 + bright * bright * bright * 7.0;
       phase[i] = rng() * TAU;
     }
     const sg = new THREE.BufferGeometry();
@@ -144,10 +203,14 @@ export class SkySystem {
         uniform float uPixelRatio;
         varying vec3 vColor;
         varying float vTwinkle;
+        varying float vFade;
         void main() {
+          vec3 dir = normalize(position);
+          float tw = 0.74 + 0.26 * sin(uTime * 1.9 + aPhase) + 0.10 * sin(uTime * 4.3 + aPhase * 2.7) * sin(uTime * 0.8 + aPhase);
+          vTwinkle = clamp(tw, 0.12, 1.2);
+          vFade = smoothstep(0.01, 0.13, dir.y);
           vColor = color;
-          vTwinkle = 0.72 + 0.28 * sin(uTime * 1.9 + aPhase);
-          gl_PointSize = aSize * uPixelRatio * (0.8 + 0.2 * vTwinkle);
+          gl_PointSize = aSize * uPixelRatio * (0.78 + 0.22 * vTwinkle);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
@@ -155,13 +218,17 @@ export class SkySystem {
         uniform float uOpacity;
         varying vec3 vColor;
         varying float vTwinkle;
+        varying float vFade;
         void main() {
           vec2 p = gl_PointCoord - 0.5;
           float d = length(p);
           if (d > 0.5) discard;
-          float core = smoothstep(0.5, 0.0, d);
-          float spark = smoothstep(0.12, 0.0, d);
-          gl_FragColor = vec4(vColor * (0.75 + spark * 0.9), core * uOpacity * vTwinkle);
+          float core = smoothstep(0.5, 0.06, d);
+          float spark = smoothstep(0.16, 0.0, d);
+          float cross = smoothstep(0.10, 0.0, abs(p.x)) * smoothstep(0.5, 0.06, abs(p.y))
+                      + smoothstep(0.10, 0.0, abs(p.y)) * smoothstep(0.5, 0.06, abs(p.x));
+          float a = (core * core * 0.85 + spark * 0.7 + cross * 0.2) * uOpacity * vTwinkle * vFade;
+          gl_FragColor = vec4(vColor * (0.72 + spark * 1.0), a);
         }
       `,
     });
@@ -170,13 +237,18 @@ export class SkySystem {
     this.stars.renderOrder = -9;
     group.add(this.stars);
 
-    // ---- moon + halo ----
-    this.moonMat = new THREE.MeshBasicMaterial({ color: 0xfff6dc, transparent: true, opacity: 0, fog: false, toneMapped: false });
+    // ---- moon (procedural maria texture) + soft halo sprite ----
+    this.moonMat = new THREE.MeshBasicMaterial({ color: 0xfff6dc, map: makeMoonTexture(), transparent: true, opacity: 0, fog: false, toneMapped: false });
     this.moon = new THREE.Mesh(new THREE.SphereGeometry(36, 24, 16), this.moonMat);
     this.moon.frustumCulled = false;
     group.add(this.moon);
-    this.moonGlowMat = new THREE.MeshBasicMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
-    this.moonGlow = new THREE.Mesh(new THREE.SphereGeometry(72, 16, 12), this.moonGlowMat);
+    this.moonGlowMat = new THREE.SpriteMaterial({
+      map: makeGlowTexture(128, 'rgba(214,228,255,1)', 'rgba(130,166,255,0.30)'),
+      color: 0xbfd4ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+      depthWrite: false, fog: false, toneMapped: false,
+    });
+    this.moonGlow = new THREE.Sprite(this.moonGlowMat);
+    this.moonGlow.scale.set(340, 340, 1);
     this.moonGlow.frustumCulled = false;
     group.add(this.moonGlow);
     this.celestial = group;
@@ -228,8 +300,8 @@ export class SkySystem {
     const hor = _c.copy(a.horC).lerp(b.horC, t);
     const fogC = _d.copy(a.fogC).lerp(b.fogC, t);
     const sunC = _e.copy(a.sunC).lerp(b.sunC, t);
-    const hsC = new THREE.Color().copy(a.hsC).lerp(b.hsC, t);
-    const hgC = new THREE.Color().copy(a.hgC).lerp(b.hgC, t);
+    const hsC = _hsC.copy(a.hsC).lerp(b.hsC, t);
+    const hgC = _hgC.copy(a.hgC).lerp(b.hgC, t);
     const sunI = lerp(a.sunI, b.sunI, t);
     const hi = lerp(a.hi, b.hi, t);
     const ambI = lerp(a.amb, b.amb, t);
@@ -250,7 +322,7 @@ export class SkySystem {
     const dim = lerp(wa.dim ?? 1, wb.dim ?? 1, wm);
     const wind = lerp(wa.wind, wb.wind, wm);
     this.dim = dim;
-    const tint = new THREE.Color(wa.tint).lerp(new THREE.Color(wb.tint), wm);
+    const tint = _tintC.setHex(wa.tint).lerp(_tmpC.setHex(wb.tint), wm);
     this.cloud = cloud; this.rain = rain; this.storm = storm; this.wind = wind;
     this.sunMul = sunMul;
 
@@ -296,18 +368,17 @@ export class SkySystem {
 
     // ---- weather colour grading on sky & fog ----
     const greyK = clamp(cloud * 0.72 + storm * 0.4, 0, 0.95) * lerp(0.5, 1, dayK);
-    const nightGrey = new THREE.Color(0x18203a);
     const sK = clamp(storm / 0.72, 0, 1);
-    const ocTop = _oc1.setHex(0x4f6a86).lerp(_oc2.setHex(0x2f3b4f), sK).clone();
-    const ocMid = _oc1.setHex(0x77899d).lerp(_oc2.setHex(0x475669), sK).clone();
-    const ocHor = _oc1.setHex(0xa9b9c5).lerp(_oc2.setHex(0x6d7f8f), sK).clone();
+    const ocTop = _ocTop.setHex(0x4f6a86).lerp(_tmpC.setHex(0x2f3b4f), sK);
+    const ocMid = _ocMid.setHex(0x77899d).lerp(_tmpC.setHex(0x475669), sK);
+    const ocHor = _ocHor.setHex(0xa9b9c5).lerp(_tmpC.setHex(0x6d7f8f), sK);
     top.lerp(ocTop, greyK * 0.88);
     mid.lerp(ocMid, greyK * 0.86);
     hor.lerp(ocHor, greyK * 0.84);
     fogC.lerp(ocHor, greyK * 0.7);
     if (nightK > 0.5) {
-      top.lerp(nightGrey, nightK * 0.4 * greyK);
-      mid.lerp(nightGrey, nightK * 0.3 * greyK);
+      top.lerp(_nightGrey, nightK * 0.4 * greyK);
+      mid.lerp(_nightGrey, nightK * 0.3 * greyK);
     }
     // ---- sky dome uniforms ----
     const su = env.skyDome?.material?.uniforms;
@@ -318,7 +389,9 @@ export class SkySystem {
       su.bottomColor.value.copy(fogC);
       su.sunColor.value.copy(sunC).multiplyScalar(lerp(1, 0.22, greyK));
       su.sunDir.value.copy(sd);
-      if (su.hazeColor) su.hazeColor.value.copy(hor).lerp(_tmpC.setHex(0xffffff), 0.22);
+      if (su.hazeColor) su.hazeColor.value.copy(hor).lerp(_whiteC.setHex(0xfff0d6), 0.26).lerp(sunC, 0.12);
+      if (su.uNight) su.uNight.value = nightK;
+      if (su.uCloud) su.uCloud.value = cloud;
     }
     // ---- fog (layered distance range per weather) ----
     const fog = this.scene.fog;
@@ -335,7 +408,7 @@ export class SkySystem {
     // ---- clouds ----
     if (env.cloudMaterial) {
       env.cloudMaterial.opacity = 0.94;
-      env.cloudMaterial.color.copy(lerpColor(new THREE.Color(0xffffff), tint, greyK * 0.75, _tmpC));
+      env.cloudMaterial.color.copy(lerpColor(_whiteC.setHex(0xffffff), tint, greyK * 0.75, _tmpC));
     }
     if (env.clouds) {
       const vis = lerp(0.55, 1, cloud);
@@ -360,7 +433,7 @@ export class SkySystem {
       const mo = clamp(nightK * 1.12 - greyK * 0.55, 0, 1);
       this.moonMat.opacity = mo;
       this.moon.visible = mo > 0.02;
-      this.moonGlowMat.opacity = mo * 0.16;
+      this.moonGlowMat.opacity = mo * 0.42;
       this.moonGlow.visible = mo > 0.02;
     }
 

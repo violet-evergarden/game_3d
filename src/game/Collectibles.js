@@ -124,7 +124,7 @@ export class CollectibleManager {
       const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.78, 14, 1, false, 0, Math.PI), WOOD_DARK);
       lid.rotation.z = Math.PI / 2;
       lid.position.set(0, 0, 0.28);
-      lid.castShadow = true;
+      lid.castShadow = false; // 4.14: tiny hinged lid — skip a shadow draw per chest
       const lidBand = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.06), GOLD_MAT);
       lidBand.position.set(0, 0.2, 0.28);
       lidPivot.add(lid, lidBand);
@@ -158,7 +158,7 @@ export class CollectibleManager {
         case 'ticket': mesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.26), mat); mesh.rotation.x = 0.3; break;
         default: mesh = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 9), mat); mesh.scale.set(1.5, 0.85, 0.7); mesh.position.x = -0.08;
       }
-      mesh.castShadow = true;
+      mesh.castShadow = false; // 4.14: floating souvenirs rely on their glow halo instead of casting shadows
       g.add(mesh);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.62, 20), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
       ring.rotation.x = -Math.PI / 2;

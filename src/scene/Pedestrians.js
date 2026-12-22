@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roundedBox } from '../utils/three.js';
 import { TAU, wrapAngle, damp } from '../utils/math.js';
 import { BLOCK_CENTERS } from '../game/cityLayout.js';
-import { groundHeightAt, isCityWalkable } from '../game/walkArea.js';
+import { groundHeightAt, isCityWalkable, WALK_BLOCKERS, WALK_CIRCLES, TREE_TRUNKS, CITY_HALF } from '../game/walkArea.js';
 import { buildAmbientNpcDefs, buildNightOfficerDefs } from '../game/NPCScheduleManager.js';
 
 const SKIN = [0xffd7b5, 0xf1b98f, 0xd99a6c, 0xa86b47, 0xffe0c4];
@@ -58,25 +58,109 @@ function getGeos() {
   return geos;
 }
 
-const _mRoot = new THREE.Matrix4();
-const _mBody = new THREE.Matrix4();
-const _mHead = new THREE.Matrix4();
-const _mLocal = new THREE.Matrix4();
-const _mOut = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
-const _e = new THREE.Euler();
-const _v = new THREE.Vector3();
-const _one = new THREE.Vector3(1, 1, 1);
 const _zero = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001);
+const _cells = new Array(9);
 
-function trs(out, x, y, z, rx, ry, rz) {
-  _e.set(rx, ry, rz);
-  _q.setFromEuler(_e);
-  return out.compose(_v.set(x, y, z), _q, _one);
+// 4.14 perf: constant-angle trig precomputed once (body pitch, bag tilt, arm/umbrella roll).
+const C005 = Math.cos(0.05), S005 = Math.sin(0.05);
+const C008 = Math.cos(0.08), S008 = Math.sin(0.08);
+const C012 = Math.cos(0.12), S012 = Math.sin(0.12);
+const CHAT_R2 = 1.35 * 1.35;
+const SENSE_R2 = 3.4 * 3.4;
+const SPRINT_R2 = 1.6 * 1.6;
+
+// 4.14 perf: write affine instance matrices straight into the InstancedMesh buffer
+// (same column-major 16-float layout as Matrix4.compose / setMatrixAt, without the
+// Euler→Quaternion→Matrix4 chain or intermediate matrices per body part).
+// Columns are passed as (col0 xyz, col1 xyz, col2 xyz, translation xyz).
+function writeAffine(mesh, idx, r00, r10, r20, r01, r11, r21, r02, r12, r22, tx, ty, tz) {
+  const a = mesh.instanceMatrix.array;
+  const o = idx << 4;
+  a[o] = r00; a[o + 1] = r10; a[o + 2] = r20; a[o + 3] = 0;
+  a[o + 4] = r01; a[o + 5] = r11; a[o + 6] = r21; a[o + 7] = 0;
+  a[o + 8] = r02; a[o + 9] = r12; a[o + 10] = r22; a[o + 11] = 0;
+  a[o + 12] = tx; a[o + 13] = ty; a[o + 14] = tz; a[o + 15] = 1;
+}
+
+// mesh[idx] = Body * (T(lx,ly,lz) * Rx(rx)); cr = cos(rx), sr = sin(rx)
+function writePartRx(mesh, idx, b00, b10, b20, b01, b11, b21, b02, b12, b22, bx, by, bz, lx, ly, lz, cr, sr) {
+  writeAffine(mesh, idx,
+    b00, b10, b20,
+    cr * b01 + sr * b02, cr * b11 + sr * b12, cr * b21 + sr * b22,
+    -sr * b01 + cr * b02, -sr * b11 + cr * b12, -sr * b21 + cr * b22,
+    bx + b00 * lx + b01 * ly + b02 * lz,
+    by + b10 * lx + b11 * ly + b12 * lz,
+    bz + b20 * lx + b21 * ly + b22 * lz);
+}
+
+// mesh[idx] = Body * (T(lx,ly,lz) * Rx(rx) * Rz(rz)); cr/sr = cos/sin(rx), cz/sz = cos/sin(rz)
+function writePartRxRz(mesh, idx, b00, b10, b20, b01, b11, b21, b02, b12, b22, bx, by, bz, lx, ly, lz, cr, sr, cz, sz) {
+  const v0x = cz, v0y = cr * sz, v0z = sr * sz;
+  const v1x = -sz, v1y = cr * cz, v1z = sr * cz;
+  const v2y = -sr, v2z = cr; // v2x = 0
+  writeAffine(mesh, idx,
+    v0x * b00 + v0y * b01 + v0z * b02, v0x * b10 + v0y * b11 + v0z * b12, v0x * b20 + v0y * b21 + v0z * b22,
+    v1x * b00 + v1y * b01 + v1z * b02, v1x * b10 + v1y * b11 + v1z * b12, v1x * b20 + v1y * b21 + v1z * b22,
+    v2y * b01 + v2z * b02, v2y * b11 + v2z * b12, v2y * b21 + v2z * b22,
+    bx + b00 * lx + b01 * ly + b02 * lz,
+    by + b10 * lx + b11 * ly + b12 * lz,
+    bz + b20 * lx + b21 * ly + b22 * lz);
 }
 
 const BL = BLOCK_CENTERS;
 const O = 10.7;
+
+// 4.14 perf: 1 m "guaranteed walkable" grid over the inner city. A cell is safe when
+// every point inside it is at least WG_R away from every blocker / circle /
+// tree trunk and from the city edge, and is not in the outer districts / connector /
+// pier (all of which start well east of the grid). safe ⟹ isCityWalkable() is true
+// for any pedestrian radius ≤ 0.3, so _move() skips the ~300-shape exact scan.
+const WG_CELL = 1;
+const WG_MIN = -116;
+const WG_N = 232; // 1 m cells covering [-116, 116) → inner city (±115.6)
+const WG_R = 0.32;
+const _walkBlocked = new Uint8Array(WG_N * WG_N);
+{
+  const limit = CITY_HALF - WG_R;
+  for (let ix = 0; ix < WG_N; ix++) {
+    const x0 = WG_MIN + ix * WG_CELL, x1 = x0 + WG_CELL;
+    if (x1 >= limit || x0 <= -limit) for (let iz = 0; iz < WG_N; iz++) _walkBlocked[ix * WG_N + iz] = 1;
+  }
+  for (let iz = 0; iz < WG_N; iz++) {
+    const z0 = WG_MIN + iz * WG_CELL, z1 = z0 + WG_CELL;
+    if (z1 >= limit || z0 <= -limit) for (let ix = 0; ix < WG_N; ix++) _walkBlocked[ix * WG_N + iz] = 1;
+  }
+  const markRect = (x0, x1, z0, z1) => {
+    const ix0 = Math.max(0, Math.floor((x0 - WG_MIN) / WG_CELL));
+    const ix1 = Math.min(WG_N - 1, Math.floor((x1 - WG_MIN) / WG_CELL));
+    const iz0 = Math.max(0, Math.floor((z0 - WG_MIN) / WG_CELL));
+    const iz1 = Math.min(WG_N - 1, Math.floor((z1 - WG_MIN) / WG_CELL));
+    for (let ix = ix0; ix <= ix1; ix++) {
+      const row = ix * WG_N;
+      for (let iz = iz0; iz <= iz1; iz++) _walkBlocked[row + iz] = 1;
+    }
+  };
+  for (let i = 0; i < WALK_BLOCKERS.length; i++) {
+    const r = WALK_BLOCKERS[i];
+    markRect(r.x0 - WG_R, r.x1 + WG_R, r.z0 - WG_R, r.z1 + WG_R);
+  }
+  for (let i = 0; i < WALK_CIRCLES.length; i++) {
+    const c = WALK_CIRCLES[i], rr = c.r + WG_R;
+    markRect(c.x - rr, c.x + rr, c.z - rr, c.z + rr);
+  }
+  for (let i = 0; i < TREE_TRUNKS.length; i++) {
+    const c = TREE_TRUNKS[i], rr = c.r + WG_R;
+    markRect(c.x - rr, c.x + rr, c.z - rr, c.z + rr);
+  }
+}
+
+function canWalkFast(x, z, radius) {
+  if (radius > 0.3) return false;
+  const fx = x - WG_MIN, fz = z - WG_MIN;
+  if (fx < 0 || fx >= WG_N || fz < 0 || fz >= WG_N) return false;
+  const ix = fx | 0, iz = fz | 0;
+  return _walkBlocked[ix * WG_N + iz] === 0;
+}
 
 /**
  * Living city crowd (2.0): citizens, shoppers, tourists, vendors, guards and
@@ -154,7 +238,6 @@ export class Pedestrians {
     };
     // decide accessory styles: 0 plain, 1 bun, 2 cap, 3 hat
     let styleCounter = 0;
-    const roles = defs.map((d) => d.role);
     const styles = defs.map((d, i) => {
       if (d.officer || d.guard) return 2;
       if (d.role === 'vendor') return 3;
@@ -180,6 +263,7 @@ export class Pedestrians {
       umbrella: make(g.umbrella, n, false),
     };
     this.meshes.umbrella.material = this.umbMaterial;
+    this._meshList = Object.values(this.meshes);
     const m = this.meshes;
     for (let i = bunCount; i < m.bun.count; i++) m.bun.setMatrixAt(i, _zero);
     for (let i = capCount; i < m.cap.count; i++) m.cap.setMatrixAt(i, _zero);
@@ -298,9 +382,9 @@ export class Pedestrians {
 
   _move(p, dx, dz, radius = 0.3) {
     const nx = p.wx + dx, nz = p.wz + dz;
-    if (isCityWalkable(nx, nz, radius, p.wy || 0)) { p.wx = nx; p.wz = nz; return true; }
-    if (isCityWalkable(nx, p.wz, radius, p.wy || 0)) { p.wx = nx; return true; }
-    if (isCityWalkable(p.wx, nz, radius, p.wy || 0)) { p.wz = nz; return true; }
+    if (canWalkFast(nx, nz, radius) || isCityWalkable(nx, nz, radius, p.wy || 0)) { p.wx = nx; p.wz = nz; return true; }
+    if (canWalkFast(nx, p.wz, radius) || isCityWalkable(nx, p.wz, radius, p.wy || 0)) { p.wx = nx; return true; }
+    if (canWalkFast(p.wx, nz, radius) || isCityWalkable(p.wx, nz, radius, p.wy || 0)) { p.wz = nz; return true; }
     return false;
   }
 
@@ -312,19 +396,27 @@ export class Pedestrians {
     const night = ctx.night ?? 0;
     const wanted = ctx.wanted ?? 0;
     const playerInside = Boolean(player?.inside);
-    const m = this.meshes;
+    const list = this.list;
+    const count = list.length;
     const cars = ctx.cars || game?.spawn?.cars || null;
     const t = elapsed;
+    const chasingFoot = wanted > 0 && player && player.mode === 'foot' && !player.ride && !playerInside && !game?.dying;
+    const sprinting = Boolean(player && !playerInside && Math.abs(player.speed || 0) > 6.2 && !game?.vehicle);
+    const nightHide = night > 0.66;
 
     // 4.3: 4 m numeric-key NPC grid for separation & small talk (replaces two O(N²) full-list scans)
+    // 4.14: only clear the cells used last frame instead of iterating every historical cell.
     const pedGrid = this._pedGrid || (this._pedGrid = new Map());
-    for (const arr of pedGrid.values()) arr.length = 0;
-    for (let j = 0; j < this.list.length; j++) {
-      const o = this.list[j];
+    const pedUsed = this._pedUsed || (this._pedUsed = []);
+    for (let u = 0; u < pedUsed.length; u++) pedGrid.get(pedUsed[u]).length = 0;
+    pedUsed.length = 0;
+    for (let j = 0; j < count; j++) {
+      const o = list[j];
       if (o.hidden) continue;
       const key = (Math.floor(o.wx / 4) + 512) * 1024 + (Math.floor(o.wz / 4) + 512);
       let arr = pedGrid.get(key);
       if (!arr) { arr = []; pedGrid.set(key, arr); }
+      if (arr.length === 0) pedUsed.push(key);
       arr.push(j);
     }
 
@@ -332,24 +424,27 @@ export class Pedestrians {
     let carBuckets = null;
     if (cars && cars.length > 12) {
       carBuckets = this._carBuckets || (this._carBuckets = new Map());
-      carBuckets.clear();
+      const carUsed = this._carUsed || (this._carUsed = []);
+      for (let u = 0; u < carUsed.length; u++) carBuckets.get(carUsed[u]).length = 0;
+      carUsed.length = 0;
       for (let ci = 0; ci < cars.length; ci++) {
         const c = cars[ci];
         if (!c.active || c.skidded) continue;
         const key = (Math.floor(c.x / 8) + 512) * 1024 + (Math.floor(c.z / 8) + 512);
         let arr = carBuckets.get(key);
         if (!arr) { arr = []; carBuckets.set(key, arr); }
+        if (arr.length === 0) carUsed.push(key);
         arr.push(c);
       }
     }
 
-    for (let k = 0; k < this.list.length; k++) {
-      const p = this.list[k];
+    for (let k = 0; k < count; k++) {
+      const p = list[k];
       const i = p.item;
       if (p.hitCd > 0) p.hitCd -= dt;
       if (p.chatCd > 0) p.chatCd -= dt;
       // Night / schedule: NPCScheduleManager decides for ambient & night-only NPCs
-      const hideNow = p.schedHidden !== undefined ? p.schedHidden : (p.homeNight && night > 0.66);
+      const hideNow = p.schedHidden !== undefined ? p.schedHidden : (p.homeNight && nightHide);
       if (hideNow !== p.hidden) {
         p.hidden = hideNow;
         if (!hideNow) { p.wx = p.pts[0][0]; p.wz = p.pts[0][1]; p.seg = p.pts.length > 1 ? 1 : 0; p.fleeT = 0; p.chatT = 0; }
@@ -367,27 +462,28 @@ export class Pedestrians {
       }
       let moving = 0.15;
       let targetYaw = p.yaw;
-      let y = p.wy;
       p.wy = groundHeightAt(p.wx, p.wz, p.wy || 0);
-      y = p.wy;
+      const y = p.wy;
 
       // ---------- 4.1 city jobs: hailing / boarding / leaving passengers (JobsManager) ----------
       if (p.jobState) {
         if (p.jobState === 'hailing') {
-          if (player && Math.hypot(player.x - p.wx, player.z - p.wz) < 30) targetYaw = Math.atan2(player.x - p.wx, player.z - p.wz);
-          else targetYaw = Math.PI * 0.12 + Math.sin(t * 0.7 + p.phase) * 0.4;
+          if (player) {
+            const hdx = player.x - p.wx, hdz = player.z - p.wz;
+            targetYaw = hdx * hdx + hdz * hdz < 900 ? Math.atan2(hdx, hdz) : Math.PI * 0.12 + Math.sin(t * 0.7 + p.phase) * 0.4;
+          } else targetYaw = Math.PI * 0.12 + Math.sin(t * 0.7 + p.phase) * 0.4;
           p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, dt * 6);
           p.holdUmb = rain > 0.3 && p.outdoor;
           // wave the arm high to flag down the taxi
           this._placeItem(p, i, y, 0.12, 0.55 + Math.sin(t * 9 + p.phase) * 0.55, true);
-          this._updateUmbrella(p, i, y, dt);
+          if (p.holdUmb || p._umbOn) this._updateUmbrella(p, i, y, dt);
           continue;
         }
         if (p.jobState === 'boarding' || p.jobState === 'leaving') {
           const tgt = p.jobTarget;
           if (tgt) {
             const dx = tgt.x - p.wx, dz = tgt.z - p.wz;
-            const d = Math.hypot(dx, dz);
+            const d = Math.sqrt(dx * dx + dz * dz);
             if (d > 0.22) {
               const sp = p.jobState === 'boarding' ? 3.1 : 1.35;
               const step = Math.min(d, sp * dt);
@@ -402,7 +498,7 @@ export class Pedestrians {
           }
           p.holdUmb = false;
           this._placeItem(p, i, y, moving, 0, true);
-          this._updateUmbrella(p, i, y, dt);
+          if (p._umbOn) this._updateUmbrella(p, i, y, dt);
           continue;
         }
         if (p.jobState === 'riding') {
@@ -414,10 +510,9 @@ export class Pedestrians {
       // ---------- officers: chase the on-foot wanted pelican ----------
       if (p.officer) {
         if (p.unitCd > 0) p.unitCd -= dt;
-        const chasing = wanted > 0 && player && player.mode === 'foot' && !player.ride && !playerInside && !game?.dying;
-        if (chasing) {
+        if (chasingFoot) {
           const dx = player.x - p.wx, dz = player.z - p.wz;
-          const dist = Math.hypot(dx, dz);
+          const dist = Math.sqrt(dx * dx + dz * dz);
           p.chaseT = 2.2;
           if (dist > 1.1) {
             const sp = 4.9;
@@ -443,10 +538,10 @@ export class Pedestrians {
         const tx = player ? player.x : p.wx - Math.sin(p.yaw);
         const tz = player ? player.z : p.wz - Math.cos(p.yaw);
         let ax = p.wx - tx, az = p.wz - tz;
-        const al = Math.hypot(ax, az) || 1;
+        const al = Math.sqrt(ax * ax + az * az) || 1;
         ax = ax / al + Math.sin(t * 3 + p.phase) * 0.25;
         az = az / al + Math.cos(t * 3 + p.phase) * 0.25;
-        const fl = Math.hypot(ax, az) || 1;
+        const fl = Math.sqrt(ax * ax + az * az) || 1;
         const step = 5.2 * dt;
         const fled = this._move(p, (ax / fl) * step, (az / fl) * step, 0.3);
         if (!fled) {
@@ -460,13 +555,16 @@ export class Pedestrians {
         p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, dt * 12);
         p.holdUmb = false;
         this._placeItem(p, i, y, 1.45, 0, true);
+        if (p._umbOn) this._updateUmbrella(p, i, y, dt);
         continue;
       }
 
       // ---------- static roles: vendors, standing guards, paused tourists ----------
       if (p.static) {
-        if (player && Math.hypot(player.x - p.wx, player.z - p.wz) < 3.4) {
-          targetYaw = Math.atan2(player.x - p.wx, player.z - p.wz);
+        if (player) {
+          const sdx = player.x - p.wx, sdz = player.z - p.wz;
+          if (sdx * sdx + sdz * sdz < SENSE_R2) targetYaw = Math.atan2(sdx, sdz);
+          else targetYaw = Math.PI * 0.15 + Math.sin(t * 0.4 + p.phase) * 0.7;
         } else {
           targetYaw = Math.PI * 0.15 + Math.sin(t * 0.4 + p.phase) * 0.7;
         }
@@ -478,7 +576,7 @@ export class Pedestrians {
           // friendly wave
           p.cycle += dt * 8;
         }
-        this._updateUmbrella(p, i, y, dt);
+        if (p.holdUmb || p._umbOn) this._updateUmbrella(p, i, y, dt);
         continue;
       }
 
@@ -490,7 +588,7 @@ export class Pedestrians {
         p.yaw += wrapAngle(targetYaw - p.yaw) * Math.min(1, dt * 8);
         p.holdUmb = rain > 0.3 && p.outdoor;
         this._placeItem(p, i, y, 0.1, 0, true);
-        this._updateUmbrella(p, i, y, dt);
+        if (p.holdUmb || p._umbOn) this._updateUmbrella(p, i, y, dt);
         continue;
       }
       // tourists occasionally stop to take a photo
@@ -502,7 +600,7 @@ export class Pedestrians {
         p.photoT -= dt;
         p.cycle += dt * 1.4;
         this._placeItem(p, i, y, 0.1, 0.55 + Math.sin(t * 5) * 0.1, true);
-        this._updateUmbrella(p, i, y, dt);
+        if (p._umbOn) this._updateUmbrella(p, i, y, dt);
         continue;
       }
       // obstacle / traffic pause
@@ -510,7 +608,7 @@ export class Pedestrians {
         p.pauseT -= dt;
         p.cycle += dt * 1.2;
         this._placeItem(p, i, y, 0.1, 0, true);
-        this._updateUmbrella(p, i, y, dt);
+        if (p._umbOn) this._updateUmbrella(p, i, y, dt);
         continue;
       }
       if (cars) {
@@ -533,7 +631,8 @@ export class Pedestrians {
             }
           }
         } else {
-          for (const c of cars) {
+          for (let ci = 0; ci < cars.length; ci++) {
+            const c = cars[ci];
             if (!c.active || c.skidded) continue;
             if (Math.abs(c.x - ax) > 4 || Math.abs(c.z - az) > 4) continue;
             blockedByCar = true;
@@ -543,42 +642,50 @@ export class Pedestrians {
         if (blockedByCar) p.pauseT = 0.45;
         if (p.pauseT > 0) {
           this._placeItem(p, i, y, 0.1, 0, true);
-          this._updateUmbrella(p, i, y, dt);
+          if (p.holdUmb || p._umbOn) this._updateUmbrella(p, i, y, dt);
           continue;
         }
       }
 
       // ---------- walk the waypoint route ----------
-      const wp = this._waypoint(p);
+      const pts = p.pts;
+      const wp = pts[p.seg];
       let dx = wp[0] - p.wx, dz = wp[1] - p.wz;
-      let dist = Math.hypot(dx, dz);
+      let dist = Math.sqrt(dx * dx + dz * dz);
       if (dist < 0.45) {
         this._advanceWaypoint(p);
-        const nw = this._waypoint(p);
+        const nw = pts.length === 1 ? pts[0] : pts[p.seg];
         dx = nw[0] - p.wx; dz = nw[1] - p.wz;
-        dist = Math.hypot(dx, dz) || 1;
+        dist = Math.sqrt(dx * dx + dz * dz) || 1;
       }
       // rain: walk faster with an umbrella
       p.holdUmb = rain > 0.28;
       const sp = p.baseSpeed * (p.holdUmb ? 1.22 : 1) * (p.role === 'shopper' ? 1.05 : 1);
       const step = Math.min(dist, sp * dt);
       // separation from other NPCs (avoid stacking) — 3×3 neighbour cells only
+      // 4.14: resolve the 9 neighbour cells once and reuse them for small talk below.
       let sx = 0, sz = 0;
       const cgx = Math.floor(p.wx / 4), cgz = Math.floor(p.wz / 4);
-      for (let gx = cgx - 1; gx <= cgx + 1; gx++) {
-        for (let gz = cgz - 1; gz <= cgz + 1; gz++) {
-          const cell = pedGrid.get((gx + 512) * 1024 + (gz + 512));
-          if (!cell) continue;
-          for (let ai = 0; ai < cell.length; ai++) {
-            const j = cell[ai];
-            if (j === k) continue;
-            const o = this.list[j];
-            if (o.hidden) continue;
-            const ox = p.wx - o.wx, oz = p.wz - o.wz;
-            if (ox > 0.8 || ox < -0.8 || oz > 0.8 || oz < -0.8) continue;
-            const od = ox * ox + oz * oz;
-            if (od > 0.0001 && od < 0.42) { const ol = Math.sqrt(od); sx += (ox / ol) * (0.65 - ol); sz += (oz / ol) * (0.65 - ol); }
-          }
+      const baseKey = (cgx + 511) * 1024 + (cgz + 511);
+      let cellCount = 0;
+      for (let gx = 0; gx < 3; gx++) {
+        const rowKey = baseKey + gx * 1024;
+        for (let gz = 0; gz < 3; gz++) {
+          const cell = pedGrid.get(rowKey + gz);
+          if (cell && cell.length) _cells[cellCount++] = cell;
+        }
+      }
+      for (let ci = 0; ci < cellCount; ci++) {
+        const cell = _cells[ci];
+        for (let ai = 0; ai < cell.length; ai++) {
+          const j = cell[ai];
+          if (j === k) continue;
+          const o = list[j];
+          if (o.hidden) continue;
+          const ox = p.wx - o.wx, oz = p.wz - o.wz;
+          if (ox > 0.8 || ox < -0.8 || oz > 0.8 || oz < -0.8) continue;
+          const od = ox * ox + oz * oz;
+          if (od > 0.0001 && od < 0.42) { const ol = Math.sqrt(od); sx += (ox / ol) * (0.65 - ol); sz += (oz / ol) * (0.65 - ol); }
         }
       }
       const mvx = (dx / dist) * step + sx * dt * 1.5;
@@ -591,34 +698,37 @@ export class Pedestrians {
 
       // small talk: occasionally stop & face another walker nearby (neighbour cells only)
       if (p.chatCd <= 0 && p.role !== 'guard' && p.role !== 'officer') {
-        chatScan: for (let gx = cgx - 1; gx <= cgx + 1; gx++) {
-          for (let gz = cgz - 1; gz <= cgz + 1; gz++) {
-            const cell = pedGrid.get((gx + 512) * 1024 + (gz + 512));
-            if (!cell) continue;
-            for (let ai = 0; ai < cell.length; ai++) {
-              const j = cell[ai];
-              if (j === k) continue;
-              const o = this.list[j];
-              if (o.hidden || o.chatT > 0 || o.static || o.officer || o.guard) continue;
-              if (Math.abs(o.wx - p.wx) < 1.35 && Math.abs(o.wz - p.wz) < 1.35 && Math.hypot(o.wx - p.wx, o.wz - p.wz) < 1.35 && o.chatCd <= 0 && Math.random() < 0.02) {
-                p.chatT = 1.9; o.chatT = 1.9; p.chatWith = o; o.chatWith = p; p.chatCd = 8; o.chatCd = 8;
-                break chatScan;
-              }
+        chatScan: for (let ci = 0; ci < cellCount; ci++) {
+          const cell = _cells[ci];
+          for (let ai = 0; ai < cell.length; ai++) {
+            const j = cell[ai];
+            if (j === k) continue;
+            const o = list[j];
+            if (o.hidden || o.chatT > 0 || o.static || o.officer || o.guard) continue;
+            const ox = o.wx - p.wx, oz = o.wz - p.wz;
+            if (ox > 1.35 || ox < -1.35 || oz > 1.35 || oz < -1.35) continue;
+            if (ox * ox + oz * oz >= CHAT_R2) continue;
+            if (o.chatCd > 0) continue;
+            if (Math.random() < 0.02) {
+              p.chatT = 1.9; o.chatT = 1.9; p.chatWith = o; o.chatWith = p; p.chatCd = 8; o.chatCd = 8;
+              break chatScan;
             }
           }
         }
       }
       // react to a sprinting pelican rushing past
-      if (player && !player.inside && Math.abs(player.speed || 0) > 6.2 && !game?.vehicle) {
-        const pd = Math.hypot(player.x - p.wx, player.z - p.wz);
-        if (pd < 1.6 && p.chatT <= 0) p.fleeT = Math.max(p.fleeT, 0.8);
+      if (sprinting && p.chatT <= 0) {
+        const pdx = player.x - p.wx, pdz = player.z - p.wz;
+        if (pdx * pdx + pdz * pdz < SPRINT_R2) p.fleeT = Math.max(p.fleeT, 0.8);
       }
       this._placeItem(p, i, y, moving, 0, true);
-      this._updateUmbrella(p, i, y, dt);
+      if (p.holdUmb || p._umbOn) this._updateUmbrella(p, i, y, dt);
     }
 
     // ---- cyclists ----
-    for (const c of this.cyclists) {
+    const cyclists = this.cyclists;
+    for (let ci = 0; ci < cyclists.length; ci++) {
+      const c = cyclists[ci];
       if (c.mode === 'ring') {
         const r = 171.5;
         c.angle += (c.speed / r) * dt;
@@ -644,10 +754,13 @@ export class Pedestrians {
   _updateUmbrella(p, i, y, dt) {
     const um = this.meshes.umbrella;
     if (p.holdUmb) {
-      _e.set(0, p.yaw, 0.08);
-      _q.setFromEuler(_e);
-      _mOut.compose(_v.set(p.wx + 0.26, y + 1.02, p.wz + 0.04), _q, _one);
-      um.setMatrixAt(i, _mOut);
+      // T(wx+0.26, y+1.02, wz+0.04) * Ry(yaw) * Rz(0.08)
+      const cyaw = Math.cos(p.yaw), syaw = Math.sin(p.yaw);
+      writeAffine(um, i,
+        cyaw * C008, S008, -syaw * C008,
+        -cyaw * S008, C008, syaw * S008,
+        syaw, 0, cyaw,
+        p.wx + 0.26, y + 1.02, p.wz + 0.04);
       p._umbOn = true;
     } else if (p._umbOn) {
       um.setMatrixAt(i, _zero);
@@ -667,66 +780,87 @@ export class Pedestrians {
     if (p._umbOn) { m.umbrella.setMatrixAt(i, _zero); p._umbOn = false; }
   }
 
-  _placeItem(p, i, y, moving, armExtra, _commit, t = 0) {
+  _placeItem(p, i, y, moving, armExtra, _commit) {
     const m = this.meshes;
-    const sw = Math.sin(p.cycle) * 0.56 * Math.min(1, moving);
-    const bob = Math.abs(Math.sin(p.cycle)) * 0.045 * Math.min(1.2, moving);
-    const rollBody = Math.sin(p.cycle) * 0.035 * Math.min(1, moving);
-    trs(_mRoot, p.wx, y + bob, p.wz, 0, p.yaw, 0);
-    _mRoot.scale(_v.set(p.scale, p.scale, p.scale));
-    trs(_mBody, 0, bob, 0, 0.05, 0, rollBody);
-    _mBody.premultiply(_mRoot);
-    for (const side of [-1, 1]) {
-      const rot = side < 0 ? sw : -sw;
-      trs(_mLocal, side * 0.105, 0.7, 0, rot, 0, 0);
-      _mOut.multiplyMatrices(_mBody, _mLocal);
-      m.legs.setMatrixAt(i * 2 + (side < 0 ? 0 : 1), _mOut);
+    const cyc = p.cycle;
+    const sinC = Math.sin(cyc);
+    const mm = moving < 1 ? moving : 1;
+    const sw = sinC * 0.56 * mm;
+    const bob = (sinC < 0 ? -sinC : sinC) * 0.045 * (moving < 1.2 ? moving : 1.2);
+    const roll = sinC * 0.035 * mm;
+
+    // Body world matrix = T(wx, y+bob, wz) * Ry(yaw) * S(scale) * T(0,bob,0) * Rx(0.05) * Rz(roll)
+    const s = p.scale;
+    const yaw = p.yaw;
+    const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+    const sr = Math.sin(roll), cr = Math.cos(roll);
+    // columns of Rx(0.05) * Rz(roll)
+    const b00 = cr, b10 = C005 * sr, b20 = S005 * sr;
+    const b01 = -sr, b11 = C005 * cr, b21 = S005 * cr;
+    const b02 = 0, b12 = -S005, b22 = C005;
+    // columns of s * Ry(yaw) * (Rx(0.05) * Rz(roll))
+    const r00 = s * (cyaw * b00 + syaw * b20), r10 = s * b10, r20 = s * (-syaw * b00 + cyaw * b20);
+    const r01 = s * (cyaw * b01 + syaw * b21), r11 = s * b11, r21 = s * (-syaw * b01 + cyaw * b21);
+    const r02 = s * (cyaw * b02 + syaw * b22), r12 = s * b12, r22 = s * (-syaw * b02 + cyaw * b22);
+    const bx = p.wx, by = y + bob + s * bob, bz = p.wz;
+    const i2 = i << 1;
+
+    // legs (left rot = +sw, right rot = -sw)
+    const cl = Math.cos(sw), sl = Math.sin(sw);
+    writePartRx(m.legs, i2, r00, r10, r20, r01, r11, r21, r02, r12, r22, bx, by, bz, -0.105, 0.7, 0, cl, sl);
+    writePartRx(m.legs, i2 + 1, r00, r10, r20, r01, r11, r21, r02, r12, r22, bx, by, bz, 0.105, 0.7, 0, cl, -sl);
+
+    // arms (left rz = +0.12, right rz = -0.12)
+    let armL = -sw * 0.8, armR = sw * 0.8;
+    if (p.photoT > 0) { armL = -1.45; armR = -1.45; }
+    else if (p.vendor && Math.sin(cyc * 5) > 0.6) { armL = -2.2; armR = -2.2; }
+    armR += armExtra;
+    writePartRxRz(m.arms, i2, r00, r10, r20, r01, r11, r21, r02, r12, r22, bx, by, bz, -0.29, 1.28, 0.02, Math.cos(armL), Math.sin(armL), C012, S012);
+    writePartRxRz(m.arms, i2 + 1, r00, r10, r20, r01, r11, r21, r02, r12, r22, bx, by, bz, 0.29, 1.28, 0.02, Math.cos(armR), Math.sin(armR), C012, -S012);
+
+    // torso (translation only)
+    writeAffine(m.torso, i, r00, r10, r20, r01, r11, r21, r02, r12, r22,
+      bx + r01 * 1.07, by + r11 * 1.07, bz + r21 * 1.07);
+
+    // head: local Euler(rx, ry, 0) = Rx(rx) * Ry(ry); eyes share the head matrix
+    const hRx = Math.sin(cyc * 0.5) * 0.04;
+    const hRy = Math.sin((this._now || 0) * 0.5 + p.phase) * 0.25;
+    const hcx = Math.cos(hRx), hsx = Math.sin(hRx);
+    const hcy = Math.cos(hRy), hsy = Math.sin(hRy);
+    const v0x = hcy, v0y = hsx * hsy, v0z = -hcx * hsy;
+    const v1y = hcx, v1z = hsx;
+    const v2x = hsy, v2y = -hsx * hcy, v2z = hcx * hcy;
+    const h00 = v0x * r00 + v0y * r01 + v0z * r02, h10 = v0x * r10 + v0y * r11 + v0z * r12, h20 = v0x * r20 + v0y * r21 + v0z * r22;
+    const h01 = v1y * r01 + v1z * r02, h11 = v1y * r11 + v1z * r12, h21 = v1y * r21 + v1z * r22;
+    const h02 = v2x * r00 + v2y * r01 + v2z * r02, h12 = v2x * r10 + v2y * r11 + v2z * r12, h22 = v2x * r20 + v2y * r21 + v2z * r22;
+    const hX = bx + r01 * 1.56 + r02 * 0.02, hY = by + r11 * 1.56 + r12 * 0.02, hZ = bz + r21 * 1.56 + r22 * 0.02;
+    writeAffine(m.head, i, h00, h10, h20, h01, h11, h21, h02, h12, h22, hX, hY, hZ);
+    writeAffine(m.eyes, i, h00, h10, h20, h01, h11, h21, h02, h12, h22, hX, hY, hZ);
+    // hair (local 0, 0.02, -0.02)
+    writeAffine(m.hair, i, h00, h10, h20, h01, h11, h21, h02, h12, h22,
+      hX + h01 * 0.02 - h02 * 0.02, hY + h11 * 0.02 - h12 * 0.02, hZ + h21 * 0.02 - h22 * 0.02);
+    const ix = p.idx;
+    if (ix.bun >= 0) {
+      writeAffine(m.bun, ix.bun, h00, h10, h20, h01, h11, h21, h02, h12, h22,
+        hX + h01 * 0.16 - h02 * 0.16, hY + h11 * 0.16 - h12 * 0.16, hZ + h21 * 0.16 - h22 * 0.16);
     }
-    for (const side of [-1, 1]) {
-      let rot = side < 0 ? -sw * 0.8 : sw * 0.8;
-      if (p.photoT > 0) rot = -1.45;
-      else if (p.vendor && Math.sin(p.cycle * 5) > 0.6) rot = -2.2;
-      rot += side > 0 ? armExtra : 0;
-      trs(_mLocal, side * 0.29, 1.28, 0.02, rot, 0, side * -0.12);
-      _mOut.multiplyMatrices(_mBody, _mLocal);
-      m.arms.setMatrixAt(i * 2 + (side < 0 ? 0 : 1), _mOut);
+    if (ix.cap >= 0) {
+      writeAffine(m.cap, ix.cap, h00, h10, h20, h01, h11, h21, h02, h12, h22,
+        hX + h01 * 0.06, hY + h11 * 0.06, hZ + h21 * 0.06);
     }
-    _mLocal.makeTranslation(0.0, 1.07, 0.0);
-    _mOut.multiplyMatrices(_mBody, _mLocal);
-    m.torso.setMatrixAt(i, _mOut);
-    trs(_mLocal, 0, 1.56, 0.02, Math.sin(p.cycle * 0.5) * 0.04, Math.sin((this._now || 0) * 0.5 + p.phase) * 0.25, 0);
-    _mHead.multiplyMatrices(_mBody, _mLocal);
-    m.head.setMatrixAt(i, _mHead);
-    m.eyes.setMatrixAt(i, _mHead);
-    trs(_mLocal, 0, 0.02, -0.02, 0, 0, 0);
-    _mOut.multiplyMatrices(_mHead, _mLocal);
-    m.hair.setMatrixAt(i, _mOut);
-    if (p.idx.bun >= 0) {
-      trs(_mLocal, 0, 0.16, -0.16, 0, 0, 0);
-      _mOut.multiplyMatrices(_mHead, _mLocal);
-      m.bun.setMatrixAt(p.idx.bun, _mOut);
+    if (ix.hat >= 0) {
+      writeAffine(m.hat, ix.hat, h00, h10, h20, h01, h11, h21, h02, h12, h22,
+        hX + h01 * 0.05, hY + h11 * 0.05, hZ + h21 * 0.05);
     }
-    if (p.idx.cap >= 0) {
-      trs(_mLocal, 0, 0.06, 0.0, 0, 0, 0);
-      _mOut.multiplyMatrices(_mHead, _mLocal);
-      m.cap.setMatrixAt(p.idx.cap, _mOut);
-    }
-    if (p.idx.hat >= 0) {
-      trs(_mLocal, 0, 0.05, 0.0, 0, 0, 0);
-      _mOut.multiplyMatrices(_mHead, _mLocal);
-      m.hat.setMatrixAt(p.idx.hat, _mOut);
-    }
-    if (p.idx.bag >= 0) {
-      trs(_mLocal, 0, 1.12, -0.24, 0.08, 0, 0);
-      _mOut.multiplyMatrices(_mBody, _mLocal);
-      m.bag.setMatrixAt(p.idx.bag, _mOut);
+    if (ix.bag >= 0) {
+      writePartRx(m.bag, ix.bag, r00, r10, r20, r01, r11, r21, r02, r12, r22, bx, by, bz, 0, 1.12, -0.24, C008, S008);
     }
     p._jobHidden = false;
   }
 
   // Commit all instance matrices once per frame (flush the dirty flag from item writes)
   _flush() {
-    const m = this.meshes;
-    for (const key of Object.keys(m)) m[key].instanceMatrix.needsUpdate = true;
+    const list = this._meshList;
+    for (let i = 0; i < list.length; i++) list[i].instanceMatrix.needsUpdate = true;
   }
 }

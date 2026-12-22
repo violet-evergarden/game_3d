@@ -55,106 +55,215 @@ function addGrain(ctx, w, h, rng, count, alpha, light = '#ffffff', dark = '#0000
 /* ------------------------------------------------------------------ */
 
 export function makeAsphaltTexture() {
-  const { canvas, ctx } = makeCanvas(256, 256);
+  const S = 256;
+  const { canvas, ctx } = makeCanvas(S, S);
   const rng = mulberry32(11);
   ctx.fillStyle = '#4c566a';
-  ctx.fillRect(0, 0, 256, 256);
-  // Soft large mottling
-  for (let i = 0; i < 26; i++) {
-    const x = rng() * 256;
-    const y = rng() * 256;
+  ctx.fillRect(0, 0, S, S);
+  // Soft large mottling (tile-wrapped so the 26× ring repeat stays seamless)
+  for (let i = 0; i < 30; i++) {
+    const x = rng() * S;
+    const y = rng() * S;
     const r = 24 + rng() * 44;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     const c = rng() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.06)';
-    g.addColorStop(0, c);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    const blob = (px, py) => {
+      const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, c);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(px - r, py - r, r * 2, r * 2);
+    };
+    blob(x, y);
+    if (x < r) blob(x + S, y);
+    if (x > S - r) blob(x - S, y);
+    if (y < r) blob(x, y + S);
+    if (y > S - r) blob(x, y - S);
   }
-  addGrain(ctx, 256, 256, rng, 650, 0.14, '#c9d4e6', '#1b2230');
+  // faint repair patches / resurfacing seams
+  ctx.fillStyle = 'rgba(28,36,52,0.10)';
+  ctx.fillRect(24, 150, 98, 56);
+  ctx.fillStyle = 'rgba(170,186,212,0.055)';
+  ctx.fillRect(140, 28, 78, 42);
+  ctx.strokeStyle = 'rgba(30,38,54,0.22)';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(24, 150, 98, 56);
+  // hairline cracks (kept inside the tile so the repeat has no seam)
+  ctx.strokeStyle = 'rgba(22,28,42,0.34)';
+  ctx.lineWidth = 1.1;
+  for (let k = 0; k < 4; k++) {
+    let px = 24 + rng() * 200;
+    let py = 20 + rng() * 190;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let s = 0; s < 4; s++) {
+      px = Math.max(8, Math.min(248, px + (rng() - 0.5) * 28));
+      py = Math.max(8, Math.min(248, py + 8 + rng() * 18));
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  // aggregate: fine grain + slightly coarser stones for close-up texture
+  addGrain(ctx, S, S, rng, 900, 0.13, '#cfd9ea', '#1b2230');
+  for (let i = 0; i < 230; i++) {
+    const x = rng() * S;
+    const y = rng() * S;
+    const r = 0.8 + rng() * 1.6;
+    ctx.globalAlpha = 0.10 + rng() * 0.16;
+    ctx.fillStyle = rng() > 0.45 ? '#d7e1f0' : '#2a3348';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
   return toTexture(canvas, { repeat: [1, 1] });
 }
 
 export function makeSidewalkTexture() {
-  const { canvas, ctx } = makeCanvas(256, 256);
-  const rng = mulberry32(23);
-  ctx.fillStyle = '#f1e4cf';
-  ctx.fillRect(0, 0, 256, 256);
+  const S = 256;
   const cell = 32;
+  const { canvas, ctx } = makeCanvas(S, S);
+  const rng = mulberry32(23);
+  ctx.fillStyle = '#e6d6bc';
+  ctx.fillRect(0, 0, S, S);
   for (let row = 0; row < 8; row++) {
     for (let col = 0; col < 8; col++) {
-      const shade = 236 + Math.floor(rng() * 18);
-      const g = shade;
-      const b = 214 + Math.floor(rng() * 16);
-      ctx.fillStyle = `rgb(${shade},${g - 8},${b - 18})`;
-      ctx.fillRect(col * cell + 1, row * cell + 1, cell - 2, cell - 2);
+      const x = col * cell;
+      const y = row * cell;
+      const shade = 233 + Math.floor(rng() * 18);
+      const b = 214 + Math.floor(rng() * 14);
+      ctx.fillStyle = `rgb(${shade},${shade - 8},${b - 18})`;
+      ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+      // bevel: light top-left edge, shaded bottom-right edge (reads as a raised slab)
+      ctx.fillStyle = 'rgba(255,252,244,0.42)';
+      ctx.fillRect(x + 2, y + 2, cell - 4, 1.6);
+      ctx.fillRect(x + 2, y + 2, 1.6, cell - 4);
+      ctx.fillStyle = 'rgba(150,124,92,0.24)';
+      ctx.fillRect(x + 2, y + cell - 3.6, cell - 4, 1.6);
+      ctx.fillRect(x + cell - 3.6, y + 2, 1.6, cell - 4);
+      // occasional tonal stain
+      if (rng() > 0.74) {
+        const r = 6 + rng() * 9;
+        const sx = x + 6 + rng() * 20;
+        const sy = y + 6 + rng() * 20;
+        const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
+        g.addColorStop(0, 'rgba(140,116,86,0.11)');
+        g.addColorStop(1, 'rgba(140,116,86,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+      }
+      // hairline crack in a few slabs
+      if (rng() > 0.86) {
+        ctx.strokeStyle = 'rgba(130,106,78,0.30)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(x + 4 + rng() * 8, y + 3);
+        ctx.lineTo(x + 12 + rng() * 10, y + 14 + rng() * 6);
+        ctx.lineTo(x + 18 + rng() * 8, y + cell - 3);
+        ctx.stroke();
+      }
     }
   }
-  ctx.strokeStyle = 'rgba(150, 122, 88, 0.32)';
-  ctx.lineWidth = 2;
+  // joints: dark groove + thin light lip
+  ctx.strokeStyle = 'rgba(142,114,80,0.42)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
   for (let i = 0; i <= 8; i++) {
-    ctx.beginPath();
-    ctx.moveTo(i * cell, 0);
-    ctx.lineTo(i * cell, 256);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i * cell);
-    ctx.lineTo(256, i * cell);
-    ctx.stroke();
+    ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, S);
+    ctx.moveTo(0, i * cell); ctx.lineTo(S, i * cell);
   }
-  addGrain(ctx, 256, 256, rng, 300, 0.1, '#ffffff', '#7a6248');
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,250,240,0.30)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    ctx.moveTo(i * cell + 2.6, 0); ctx.lineTo(i * cell + 2.6, S);
+    ctx.moveTo(0, i * cell + 2.6); ctx.lineTo(S, i * cell + 2.6);
+  }
+  ctx.stroke();
+  addGrain(ctx, S, S, rng, 440, 0.09, '#ffffff', '#8a7150');
   return toTexture(canvas, { repeat: [1, 1] });
 }
 
 export function makePlazaTexture() {
-  const { canvas, ctx } = makeCanvas(256, 256);
-  const rng = mulberry32(37);
-  ctx.fillStyle = '#ead6b8';
-  ctx.fillRect(0, 0, 256, 256);
+  const S = 256;
   const s = 32;
+  const { canvas, ctx } = makeCanvas(S, S);
+  const rng = mulberry32(37);
+  ctx.fillStyle = '#d9c3a1';
+  ctx.fillRect(0, 0, S, S);
+  const flecks = ['rgba(255,252,244,0.55)', 'rgba(196,124,88,0.42)', 'rgba(120,112,102,0.36)', 'rgba(228,178,116,0.45)'];
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
       const warm = (x + y) % 2 === 0;
       const jitter = Math.floor(rng() * 10);
+      const px = x * s, py = y * s;
       ctx.fillStyle = warm ? `rgb(${238 + jitter},${216 + jitter},${184 + jitter})` : `rgb(${224 + jitter},${198 + jitter},${166 + jitter})`;
-      ctx.fillRect(x * s + 1.5, y * s + 1.5, s - 3, s - 3);
+      ctx.fillRect(px + 1.5, py + 1.5, s - 3, s - 3);
+      // soft diagonal sheen across the tile
+      const sg = ctx.createLinearGradient(px, py, px + s, py + s);
+      sg.addColorStop(0, 'rgba(255,255,255,0.10)');
+      sg.addColorStop(0.5, 'rgba(255,255,255,0)');
+      sg.addColorStop(1, 'rgba(120,86,52,0.08)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(px + 1.5, py + 1.5, s - 3, s - 3);
+      // bevel edges
+      ctx.fillStyle = 'rgba(255,250,240,0.36)';
+      ctx.fillRect(px + 2.5, py + 2.5, s - 5, 1.4);
+      ctx.fillRect(px + 2.5, py + 2.5, 1.4, s - 5);
+      ctx.fillStyle = 'rgba(140,104,68,0.22)';
+      ctx.fillRect(px + 2.5, py + s - 3.9, s - 5, 1.4);
+      ctx.fillRect(px + s - 3.9, py + 2.5, 1.4, s - 5);
+      // terrazzo flecks
+      for (let k = 0; k < 4; k++) {
+        ctx.fillStyle = flecks[Math.floor(rng() * flecks.length)];
+        const fx = px + 4 + rng() * (s - 9);
+        const fy = py + 4 + rng() * (s - 9);
+        ctx.fillRect(fx, fy, 1 + rng() * 1.8, 1 + rng() * 1.2);
+      }
     }
   }
-  ctx.strokeStyle = 'rgba(140, 105, 70, 0.25)';
+  ctx.strokeStyle = 'rgba(136,102,68,0.30)';
   ctx.lineWidth = 2;
+  ctx.beginPath();
   for (let i = 0; i <= 8; i++) {
-    ctx.beginPath();
-    ctx.moveTo(i * s, 0);
-    ctx.lineTo(i * s, 256);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i * s);
-    ctx.lineTo(256, i * s);
-    ctx.stroke();
+    ctx.moveTo(i * s, 0); ctx.lineTo(i * s, S);
+    ctx.moveTo(0, i * s); ctx.lineTo(S, i * s);
   }
-  addGrain(ctx, 256, 256, rng, 200, 0.1, '#ffffff', '#7a6248');
+  ctx.stroke();
+  addGrain(ctx, S, S, rng, 300, 0.09, '#ffffff', '#7a6248');
   return toTexture(canvas, { repeat: [1, 1] });
 }
 
 export function makeGrassTexture() {
-  const { canvas, ctx } = makeCanvas(256, 256);
+  const S = 256;
+  const { canvas, ctx } = makeCanvas(S, S);
   const rng = mulberry32(53);
   ctx.fillStyle = '#73bf4c';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 46; i++) {
-    const x = rng() * 256;
-    const y = rng() * 256;
+  ctx.fillRect(0, 0, S, S);
+  // broad tonal patches (three greens for a mown, sun-dappled lawn)
+  for (let i = 0; i < 52; i++) {
+    const x = rng() * S;
+    const y = rng() * S;
     const r = 14 + rng() * 26;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, rng() > 0.5 ? 'rgba(170, 235, 110, 0.22)' : 'rgba(42, 120, 50, 0.16)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    const tone = rng();
+    const c = tone > 0.66 ? 'rgba(176, 238, 112, 0.22)' : tone > 0.33 ? 'rgba(42, 120, 50, 0.16)' : 'rgba(96, 170, 70, 0.18)';
+    const blob = (px, py) => {
+      const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, c);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(px - r, py - r, r * 2, r * 2);
+    };
+    blob(x, y);
+    if (x < r) blob(x + S, y);
+    if (x > S - r) blob(x - S, y);
+    if (y < r) blob(x, y + S);
+    if (y > S - r) blob(x, y - S);
   }
   // Little grass tufts
-  for (let i = 0; i < 130; i++) {
-    const x = rng() * 256;
-    const y = rng() * 256;
+  for (let i = 0; i < 150; i++) {
+    const x = 4 + rng() * 248;
+    const y = 4 + rng() * 248;
     ctx.strokeStyle = rng() > 0.5 ? 'rgba(50, 132, 55, 0.5)' : 'rgba(190, 240, 130, 0.42)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -162,23 +271,144 @@ export function makeGrassTexture() {
     ctx.lineTo(x + (rng() - 0.5) * 5, y - 3 - rng() * 4);
     ctx.stroke();
   }
+  // fine short blades for extra density
+  for (let i = 0; i < 260; i++) {
+    const x = 3 + rng() * 250;
+    const y = 3 + rng() * 250;
+    ctx.strokeStyle = rng() > 0.45 ? 'rgba(40, 118, 48, 0.32)' : 'rgba(176, 232, 118, 0.30)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rng() - 0.5) * 3, y - 2 - rng() * 2.5);
+    ctx.stroke();
+  }
+  // tiny clover / daisy specks
+  for (let i = 0; i < 22; i++) {
+    const x = 4 + rng() * 248;
+    const y = 4 + rng() * 248;
+    ctx.fillStyle = rng() > 0.72 ? 'rgba(255, 246, 178, 0.55)' : 'rgba(214, 240, 130, 0.40)';
+    ctx.beginPath();
+    ctx.arc(x, y, 1 + rng() * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
   return toTexture(canvas, { repeat: [1, 1] });
 }
 
 export function makeRoofTexture(base = '#b8b3ad') {
-  const { canvas, ctx } = makeCanvas(128, 128);
+  const S = 128;
+  const { canvas, ctx } = makeCanvas(S, S);
   const rng = mulberry32(71);
   ctx.fillStyle = base;
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-  ctx.lineWidth = 2;
-  for (let x = 0; x <= 128; x += 16) {
+  ctx.fillRect(0, 0, S, S);
+  // shingle / panel courses with subtle light/shade bands
+  for (let y = 0; y < S; y += 16) {
+    ctx.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect(0, y, S, 15);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(0, y, S, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    ctx.fillRect(0, y + 14.5, S, 1.5);
+  }
+  // standing seams with a highlight lip
+  for (let x = 0; x <= S; x += 16) {
+    ctx.fillStyle = 'rgba(0,0,0,0.14)';
+    ctx.fillRect(x, 0, 1.6, S);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillRect(x + 1.6, 0, 1, S);
+  }
+  addGrain(ctx, S, S, rng, 200, 0.12);
+  return toTexture(canvas, { repeat: [1, 1] });
+}
+
+/** Warm beach sand: wind-ripple bands, soft patches, grain and tiny shell/pebble specks. */
+export function makeSandTexture() {
+  const S = 256;
+  const { canvas, ctx } = makeCanvas(S, S);
+  const rng = mulberry32(97);
+  ctx.fillStyle = '#e8cf98';
+  ctx.fillRect(0, 0, S, S);
+  // wind-ripple bands (2 sine periods across x → seamless horizontally)
+  for (let i = 0; i < 8; i++) {
+    const y = 10 + rng() * (S - 20);
+    const amp = 3 + rng() * 4;
+    const ph = i * 1.3 + rng() * 2;
+    ctx.strokeStyle = rng() > 0.5 ? 'rgba(255,246,218,0.26)' : 'rgba(176,142,86,0.18)';
+    ctx.lineWidth = 3 + rng() * 5;
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 128);
+    for (let x = 0; x <= S; x += 16) {
+      const yy = y + Math.sin((x / S) * Math.PI * 4 + ph) * amp;
+      if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
     ctx.stroke();
   }
-  addGrain(ctx, 128, 128, rng, 120, 0.14);
+  // soft tonal patches
+  for (let i = 0; i < 26; i++) {
+    const x = rng() * S;
+    const y = rng() * S;
+    const r = 16 + rng() * 30;
+    const c = rng() > 0.5 ? 'rgba(255,246,214,0.16)' : 'rgba(170,132,78,0.12)';
+    const blob = (px, py) => {
+      const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, c);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(px - r, py - r, r * 2, r * 2);
+    };
+    blob(x, y);
+    if (x < r) blob(x + S, y);
+    if (x > S - r) blob(x - S, y);
+    if (y < r) blob(x, y + S);
+    if (y > S - r) blob(x, y - S);
+  }
+  addGrain(ctx, S, S, rng, 900, 0.14, '#fff6df', '#9c7b48');
+  // tiny shell / coral / pebble flecks
+  for (let i = 0; i < 46; i++) {
+    const x = rng() * S;
+    const y = rng() * S;
+    const r = 0.8 + rng() * 1.8;
+    ctx.globalAlpha = 0.32 + rng() * 0.38;
+    ctx.fillStyle = rng() > 0.55 ? '#fffaf0' : rng() > 0.5 ? '#f2b4a2' : '#b4946a';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  return toTexture(canvas, { repeat: [1, 1] });
+}
+
+/** Near-white corrugated container skin (multiplied by per-instance colours). */
+export function makeContainerTexture() {
+  const S = 128;
+  const { canvas, ctx } = makeCanvas(S, S);
+  const rng = mulberry32(131);
+  ctx.fillStyle = '#f2f2f2';
+  ctx.fillRect(0, 0, S, S);
+  const ribs = 12;
+  const rw = S / ribs;
+  for (let i = 0; i < ribs; i++) {
+    const x = i * rw;
+    const g = ctx.createLinearGradient(x, 0, x + rw, 0);
+    g.addColorStop(0, 'rgba(40,44,52,0.34)');
+    g.addColorStop(0.28, 'rgba(255,255,255,0.16)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0.05)');
+    g.addColorStop(0.82, 'rgba(40,44,52,0.18)');
+    g.addColorStop(1, 'rgba(40,44,52,0.34)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 6, rw + 0.5, S - 12);
+  }
+  // top & bottom rails
+  ctx.fillStyle = 'rgba(30,34,42,0.28)';
+  ctx.fillRect(0, 0, S, 6);
+  ctx.fillRect(0, S - 6, S, 6);
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillRect(0, 6, S, 1.6);
+  ctx.fillRect(0, S - 7.6, S, 1.6);
+  // weathering streaks
+  for (let i = 0; i < 14; i++) {
+    ctx.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(40,30,20,0.08)';
+    ctx.fillRect(rng() * S, 6 + rng() * 30, 2 + rng() * 5, 40 + rng() * 70);
+  }
+  addGrain(ctx, S, S, rng, 160, 0.08);
   return toTexture(canvas, { repeat: [1, 1] });
 }
 
@@ -199,27 +429,42 @@ function shade(hex, amount) {
 
 function drawWindow(ctx, x, y, w, h, { trim, lit = false, style = 'shop', rng }) {
   ctx.save();
-  // Frame
+  // Frame (soft drop shadow behind + bright lip on the trim)
+  ctx.fillStyle = 'rgba(40,30,20,0.16)';
+  roundRect(ctx, x - 2, y - 1, w + 6, h + 6.5, 4);
+  ctx.fill();
   ctx.fillStyle = trim;
   roundRect(ctx, x - 3, y - 3, w + 6, h + 6, 4);
   ctx.fill();
-  // Glass
-  const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
+  ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, x - 2.2, y - 2.2, w + 4.4, h + 4.4, 3);
+  ctx.stroke();
+  // Glass: richer gradient — warm lit interior vs cool sky reflection
+  const g = ctx.createLinearGradient(x, y, x + w * 0.45, y + h);
   if (lit) {
-    g.addColorStop(0, '#fff3c2');
-    g.addColorStop(1, '#ffd578');
+    g.addColorStop(0, '#fff8d8');
+    g.addColorStop(0.45, '#ffe9a4');
+    g.addColorStop(1, '#ffc664');
   } else {
-    g.addColorStop(0, '#bfe9ff');
-    g.addColorStop(0.55, '#7cc8f2');
-    g.addColorStop(1, '#4a9bd6');
+    g.addColorStop(0, '#d6f3ff');
+    g.addColorStop(0.42, '#8fd4f6');
+    g.addColorStop(0.78, '#58ade1');
+    g.addColorStop(1, '#3d85c3');
   }
   ctx.fillStyle = g;
   roundRect(ctx, x, y, w, h, 2.5);
   ctx.fill();
-  // Reflection streak
+  // Reflection streak + interior depth (clipped to the glass)
   ctx.save();
   roundRect(ctx, x, y, w, h, 2.5);
   ctx.clip();
+  // inset shadow under the lintel gives the pane depth
+  const topShadow = ctx.createLinearGradient(0, y, 0, y + h * 0.4);
+  topShadow.addColorStop(0, lit ? 'rgba(150,80,20,0.22)' : 'rgba(18,44,80,0.24)');
+  topShadow.addColorStop(1, 'rgba(18,44,80,0)');
+  ctx.fillStyle = topShadow;
+  ctx.fillRect(x, y, w, h * 0.4);
   ctx.fillStyle = 'rgba(255,255,255,0.3)';
   ctx.beginPath();
   ctx.moveTo(x - 4, y + h * 0.7);
@@ -228,6 +473,24 @@ function drawWindow(ctx, x, y, w, h, { trim, lit = false, style = 'shop', rng })
   ctx.lineTo(x - 4, y + h * 0.98);
   ctx.closePath();
   ctx.fill();
+  if (lit) {
+    // warm lamp glow pool inside the room
+    const rg = ctx.createRadialGradient(x + w * 0.5, y + h * 0.6, 1, x + w * 0.5, y + h * 0.6, Math.max(w, h) * 0.62);
+    rg.addColorStop(0, 'rgba(255,255,238,0.70)');
+    rg.addColorStop(0.55, 'rgba(255,238,172,0.22)');
+    rg.addColorStop(1, 'rgba(255,222,140,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(x, y, w, h);
+    if (rng && rng() > 0.45) {
+      // curtain pelmet silhouette
+      ctx.fillStyle = 'rgba(196,112,70,0.28)';
+      ctx.fillRect(x, y, w, h * 0.16);
+    }
+  } else {
+    // faint horizon line reflected in the glass
+    ctx.fillStyle = 'rgba(255,255,255,0.20)';
+    ctx.fillRect(x + w * 0.08, y + h * 0.52, w * 0.84, 1.2);
+  }
   if (rng && rng() > 0.6) {
     ctx.fillStyle = lit ? 'rgba(220, 120, 60, 0.25)' : 'rgba(255,255,255,0.25)';
     ctx.fillRect(x, y, w * 0.24, h);
@@ -248,6 +511,9 @@ function drawWindow(ctx, x, y, w, h, { trim, lit = false, style = 'shop', rng })
   ctx.fillStyle = shade(trim, -0.08);
   roundRect(ctx, x - 5, y + h + 1, w + 10, 4, 2);
   ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  roundRect(ctx, x - 4, y + h + 1, w + 8, 1.3, 0.6);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -258,6 +524,14 @@ function drawUpperFacade(ctx, W, H, top, height, spec, rng) {
   const margin = 16;
   const usable = W - margin * 2;
   const cellW = usable / cols;
+  // faint string courses between floors + soft shadow under the roof band
+  for (let f = 0; f <= upperFloors; f++) {
+    const y = top + f * floorH;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillRect(0, y - 1.5, W, 1.5);
+    ctx.fillStyle = 'rgba(60,40,25,0.09)';
+    ctx.fillRect(0, y, W, 2);
+  }
   for (let f = 0; f < upperFloors; f++) {
     const y0 = top + f * floorH;
     if (style === 'office') {
@@ -265,16 +539,25 @@ function drawUpperFacade(ctx, W, H, top, height, spec, rng) {
       const ww = usable + 8;
       const wh = Math.min(floorH * 0.56, 44);
       const wy = y0 + (floorH - wh) / 2;
+      // soft shadow under the band frame
+      ctx.fillStyle = 'rgba(30,40,60,0.14)';
+      roundRect(ctx, wx - 2, wy - 2, ww + 8, wh + 8, 5);
+      ctx.fill();
       ctx.fillStyle = trim;
       roundRect(ctx, wx - 4, wy - 4, ww + 8, wh + 8, 5);
       ctx.fill();
       const g = ctx.createLinearGradient(wx, wy, wx, wy + wh);
-      g.addColorStop(0, '#a9e1ff');
-      g.addColorStop(0.5, '#69b9ea');
-      g.addColorStop(1, '#3f8ac9');
+      g.addColorStop(0, '#c2ebff');
+      g.addColorStop(0.42, '#74c3f0');
+      g.addColorStop(0.62, '#4d9cd9');
+      g.addColorStop(1, '#367dbb');
       ctx.fillStyle = g;
       roundRect(ctx, wx, wy, ww, wh, 3);
       ctx.fill();
+      ctx.save();
+      roundRect(ctx, wx, wy, ww, wh, 3);
+      ctx.clip();
+      // sky reflection band + a diagonal glint
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
       ctx.beginPath();
       ctx.moveTo(wx, wy + wh * 0.55);
@@ -283,6 +566,18 @@ function drawUpperFacade(ctx, W, H, top, height, spec, rng) {
       ctx.lineTo(wx, wy + wh * 0.9);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath();
+      ctx.moveTo(wx + ww * 0.62, wy + wh);
+      ctx.lineTo(wx + ww * 0.86, wy);
+      ctx.lineTo(wx + ww * 0.95, wy);
+      ctx.lineTo(wx + ww * 0.72, wy + wh);
+      ctx.closePath();
+      ctx.fill();
+      // faint interior ceiling line
+      ctx.fillStyle = 'rgba(25,50,85,0.16)';
+      ctx.fillRect(wx, wy, ww, 2);
+      ctx.restore();
       ctx.strokeStyle = trim;
       ctx.lineWidth = 3;
       for (let c = 1; c < cols + 2; c++) {
@@ -292,10 +587,17 @@ function drawUpperFacade(ctx, W, H, top, height, spec, rng) {
         ctx.lineTo(x, wy + wh);
         ctx.stroke();
       }
-      if (rng() > 0.55) {
-        ctx.fillStyle = 'rgba(255, 232, 160, 0.5)';
+      if (rng() > 0.48) {
         const c = Math.floor(rng() * (cols + 1));
-        ctx.fillRect(wx + (ww / (cols + 1)) * c + 3, wy + 2, ww / (cols + 1) - 6, wh - 4);
+        const px = wx + (ww / (cols + 1)) * c + 3;
+        const pw = ww / (cols + 1) - 6;
+        ctx.fillStyle = 'rgba(255, 234, 164, 0.58)';
+        ctx.fillRect(px, wy + 2, pw, wh - 4);
+        // blinds / ceiling glow inside the lit bay
+        ctx.fillStyle = 'rgba(255, 250, 225, 0.42)';
+        ctx.fillRect(px, wy + 3, pw, Math.max(2, wh * 0.16));
+        ctx.fillStyle = 'rgba(170, 104, 40, 0.20)';
+        for (let b = 1; b < 4; b++) ctx.fillRect(px, wy + 2 + (wh - 4) * (b / 4), pw, 1);
       }
       continue;
     }
@@ -323,12 +625,27 @@ function drawUpperFacade(ctx, W, H, top, height, spec, rng) {
         ctx.moveTo(wx - 11, wy + wh - 9);
         ctx.lineTo(wx + ww + 11, wy + wh - 9);
         ctx.stroke();
+        // small AC unit tucked beside some balconies
+        if (cellW - ww > 14 && rng() > 0.45) {
+          const ax = wx + ww + 3.5;
+          const ay = wy + wh - 10;
+          ctx.fillStyle = 'rgba(30,40,55,0.20)';
+          roundRect(ctx, ax + 0.8, ay + 1, 7.4, 8.6, 1.5);
+          ctx.fill();
+          ctx.fillStyle = '#d7dce2';
+          roundRect(ctx, ax, ay, 7.4, 8.6, 1.5);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(90,102,118,0.65)';
+          for (let s = 0; s < 3; s++) ctx.fillRect(ax + 1.4, ay + 2 + s * 1.9, 4.6, 0.9);
+        }
       }
       if ((style === 'shop' || style === 'hotel') && floorH > 36 && (f * cols + c) % 3 === 1) {
         // Flower box
         ctx.fillStyle = shade(accent, -0.08);
         roundRect(ctx, wx - 2, wy + wh + 4, ww + 4, 8, 3);
         ctx.fill();
+        ctx.fillStyle = 'rgba(0,0,0,0.12)';
+        ctx.fillRect(wx, wy + wh + 10.5, ww, 1.5);
         const cols4 = ['#ff7b8a', '#ffd166', '#ff9f68', '#ffffff'];
         for (let k = 0; k < 4; k++) {
           ctx.fillStyle = cols4[(k + c) % 4];
@@ -339,6 +656,9 @@ function drawUpperFacade(ctx, W, H, top, height, spec, rng) {
       }
       if (style === 'hotel' && rng() > 0.72 && floorH > 36) {
         const cw = ww + 12;
+        ctx.fillStyle = 'rgba(0,0,0,0.14)';
+        roundRect(ctx, wx - 6, wy - 4, cw, 4, 1.5);
+        ctx.fill();
         for (let s = 0; s < 5; s++) {
           ctx.fillStyle = s % 2 === 0 ? accent : '#fff7e8';
           ctx.fillRect(wx - 6 + (cw / 5) * s, wy - 9, cw / 5, 7);
@@ -361,6 +681,17 @@ function drawShopFront(ctx, W, H, spec, rng) {
   ctx.fillStyle = accent;
   roundRect(ctx, sx, sy, sw, sh, 10);
   ctx.fill();
+  // glossy top sheen across the sign board
+  ctx.save();
+  roundRect(ctx, sx, sy, sw, sh, 10);
+  ctx.clip();
+  const sgl = ctx.createLinearGradient(0, sy, 0, sy + sh);
+  sgl.addColorStop(0, 'rgba(255,255,255,0.24)');
+  sgl.addColorStop(0.45, 'rgba(255,255,255,0.04)');
+  sgl.addColorStop(1, 'rgba(0,0,0,0.12)');
+  ctx.fillStyle = sgl;
+  ctx.fillRect(sx, sy, sw, sh);
+  ctx.restore();
   ctx.strokeStyle = 'rgba(255,255,255,0.78)';
   ctx.lineWidth = 2.5;
   roundRect(ctx, sx + 4, sy + 4, sw - 8, sh - 8, 7);
@@ -378,6 +709,10 @@ function drawShopFront(ctx, W, H, spec, rng) {
   // Striped awning painted band with scalloped edge
   const ay = sy + sh + 4;
   const ah = 16;
+  // soft drop shadow thrown on the storefront below the awning
+  ctx.fillStyle = 'rgba(40,25,12,0.16)';
+  roundRect(ctx, sx + 1, ay + ah + 2, sw - 2, 7, 3);
+  ctx.fill();
   ctx.save();
   roundRect(ctx, sx, ay, sw, ah + 9, 5);
   ctx.clip();
@@ -386,6 +721,13 @@ function drawShopFront(ctx, W, H, spec, rng) {
     ctx.fillStyle = i % 2 === 0 ? accent : '#fff8ea';
     ctx.fillRect(sx + (sw / stripes) * i, ay, sw / stripes + 1, ah);
   }
+  // cylindrical shading across each stripe for volume
+  const ag = ctx.createLinearGradient(0, ay, 0, ay + ah);
+  ag.addColorStop(0, 'rgba(255,255,255,0.24)');
+  ag.addColorStop(0.55, 'rgba(255,255,255,0.02)');
+  ag.addColorStop(1, 'rgba(0,0,0,0.18)');
+  ctx.fillStyle = ag;
+  ctx.fillRect(sx, ay, sw, ah);
   ctx.fillStyle = accent;
   for (let i = 0; i < stripes; i += 2) {
     ctx.beginPath();
@@ -423,7 +765,18 @@ function drawShopFront(ctx, W, H, spec, rng) {
   ctx.lineTo(winX, wy + wh);
   ctx.closePath();
   ctx.fill();
-  // Shelf and goods
+  // warm ceiling glow + pendant lights inside the shop window
+  ctx.fillStyle = 'rgba(255,248,214,0.38)';
+  ctx.fillRect(winX, wy, winW, 5);
+  ctx.fillStyle = 'rgba(255,255,240,0.85)';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(winX + 26 + i * 44, wy + 9, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Shelf and goods (two tiers for depth)
+  ctx.fillStyle = 'rgba(120, 72, 40, 0.30)';
+  ctx.fillRect(winX + 8, wy + wh * 0.46, winW - 16, 3);
   ctx.fillStyle = 'rgba(120, 72, 40, 0.38)';
   ctx.fillRect(winX + 8, wy + wh - 22, winW - 16, 4);
   for (let i = 0; i < 4; i++) {
@@ -431,6 +784,13 @@ function drawShopFront(ctx, W, H, spec, rng) {
     const ih = 10 + rng() * 10;
     ctx.fillStyle = ['#ff8c69', '#ffd166', '#7dd3fc', '#c4b5fd'][(i + Math.floor(rng() * 4)) % 4];
     roundRect(ctx, ix, wy + wh - 22 - ih, 13 + rng() * 5, ih, 2.5);
+    ctx.fill();
+  }
+  for (let i = 0; i < 4; i++) {
+    const ix = winX + 18 + i * ((winW - 40) / 4);
+    const ih = 6 + rng() * 7;
+    ctx.fillStyle = ['#ffd166', '#ff8c69', '#c4b5fd', '#7dd3fc'][(i + Math.floor(rng() * 4)) % 4];
+    roundRect(ctx, ix, wy + wh * 0.46 - ih, 11 + rng() * 4, ih, 2);
     ctx.fill();
   }
   ctx.restore();
@@ -450,11 +810,25 @@ function drawShopFront(ctx, W, H, spec, rng) {
   roundRect(ctx, dx + 4, wy + 4, doorW - 8, bottom - wy - 4, 3);
   ctx.fill();
   const dg = ctx.createLinearGradient(dx, wy, dx + doorW, bottom);
-  dg.addColorStop(0, '#c7ecff');
-  dg.addColorStop(1, '#63afe2');
+  dg.addColorStop(0, '#cdefff');
+  dg.addColorStop(0.55, '#7dc2ea');
+  dg.addColorStop(1, '#5a9fd6');
   ctx.fillStyle = dg;
   roundRect(ctx, dx + 8, wy + 8, doorW - 16, bottom - wy - 16, 2.5);
   ctx.fill();
+  // diagonal glass glint on the door
+  ctx.save();
+  roundRect(ctx, dx + 8, wy + 8, doorW - 16, bottom - wy - 16, 2.5);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.30)';
+  ctx.beginPath();
+  ctx.moveTo(dx + 8, wy + (bottom - wy) * 0.6);
+  ctx.lineTo(dx + 30, wy + 8);
+  ctx.lineTo(dx + 42, wy + 8);
+  ctx.lineTo(dx + 8, wy + (bottom - wy) * 0.86);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
   ctx.fillStyle = '#f8d477';
   ctx.beginPath();
   ctx.arc(dx + doorW - 14, wy + (bottom - wy) * 0.56, 3.2, 0, Math.PI * 2);
@@ -503,6 +877,14 @@ function drawLobbyFront(ctx, W, H, spec, rng) {
     ctx.fillStyle = g;
     roundRect(ctx, bx, wy, bw, wh + 1, 3);
     ctx.fill();
+    ctx.save();
+    roundRect(ctx, bx, wy, bw, wh + 1, 3);
+    ctx.clip();
+    // warm ceiling glow + faint floor reflection inside the lobby glazing
+    ctx.fillStyle = 'rgba(255,248,214,0.36)';
+    ctx.fillRect(bx + 3, wy + 1.5, bw - 6, 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(bx, bottom - wh * 0.22, bw, wh * 0.22);
     ctx.fillStyle = 'rgba(255,255,255,0.28)';
     ctx.beginPath();
     ctx.moveTo(bx, wy + wh * 0.7);
@@ -511,6 +893,15 @@ function drawLobbyFront(ctx, W, H, spec, rng) {
     ctx.lineTo(bx, wy + wh);
     ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.20)';
+    ctx.beginPath();
+    ctx.moveTo(bx + bw * 0.74, wy + wh);
+    ctx.lineTo(bx + bw * 0.96, wy);
+    ctx.lineTo(bx + bw, wy);
+    ctx.lineTo(bx + bw * 0.84, wy + wh);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
     if (i === 1) {
       ctx.strokeStyle = trim;
       ctx.lineWidth = 3.5;
@@ -582,6 +973,15 @@ function drawSideBase(ctx, W, H, spec, rng) {
       ctx.fillStyle = g;
       roundRect(ctx, bx, wy, bw, wh, 3);
       ctx.fill();
+      ctx.save();
+      roundRect(ctx, bx, wy, bw, wh, 3);
+      ctx.clip();
+      // inset lintel shadow + double glint for the side-wall windows
+      const sh = ctx.createLinearGradient(0, wy, 0, wy + wh * 0.32);
+      sh.addColorStop(0, 'rgba(18,44,80,0.22)');
+      sh.addColorStop(1, 'rgba(18,44,80,0)');
+      ctx.fillStyle = sh;
+      ctx.fillRect(bx, wy, bw, wh * 0.32);
       ctx.fillStyle = 'rgba(255,255,255,0.25)';
       ctx.beginPath();
       ctx.moveTo(bx, wy + wh * 0.75);
@@ -590,6 +990,15 @@ function drawSideBase(ctx, W, H, spec, rng) {
       ctx.lineTo(bx, wy + wh);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.beginPath();
+      ctx.moveTo(bx + bw * 0.66, wy + wh);
+      ctx.lineTo(bx + bw * 0.92, wy);
+      ctx.lineTo(bx + bw, wy);
+      ctx.lineTo(bx + bw * 0.78, wy + wh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
       ctx.strokeStyle = trim;
       ctx.lineWidth = 3.5;
       ctx.beginPath();
@@ -600,6 +1009,30 @@ function drawSideBase(ctx, W, H, spec, rng) {
   }
   ctx.fillStyle = shade(spec.wall, -0.25);
   ctx.fillRect(0, H - 8, W, 8);
+}
+
+/** Painted plaster wall base: wall colour + soft top light / grounded base + subtle mottling. */
+function paintWallBase(ctx, W, H, wall, rng) {
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, W, H);
+  const vg = ctx.createLinearGradient(0, 0, 0, H);
+  vg.addColorStop(0, 'rgba(255,255,255,0.10)');
+  vg.addColorStop(0.35, 'rgba(255,255,255,0)');
+  vg.addColorStop(0.78, 'rgba(40,25,12,0)');
+  vg.addColorStop(1, 'rgba(40,25,12,0.10)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 14; i++) {
+    const x = rng() * W;
+    const y = rng() * H;
+    const r = 18 + rng() * 36;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, rng() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(70,45,25,0.06)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  addGrain(ctx, W, H, rng, 300, 0.06, '#ffffff', '#4b3a2a');
 }
 
 /**
@@ -619,9 +1052,7 @@ export function makeFacadeTextures(spec) {
   const front = makeCanvas(W, H);
   {
     const { ctx } = front;
-    ctx.fillStyle = wall;
-    ctx.fillRect(0, 0, W, H);
-    addGrain(ctx, W, H, rng, 260, 0.06, '#ffffff', '#4b3a2a');
+    paintWallBase(ctx, W, H, wall, rng);
     ctx.fillStyle = shade(wall, 0.16);
     ctx.fillRect(0, 0, W, roofBand);
     ctx.fillStyle = shade(wall, -0.12);
@@ -647,9 +1078,7 @@ export function makeFacadeTextures(spec) {
   const side = makeCanvas(W, H);
   {
     const { ctx } = side;
-    ctx.fillStyle = wall;
-    ctx.fillRect(0, 0, W, H);
-    addGrain(ctx, W, H, rng, 260, 0.06, '#ffffff', '#4b3a2a');
+    paintWallBase(ctx, W, H, wall, rng);
     ctx.fillStyle = shade(wall, 0.16);
     ctx.fillRect(0, 0, W, roofBand);
     ctx.fillStyle = shade(wall, -0.12);

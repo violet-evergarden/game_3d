@@ -107,8 +107,8 @@ class MaterialLibrary {
       roughness: rough,
       metalness: metal,
       clearcoat: coat,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.2,
+      clearcoatRoughness: 0.045,
+      envMapIntensity: 1.35,
     });
   }
 
@@ -116,14 +116,14 @@ class MaterialLibrary {
   carGlass(color = 0x24415f, opacity = 0.74) {
     return this.physical(`carglass:${color}:${opacity}`, {
       color,
-      roughness: 0.05,
+      roughness: 0.035,
       metalness: 0.1,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
+      clearcoatRoughness: 0.02,
       transparent: true,
       opacity,
       depthWrite: false,
-      envMapIntensity: 1.65,
+      envMapIntensity: 1.9,
     });
   }
 
@@ -153,7 +153,7 @@ class MaterialLibrary {
   }
 
   /** Clear-coated glossy material for eyes, bill & claws. */
-  glossy(color, { rough = 0.22, coat = 0.85, coatRough = 0.08, vertexColors = false, clearcoat = coat } = {}) {
+  glossy(color, { rough = 0.22, coat = 0.85, coatRough = 0.06, vertexColors = false, clearcoat = coat } = {}) {
     return new THREE.MeshPhysicalMaterial({
       color,
       vertexColors,
@@ -161,7 +161,7 @@ class MaterialLibrary {
       metalness: 0.02,
       clearcoat,
       clearcoatRoughness: coatRough,
-      envMapIntensity: 1.15,
+      envMapIntensity: 1.22,
     });
   }
 

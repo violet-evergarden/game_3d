@@ -11,6 +11,50 @@ const shared = {
   cone: new THREE.ConeGeometry(1, 1.7, 7, 1),
 };
 
+/** Deterministic canopy-blob layout for a tree (shared by createTree & instanced park trees). */
+export function treeBlobParts(height, seed = 1) {
+  const rng = (n) => {
+    const x = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const R = height * 0.34;
+  const blobs = [
+    [0, R * 0.65, 0, R * 1.05],
+    [R * 0.72, R * 0.25, R * 0.15, R * 0.78],
+    [-R * 0.68, R * 0.28, -R * 0.12, R * 0.8],
+    [R * 0.1, R * 0.3, -R * 0.62, R * 0.72],
+    [-R * 0.12, R * 0.38, R * 0.58, R * 0.7],
+  ];
+  return blobs.map(([x, y, z, s]) => ({
+    pos: [x, y, z],
+    rot: [rng(s) * 0.6, rng(s + 3) * TAU, rng(s + 7) * 0.5],
+    scale: [s * 1.04, s * 0.92, s * 1.02],
+  }));
+}
+
+/** Deterministic blossom layout for a tree (7 small icosahedron puffs). */
+export function treeBlossomParts(height, seed = 1) {
+  const rng = (n) => {
+    const x = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const R = height * 0.34;
+  const count = 7;
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * TAU + rng(i) * 0.5;
+    const rr = R * (0.78 + rng(i + 5) * 0.35);
+    const yy = R * (0.45 + rng(i + 11) * 0.85);
+    const s = R * (0.2 + rng(i + 17) * 0.12);
+    out.push({
+      pos: [Math.cos(a) * rr * 0.72, yy, Math.sin(a) * rr * 0.72],
+      scale: s,
+      rot: [i, i * 1.7, 0],
+    });
+  }
+  return out;
+}
+
 /**
  * Low-poly round tree made of a tapered trunk and clustered faceted canopy blobs.
  * Returns { group, canopy, crown } — canopy can be gently swayed in update().
@@ -23,10 +67,6 @@ export function createTree(palette, {
   scale = 1,
   seed = 1,
 } = {}) {
-  const rng = (n) => {
-    const x = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453;
-    return x - Math.floor(x);
-  };
   const group = new THREE.Group();
   const trunkH = height * 0.52;
   const trunk = new THREE.Mesh(shared.trunk, trunkMat);
@@ -40,38 +80,17 @@ export function createTree(palette, {
   canopy.position.y = trunkH;
   group.add(canopy);
 
-  const R = height * 0.34;
-  const blobs = [
-    [0, R * 0.65, 0, R * 1.05],
-    [R * 0.72, R * 0.25, R * 0.15, R * 0.78],
-    [-R * 0.68, R * 0.28, -R * 0.12, R * 0.8],
-    [R * 0.1, R * 0.3, -R * 0.62, R * 0.72],
-    [-R * 0.12, R * 0.38, R * 0.58, R * 0.7],
-  ];
   const leafBatch = new GeometryBatch();
-  for (const [x, y, z, s] of blobs) {
-    leafBatch.add(shared.ico1, leafMat, {
-      pos: [x, y, z],
-      rot: [rng(s) * 0.6, rng(s + 3) * TAU, rng(s + 7) * 0.5],
-      scale: [s * 1.04, s * 0.92, s * 1.02],
-    });
+  for (const part of treeBlobParts(height, seed)) {
+    leafBatch.add(shared.ico1, leafMat, part);
   }
   const leaves = leafBatch.build({ castShadow: true, receiveShadow: true });
   canopy.add(leaves);
 
   if (blossomMat) {
     const bBatch = new GeometryBatch();
-    const count = 7;
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * TAU + rng(i) * 0.5;
-      const rr = R * (0.78 + rng(i + 5) * 0.35);
-      const yy = R * (0.45 + rng(i + 11) * 0.85);
-      const s = R * (0.2 + rng(i + 17) * 0.12);
-      bBatch.add(shared.ico0, blossomMat, {
-        pos: [Math.cos(a) * rr * 0.72, yy, Math.sin(a) * rr * 0.72],
-        scale: s,
-        rot: [i, i * 1.7, 0],
-      });
+    for (const part of treeBlossomParts(height, seed)) {
+      bBatch.add(shared.ico0, blossomMat, part);
     }
     const blossoms = bBatch.build({ castShadow: false, receiveShadow: true });
     canopy.add(blossoms);
@@ -81,27 +100,34 @@ export function createTree(palette, {
   return { group, canopy, trunk };
 }
 
-/** Add a cluster of faceted canopy puffs to a static geometry batch. */
-export function batchBush(batch, leafMat, pos, radius = 0.6, seed = 1) {
+/** Deterministic bush puff layout (3 icosahedron puffs) for batchBush / tinted instancing. */
+export function bushParts(pos, radius = 0.6, seed = 1) {
   const rng = (n) => {
     const x = Math.sin(seed * 91.17 + n * 37.31) * 43758.5453;
     return x - Math.floor(x);
   };
-  batch.add(shared.ico0, leafMat, {
-    pos: [pos[0], pos[1] + radius * 0.55, pos[2]],
-    scale: [radius * 1.15, radius * 0.95, radius * 1.1],
-    rot: [rng(1), rng(2) * TAU, rng(3)],
-  });
-  batch.add(shared.ico0, leafMat, {
-    pos: [pos[0] + radius * 0.7, pos[1] + radius * 0.38, pos[2] + radius * 0.2],
-    scale: radius * 0.68,
-    rot: [rng(4), rng(5) * TAU, rng(6)],
-  });
-  batch.add(shared.ico0, leafMat, {
-    pos: [pos[0] - radius * 0.6, pos[1] + radius * 0.4, pos[2] - radius * 0.25],
-    scale: radius * 0.72,
-    rot: [rng(7), rng(8) * TAU, rng(9)],
-  });
+  return [
+    {
+      pos: [pos[0], pos[1] + radius * 0.55, pos[2]],
+      scale: [radius * 1.15, radius * 0.95, radius * 1.1],
+      rot: [rng(1), rng(2) * TAU, rng(3)],
+    },
+    {
+      pos: [pos[0] + radius * 0.7, pos[1] + radius * 0.38, pos[2] + radius * 0.2],
+      scale: radius * 0.68,
+      rot: [rng(4), rng(5) * TAU, rng(6)],
+    },
+    {
+      pos: [pos[0] - radius * 0.6, pos[1] + radius * 0.4, pos[2] - radius * 0.25],
+      scale: radius * 0.72,
+      rot: [rng(7), rng(8) * TAU, rng(9)],
+    },
+  ];
+}
+
+/** Add a cluster of faceted canopy puffs to a static geometry batch. */
+export function batchBush(batch, leafMat, pos, radius = 0.6, seed = 1) {
+  for (const part of bushParts(pos, radius, seed)) batch.add(shared.ico0, leafMat, part);
 }
 
 /** Classic park bench facing local +Z. Adds to a static batch. */

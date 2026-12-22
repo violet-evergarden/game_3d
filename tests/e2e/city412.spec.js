@@ -18,14 +18,24 @@ test.describe('Pelican City Ride 4.12 — boomerang hand suppression, low-HP vig
       const rig = g.pelican.heldWeaponRig;
       const prop = rig.weapons.boomerang.group;
       const out = { rest: { root: rig.root.visible, prop: prop.visible, suppressed: rig.suppressed, active: rig.activeId, shown: rig.shown } };
-      // 1) throw: the hand prop disappears while the boomerang is out, the punch swing still plays
-      g.tryAttack(); await sleep(70);
+      // 1) throw: the hand prop disappears while the boomerang is out, the punch swing still plays.
+      // Sample the swing peak across frames: a single timed read can land on a frame hitch or near
+      // the zero crossing of the wind-up → strike curve when the host is busy.
+      g.tryAttack();
+      let mountPeak = 0;
+      const swingT0 = performance.now();
+      while (performance.now() - swingT0 < 360) {
+        mountPeak = Math.max(mountPeak, Math.abs(rig.mount.rotation.y));
+        await new Promise((r) => requestAnimationFrame(r));
+      }
       out.flying = {
         shots: g.boomerangs.length, root: rig.root.visible, prop: prop.visible, suppressed: rig.suppressed,
-        shown: rig.shown, active: rig.activeId, held: g.pelican.heldWeapon, mountY: rig.mount.rotation.y,
+        shown: rig.shown, active: rig.activeId, held: g.pelican.heldWeapon, mountPeak,
       };
       // 2) return & catch: prop reappears, rig stays visible/equipped
-      await sleep(2750);
+      const catchT0 = performance.now();
+      while (g.boomerangs.length > 0 && performance.now() - catchT0 < 4500) await sleep(40);
+      await sleep(40);
       out.caught = { shots: g.boomerangs.length, root: rig.root.visible, prop: prop.visible, suppressed: rig.suppressed, active: rig.activeId };
       // 3) manual clear restores immediately
       g.tryAttack(); await sleep(80);
@@ -56,7 +66,7 @@ test.describe('Pelican City Ride 4.12 — boomerang hand suppression, low-HP vig
     expect(res.flying.shown).toBe(true);
     expect(res.flying.active).toBe('boomerang');
     expect(res.flying.held).toBe('boomerang');
-    expect(Math.abs(res.flying.mountY)).toBeGreaterThan(0.2); // throw swing still animates while the prop is hidden
+    expect(res.flying.mountPeak).toBeGreaterThan(0.2); // throw swing still animates while the prop is hidden
     expect(res.caught).toEqual({ shots: 0, root: true, prop: true, suppressed: false, active: 'boomerang' });
     expect(res.cleared.mid).toEqual({ shots: 1, root: false, prop: false, suppressed: true });
     expect(res.cleared).toMatchObject({ mid: expect.any(Object), shots: 0, root: true, prop: true, suppressed: false });

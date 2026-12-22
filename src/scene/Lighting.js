@@ -6,16 +6,33 @@ const SHADOW_SIZES = { low: 1024, medium: 1536, high: 2048, ultra: 4096 };
 const SHADOW_EXTENTS = { low: 42, medium: 48, high: 54, ultra: 60 };
 const ENV_BASE = { low: 0.34, medium: 0.42, high: 0.5, ultra: 0.56 };
 const ENV_INTERVAL = { low: 6.0, medium: 4.0, high: 2.4, ultra: 1.4 };
+// PCF always takes 5 Vogel-disk taps regardless of radius, so a slightly larger radius
+// buys softer penumbras for free; tuned per tier for a consistent ~0.09–0.15 m blur.
+const SHADOW_RADIUS = { low: 1.8, medium: 2.4, high: 2.8, ultra: 3.0 };
+const SUN_DISTANCE = 95;
+
+// Rig colours (linear working space via THREE.Color). Fill = cool sky bounce from the
+// side opposite the key light; rim = warm horizon light that follows the key azimuth.
+const FILL_COLOR = new THREE.Color(0xb7dcff);
+const RIM_BASE_COLOR = new THREE.Color(0xffd7ad);
+
+const _right = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _snap = new THREE.Vector3();
+const _dir = new THREE.Vector3();
 
 /**
  * Pelican City — cinematic lighting rig (ACES Filmic pipeline).
  *
- *  - key light: sun by day / cool moon by night, PCF soft shadow map that
- *    follows the player and refreshes on a per-quality cadence;
- *  - hemisphere + ambient fill + cool rim light for colourful shadowed faces;
+ *  - key light: sun by day / cool moon by night, PCF soft shadow map whose frustum
+ *    follows the player, snaps to whole shadow-map texels (rock-steady edges) and
+ *    refreshes on a per-quality cadence;
+ *  - hemisphere + ambient fill + cool fill (opposite the key azimuth) + warm horizon
+ *    rim (tracking the key azimuth) for colourful, readable shadowed faces;
  *  - a live procedural sky IBL: a tiny sky/sun/ground scene is baked into a
- *    PMREM environment map and refreshed as the time of day & weather change,
- *    so car paint, glass, puddles and feathers reflect the actual sky.
+ *    PMREM environment map and refreshed as the time of day & weather change (with
+ *    a signature check so static skies don't re-bake), so car paint, glass, puddles
+ *    and feathers reflect the actual sky.
  */
 export class Lighting {
   constructor(scene, renderer, { quality = 'high' } = {}) {
@@ -30,12 +47,15 @@ export class Lighting {
     scene.add(this.ambient);
 
     this.activeDir = SUN_DIRECTION.clone();
+    // Effective light direction after folding in the "keep the sun above the horizon
+    // plane" clamp; used for both placement and shadow-texel snapping.
+    this._lightDir = SUN_DIRECTION.clone();
     this._sx = 0;
     this._sz = 0;
-    this._followX = 1e9;
-    this._followZ = 1e9;
+    this._followX = 0;
+    this._followZ = 0;
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.7);
-    this.sun.position.copy(SUN_DIRECTION).multiplyScalar(95);
+    this.sun.position.copy(SUN_DIRECTION).multiplyScalar(SUN_DISTANCE);
     this.sun.target.position.set(0, 0, 0);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.00028;
@@ -46,15 +66,18 @@ export class Lighting {
     scene.add(this.sun);
     scene.add(this.sun.target);
 
-    // Soft cool fill from the opposite side to keep shadowed faces colourful.
-    this.fill = new THREE.DirectionalLight(0xbfe3ff, 0.5);
-    this.fill.position.set(-45, 34, -38);
+    // Soft cool fill, placed opposite the key light's azimuth so shadowed faces always
+    // pick up sky bounce instead of flattening the lit side.
+    this.fill = new THREE.DirectionalLight(0xb7dcff, 0.5);
+    this.fill.position.set(-41.8, 30, -27.4);
     scene.add(this.fill);
 
-    // Subtle warm rim from the horizon.
-    this.rim = new THREE.DirectionalLight(0xffd2a6, 0.3);
-    this.rim.position.set(-20, 12, 55);
+    // Subtle warm rim from the horizon, tracking the key light's azimuth so sunset
+    // and sunrise wrap the scene in warm rim light.
+    this.rim = new THREE.DirectionalLight(0xffd7ad, 0.3);
+    this.rim.position.set(46, 11, 30);
     scene.add(this.rim);
+    this._updateLightRig();
 
     // Shared player headlight: permanently in the scene at intensity 0 so the
     // shader programs never recompile when the pelican hops into a car.
@@ -146,6 +169,17 @@ export class Lighting {
     }
   }
 
+  /** Quantised signature of the sky parameters — unchanged skies skip the PMREM re-bake. */
+  _envSignature(p) {
+    const q = (c, k) => `${Math.round(c.r * k)},${Math.round(c.g * k)},${Math.round(c.b * k)}`;
+    const d = p.sunDir || SUN_DIRECTION;
+    return [
+      q(p.top, 64), q(p.mid, 64), q(p.horizon, 64), q(p.ground, 64), q(p.sunColor, 64),
+      `${Math.round(d.x * 64)},${Math.round(d.y * 64)},${Math.round(d.z * 64)}`,
+      Math.round((p.sunPower || 0) * 64), Math.round((p.daylight || 0) * 32), Math.round((p.night || 0) * 32),
+    ].join('|');
+  }
+
   /**
    * Re-bake the procedural sky environment map (throttled by quality tier).
    * Called by SkySystem every frame with the blended sky colours.
@@ -153,6 +187,12 @@ export class Lighting {
   refreshEnvironment(p, force = false) {
     if (!this._pmrem || !this._envScene) return false;
     if (!force && !this._needsEnvRefresh && this._envClock < this.envInterval) return false;
+    const sig = this._envSignature(p);
+    if (!force && !this._needsEnvRefresh && sig === this._envKey) {
+      // Sky/mood hasn't visibly changed since the last bake — skip the GPU bake.
+      this._envClock = 0;
+      return false;
+    }
     this._needsEnvRefresh = false;
     this._envClock = 0;
     try {
@@ -174,6 +214,7 @@ export class Lighting {
       this.scene.environment = rt.texture;
       if (this._envRT) this._envRT.dispose();
       this._envRT = rt;
+      this._envKey = sig;
       return true;
     } catch (err) {
       console.warn('[Lighting] environment refresh failed', err);
@@ -207,20 +248,91 @@ export class Lighting {
     this._followZ = sz;
     this._sx = sx;
     this._sz = sz;
-    this.sun.target.position.set(sx, 0, sz);
-    this._placeSun();
+    this._updateShadowTarget();
+  }
+
+  /**
+   * Centre the shadow frustum on the desired follow point, snapping its light-space
+   * X/Y to whole shadow-map texels. The texel grid then stays locked to the world as
+   * the frustum moves, which removes the edge swim / shimmer that used to accompany
+   * every 4 m follow step (and lets high tier refresh shadows every 2nd frame cleanly).
+   */
+  _updateShadowTarget() {
+    const d = this._lightDir;
+    // Shadow-camera basis (matches THREE.DirectionalLightShadow.lookAt with up = +Y)
+    _right.set(d.z, 0, -d.x);
+    if (_right.lengthSq() < 1e-10) _right.set(1, 0, 0);
+    _right.normalize();
+    _up.crossVectors(d, _right).normalize();
+    const mapSize = this.sun.shadow.mapSize.x || 2048;
+    const texel = (2 * this.shadowExtent) / mapSize;
+    const cx = this._followX;
+    const cz = this._followZ;
+    // desired centre = (cx, 0, cz): snap its right/up projections, keep the depth term
+    const a = cx * _right.x + cz * _right.z;
+    const b = cx * _up.x + cz * _up.z;
+    const e = cx * d.x + cz * d.z;
+    const aS = Math.round(a / texel) * texel;
+    const bS = Math.round(b / texel) * texel;
+    _snap.set(
+      aS * _right.x + bS * _up.x + e * d.x,
+      aS * _right.y + bS * _up.y + e * d.y,
+      aS * _right.z + bS * _up.z + e * d.z,
+    );
+    this.sun.target.position.copy(_snap);
     this.sun.target.updateMatrixWorld();
+    this._placeSun();
   }
 
   _placeSun() {
-    const d = this.activeDir;
-    this.sun.position.set(this._sx + d.x * 95, Math.max(9, d.y * 95), this._sz + d.z * 95);
+    const t = this.sun.target.position;
+    const d = this._lightDir;
+    this.sun.position.set(t.x + d.x * SUN_DISTANCE, t.y + d.y * SUN_DISTANCE, t.z + d.z * SUN_DISTANCE);
+  }
+
+  /**
+   * Place the fill opposite the key azimuth and the rim on the key azimuth. Uses the
+   * previous frame's key colour/intensity (SkySystem writes those right after calling
+   * setSunDirection) so transitions stay smooth.
+   */
+  _updateLightRig() {
+    const d = this._lightDir;
+    const hl = Math.hypot(d.x, d.z);
+    if (hl > 0.05) {
+      const hx = d.x / hl;
+      const hz = d.z / hl;
+      this.fill.position.set(-hx * 50, 30, -hz * 50);
+      this.rim.position.set(hx * 55, 11, hz * 55);
+    }
+    // Rim picks up the key colour: pale warm at noon, amber at sunset, cool at night.
+    if (this.sun && this.rim) {
+      this.rim.color.copy(RIM_BASE_COLOR).lerp(this.sun.color, 0.35);
+      // When the key light is weak (night / heavy overcast) lift the cool fill a little
+      // so shadowed faces keep readable blue shape instead of going flat black.
+      const keyI = this.sun.intensity;
+      const nightT = 1 - Math.min(1, Math.max(0, (keyI - 0.55) / 0.25));
+      if (this.fill) this.fill.color.copy(FILL_COLOR).multiplyScalar(1 + 0.35 * nightT);
+    }
   }
 
   /** Day/night system drives the sun (or moon) direction here. */
   setSunDirection(dir) {
+    if (!dir) return;
+    // Ignore sub-threshold drift (slow day cycle): keeps the snapped shadow frustum
+    // steady between meaningful sun moves and skips the basis/snap math.
+    if (dir.distanceToSquared(this.activeDir) < 1e-8) return;
     this.activeDir.copy(dir);
-    this._placeSun();
+    _dir.copy(dir);
+    if (_dir.lengthSq() < 1e-10) return;
+    _dir.normalize();
+    // Keep the light above the horizon plane (same clamp the old _placeSun applied).
+    const y = Math.max(9, _dir.y * SUN_DISTANCE);
+    _dir.multiplyScalar(SUN_DISTANCE);
+    _dir.y = y;
+    _dir.normalize();
+    this._lightDir.copy(_dir);
+    this._updateLightRig();
+    this._updateShadowTarget();
   }
 
   /** Base sky-reflection intensity for the current quality tier. */
@@ -241,16 +353,16 @@ export class Lighting {
     if (quality === 'low') {
       this.sun.shadow.bias = -0.0004;
       this.sun.shadow.normalBias = 0.055;
-      this.sun.shadow.radius = 1.6;
     } else if (quality === 'medium') {
       this.sun.shadow.bias = -0.00032;
       this.sun.shadow.normalBias = 0.045;
-      this.sun.shadow.radius = 2.2;
     } else {
       this.sun.shadow.bias = -0.00026;
       this.sun.shadow.normalBias = 0.036;
-      this.sun.shadow.radius = 2.6;
     }
+    this.sun.shadow.radius = SHADOW_RADIUS[quality] || 2.8;
+    // Re-snap the follow target for the new extent / map size.
+    this._updateShadowTarget();
     this.envIntensityBase = ENV_BASE[quality] || 0.5;
     this.envInterval = ENV_INTERVAL[quality] || 2.4;
     this._envClock = this.envInterval; // force a refresh shortly after switching
@@ -264,5 +376,7 @@ export class Lighting {
     this._envSunMat?.dispose();
     this._envStripMatA?.dispose();
     this._envStripMatB?.dispose();
+    this.sun.shadow?.map?.dispose?.();
+    this.sun.dispose?.();
   }
 }
