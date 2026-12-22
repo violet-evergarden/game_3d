@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Cinematic UI — responsive rules & motion preferences
+   Nintendo Casual UI — responsive rules & motion preferences
    Mirrors the legacy breakpoints while keeping the new ID-scoped skin in
    sync across desktop (1920 / 1440 / 1366), tablets, phones portrait &
    landscape, and safe-area notches.
@@ -74,7 +74,7 @@
 @media (max-width: 720px) and (orientation: portrait) {
   #app #menu-screen.screen::before {
     background:
-      linear-gradient(180deg, rgba(4, 8, 17, 0.55) 0%, rgba(4, 8, 17, 0.12) 24%, rgba(4, 8, 17, 0.32) 48%, rgba(4, 8, 17, 0.86) 76%, rgba(4, 8, 17, 0.94) 100%);
+      linear-gradient(180deg, rgba(255, 250, 238, 0.3) 0%, rgba(255, 250, 238, 0.04) 24%, rgba(255, 250, 238, 0.34) 44%, rgba(255, 250, 238, 0.84) 70%, rgba(255, 250, 238, 0.96) 100%);
   }
   #app #menu-screen.screen::after {
     display: none;
@@ -223,6 +223,8 @@
   }
   #app .hud-status {
     gap: 5px;
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
   #app .coin-chip {
     font-size: 12.5px;
@@ -236,6 +238,58 @@
     width: 14px;
     height: 14px;
     font-size: 9px;
+  }
+  /* New HUD identity chips — compact on portrait phones */
+  #app .hud-avatar {
+    width: 34px;
+    height: 34px;
+  }
+  #app .fish-chip {
+    height: 24px;
+    padding: 0 7px 0 5px;
+    font-size: 11px;
+    gap: 3px;
+  }
+  #app .fish-chip .fish-ico,
+  #app .fish-chip .fish-ico svg {
+    width: 14px;
+    height: 14px;
+  }
+  #app .fish-chip b {
+    font-size: 12px;
+  }
+  #app .explore-chip {
+    padding: 3px 8px 5px 5px;
+    gap: 4px;
+    border-radius: 14px;
+  }
+  #app .explore-chip .explore-ico {
+    width: 20px;
+    height: 20px;
+    border-radius: 7px;
+  }
+  #app .explore-chip .explore-ico svg {
+    width: 13px;
+    height: 13px;
+  }
+  #app .explore-chip .explore-label {
+    display: none;
+  }
+  #app .explore-chip .explore-body b {
+    font-size: 12px;
+  }
+  #app .explore-chip .explore-body b small {
+    font-size: 9px;
+  }
+  #app .explore-chip .explore-pips i {
+    width: 6px;
+    height: 6px;
+  }
+  #app .explore-chip .explore-bar {
+    left: 9px;
+    right: 9px;
+    bottom: 2px;
+    height: 2.5px;
   }
 
   /* Modal chrome */
@@ -507,6 +561,44 @@
     font-size: 10px;
     padding: 2px 6px;
   }
+  #app .hud-avatar {
+    width: 26px;
+    height: 26px;
+  }
+  #app .xp-bar {
+    width: 18px;
+  }
+  #app .level-chip {
+    padding: 3px 6px 3px 3px;
+    gap: 4px;
+  }
+  #app .fish-chip {
+    height: 20px;
+    padding: 0 6px 0 4px;
+    font-size: 10px;
+    gap: 2px;
+  }
+  #app .fish-chip .fish-ico,
+  #app .fish-chip .fish-ico svg {
+    width: 12px;
+    height: 12px;
+  }
+  #app .fish-chip b {
+    font-size: 11px;
+  }
+  #app .explore-chip {
+    padding: 2px 7px 4px 4px;
+    gap: 3px;
+  }
+  #app .explore-chip .explore-ico {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+  }
+  #app .explore-chip .explore-pips i {
+    width: 5px;
+    height: 5px;
+  }
   #app .setting-row {
     padding: 8px 8px;
     gap: 7px;
@@ -542,8 +634,8 @@
 @media (max-height: 520px) and (orientation: landscape) {
   #app #menu-screen.screen::before {
     background:
-      linear-gradient(90deg, rgba(4, 8, 17, 0.88) 0%, rgba(5, 10, 21, 0.58) 34%, rgba(5, 10, 21, 0.12) 56%, rgba(5, 10, 21, 0) 70%),
-      linear-gradient(180deg, rgba(4, 8, 17, 0.42) 0%, transparent 22%, transparent 80%, rgba(4, 8, 17, 0.5) 100%);
+      linear-gradient(90deg, rgba(255, 250, 238, 0.93) 0%, rgba(255, 250, 238, 0.74) 34%, rgba(255, 250, 238, 0.22) 56%, rgba(255, 250, 238, 0) 70%),
+      linear-gradient(180deg, rgba(255, 250, 238, 0.32) 0%, transparent 22%, transparent 80%, rgba(255, 250, 238, 0.42) 100%);
   }
   #app #menu-screen.screen::after {
     display: none;
@@ -665,6 +757,8 @@
   }
   #app .hud-status {
     gap: 4px;
+    flex-wrap: wrap;
+    row-gap: 3px;
   }
   #app .coin-chip {
     font-size: 11.5px;
@@ -678,6 +772,50 @@
   #app .env-chip {
     font-size: 10px;
     padding: 2px 6px;
+  }
+  #app .hud-avatar {
+    width: 30px;
+    height: 30px;
+  }
+  #app .fish-chip {
+    height: 22px;
+    padding: 0 6px 0 4px;
+    font-size: 10px;
+    gap: 2px;
+  }
+  #app .fish-chip .fish-ico,
+  #app .fish-chip .fish-ico svg {
+    width: 13px;
+    height: 13px;
+  }
+  #app .fish-chip b {
+    font-size: 11px;
+  }
+  #app .explore-chip {
+    padding: 2px 7px 4px 4px;
+    gap: 3px;
+  }
+  #app .explore-chip .explore-ico {
+    width: 18px;
+    height: 18px;
+  }
+  #app .explore-chip .explore-label {
+    display: none;
+  }
+  #app .explore-chip .explore-body b {
+    font-size: 11px;
+  }
+  #app .explore-chip .explore-body b small {
+    font-size: 8.5px;
+  }
+  #app .explore-chip .explore-pips i {
+    width: 5px;
+    height: 5px;
+  }
+  /* keep clearance between the ring-toss bar and the attack/action buttons */
+  #app .ring-hud {
+    padding-top: 4px;
+    padding-bottom: 3px;
   }
 
   /* Compact overlay & pause card — must fit a 568×320 viewport without scrolling
@@ -910,7 +1048,10 @@
   #app .vital-bars.low #hp-fill,
   #app .vital-track.low #hp-fill,
   #app .vital-bars.shielded #armor-fill,
-  #app .hud-status .wanted.hot .w-star.on {
+  #app .hud-status .wanted.hot .w-star.on,
+  #app .fish-chip.bump,
+  #app .explore-chip.bump,
+  #app .explore-chip.complete {
     animation: none !important;
   }
   #app #menu-screen.visible .logo-kicker,
@@ -943,6 +1084,11 @@
   #app .ring-hud,
   #app .action-btn,
   #app .attack-btn,
+  #app .hud-avatar,
+  #app .fish-chip,
+  #app .explore-chip,
+  #app .explore-chip .explore-bar i,
+  #app .explore-chip .explore-pips i,
   #app [data-tip]::after {
     transition-duration: 0.01s !important;
     animation-duration: 0.01s !important;

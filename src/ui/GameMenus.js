@@ -124,9 +124,9 @@ export class GameMenus {
       const done = g.economy.isMissionDone(m.id);
       const bestTxt = rec && rec.best != null ? ` · 最佳 ${rec.best.toFixed(1)}s` : '';
       const times = rec && rec.times > 1 ? ` · 已完成 ${rec.times} 次` : '';
-      return `<div class="m-card ${active ? 'active' : ''} ${done ? 'done' : ''}">
+      return `<div class="m-card ${active ? 'active' : ''} ${done ? 'done' : ''}" style="--c:${cat.color}">
         <div class="m-main">
-          <div class="m-top"><span class="m-cat" style="background:${cat.color}22;color:${cat.color};border-color:${cat.color}66">${cat.label}</span><b>${m.title}</b>${done ? `<span class="m-done">✓ 已完成${bestTxt}${times}</span>` : ''}${active ? '<span class="m-live">● 进行中</span>' : ''}</div>
+          <div class="m-top"><span class="m-cat">${cat.label}</span><b>${m.title}</b>${done ? `<span class="m-done">✓ 已完成${bestTxt}${times}</span>` : ''}${active ? '<span class="m-live">● 进行中</span>' : ''}</div>
           <p>${m.desc}</p>
           <small>💡 ${m.hint}${m.timeLimit ? ` · 限时 ${m.timeLimit}s` : ''}${m.needMode === 'car' ? ' · 需要驾驶车辆' : m.needMode === 'bike' ? ' · 需要骑车' : ''}</small>
         </div>
@@ -157,8 +157,8 @@ export class GameMenus {
     const cards = OUTFITS.map((o) => {
       const owned = eco.ownsOutfit(o.id);
       const isCur = cur === o.id;
-      return `<div class="o-card ${isCur ? 'active' : ''}">
-        <div class="o-swatch" style="background:linear-gradient(135deg, ${hex(o.scarf)} 0 58%, ${hex(o.tip)} 58% 100%)"></div>
+      return `<div class="o-card ${isCur ? 'active' : ''}" style="--c:${hex(o.scarf)}">
+        <div class="o-swatch" style="--sw-a:${hex(o.scarf)};--sw-b:${hex(o.tip)}"></div>
         <div class="o-info"><b>${o.name}</b><small>${o.desc}</small></div>
         <div class="o-act">${isCur ? '<span class="o-cur">使用中</span>' : owned ? `<button class="v2-btn" data-o="wear" data-id="${o.id}">换上</button>` : `<button class="v2-btn ${eco.canAfford(o.price) ? '' : 'off'}" data-o="buy" data-id="${o.id}">${fmt(o.price)}</button>`}</div>
       </div>`;
@@ -219,23 +219,23 @@ export class GameMenus {
       if (owned && upInfo) {
         const pips = Array.from({ length: WEAPON_UPGRADE_MAX }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
         const upAct = upCost == null
-          ? '<em style="font-style:normal;font-size:11px;color:#ffd447;font-weight:800">已满级</em>'
-          : `<button class="v2-btn sm ${eco.canAfford(upCost) ? '' : 'off'}" data-w="upgrade" data-id="${id}" style="padding:3px 9px;font-size:11px">强化 ${fmt(upCost)}</button>`;
-        upRow = `<div class="wp-up-row" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px">
-          <span style="font-size:10.5px;font-weight:800;color:#9fd8ff">强化 ${lv}/${WEAPON_UPGRADE_MAX}</span>
+          ? '<em class="wp-up-max">已满级</em>'
+          : `<button class="v2-btn sm wp-up-btn ${eco.canAfford(upCost) ? '' : 'off'}" data-w="upgrade" data-id="${id}">强化 ${fmt(upCost)}</button>`;
+        upRow = `<div class="wp-up-row">
+          <span class="wp-up-lv">强化 ${lv}/${WEAPON_UPGRADE_MAX}</span>
           <span class="g-pips">${pips}</span>
-          <small style="display:inline;font-size:10px;color:rgba(200,224,250,.78);font-weight:700">${esc(upInfo.perLevel)}</small>
+          <small class="wp-up-desc">${esc(upInfo.perLevel)}</small>
           ${upAct}
         </div>`;
       }
       return `<div class="o-card ${isCur ? 'active' : ''}">
-        <div class="o-swatch" style="display:flex;align-items:center;justify-content:center;background:${sw.bg};color:${sw.fg};font-size:27px">
-          <span data-icon="${def.icon}" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))"></span>
+        <div class="o-swatch o-swatch--icon" style="--sw-bg:${sw.bg};--sw-fg:${sw.fg}">
+          <span data-icon="${def.icon}" class="o-swatch-glyph"></span>
         </div>
         <div class="o-info">
-          <b>${esc(def.name)} <small style="display:inline;opacity:.72;font-weight:700">${esc(def.sub)}</small></b>
+          <b>${esc(def.name)} <small class="o-sub">${esc(def.sub)}</small></b>
           <small>${esc(def.desc)}</small>
-          <small style="color:#ffd447;font-weight:700">${esc(weaponStatsText(resolved))}${freeTxt}${lv > 0 ? ` · 强化 Lv.${lv}` : ''}</small>
+          <small class="o-stats">${esc(weaponStatsText(resolved))}${freeTxt}${lv > 0 ? ` · 强化 Lv.${lv}` : ''}</small>
           ${upRow}
         </div>
         <div class="o-act">${act}</div>
@@ -358,10 +358,10 @@ export class GameMenus {
     }).join('');
 
     this._show('garage', '地下车库 · 车行', '提车、改装升级、购买新车与单车——全部自动保存', `
-      <div class="pf-save-row" style="margin-bottom:10px"><button class="v2-btn ghost" data-g="weapons" type="button">工具柜 · 武器商店</button></div>
+      <div class="pf-save-row pf-tools-row"><button class="v2-btn ghost" data-g="weapons" type="button">工具柜 · 武器商店</button></div>
       <h3 class="v2-h">我的车库</h3><div class="g-grid">${ownedHtml}</div>
       <h3 class="v2-h">车行 · 购车</h3><div class="s-grid">${shopHtml}</div>
-      <h3 class="v2-h">单车行 · 10 种自行车</h3><div class="pf-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${bikeHtml}</div>`);
+      <h3 class="v2-h">单车行 · 10 种自行车</h3><div class="pf-grid pf-grid-bikes">${bikeHtml}</div>`);
 
     this.bodyEl.querySelectorAll('button[data-b]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -542,7 +542,7 @@ export class GameMenus {
       <div class="pf-lv">Lv.${prog.level}</div>
       <div class="pf-hero-main">
         <b>经验值 ${Math.floor(prog.xp)} / ${xp.need || 'MAX'} ${prog.level >= prog.maxLevel ? '· 已满级' : ''}</b>
-        <div class="pf-xpbar"><span style="width:${Math.round(xp.frac * 100)}%"></span></div>
+        <div class="pf-xpbar"><span style="--pct:${Math.round(xp.frac * 100)}%"></span></div>
         <small>生命上限 ${mods.maxHp} HP · 步行速度 ×${mods.runSpeedMul.toFixed(2)} · 自行车操控 ×${mods.bikeTurnMul.toFixed(2)} · 汽车极速 ×${mods.driveTopMul.toFixed(2)} · 跳跃 ×${mods.jumpMul.toFixed(2)}${g.economy.data.chapters?.title ? ` · 头衔「${esc(g.economy.data.chapters.title)}」` : ''}</small>
       </div>
       <div class="pf-sp">技能点 ${prog.skillPoints}</div>
@@ -555,7 +555,7 @@ export class GameMenus {
         const req = prog.unlockRequirement(sk.id);
         const pips = Array.from({ length: sk.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
         const btn = maxed
-          ? '<span class="pf-lock" style="color:#86efac">✓ 已满级</span>'
+          ? '<span class="pf-lock">✓ 已满级</span>'
           : req
             ? `<span class="pf-lock">${req}</span>`
             : `<button class="v2-btn sm" data-pf-act="skill" data-id="${sk.id}">解锁 Lv.${lv + 1} · ${sk.cost} 技能点</button>`;
@@ -566,7 +566,7 @@ export class GameMenus {
           ${btn}
         </div>`;
       }).join('');
-      return `<div class="pf-branch-title"><i style="background:${br.color}"></i>${br.label}</div><div class="pf-skill-grid">${cards}</div>`;
+      return `<div class="pf-branch-title" style="--c:${br.color}"><i></i>${br.label}</div><div class="pf-skill-grid">${cards}</div>`;
     }).join('');
     return hero + branches + `<p class="pf-note">💡 每次升级获得 1 点技能点（部分成就额外奖励技能点）。奔跑、自行车、汽车、跳跃与生命值各有 3 级强化，特殊技能包含二段跳、疾风冲刺与浴火重生。</p>`;
   }
@@ -636,31 +636,31 @@ export class GameMenus {
     const bests = normalizeStuntChallengeBests(stats.stuntChallengeBests);
     const completed = Number.isFinite(Number(stats.stuntChallenges))
       ? Math.max(0, Math.floor(Number(stats.stuntChallenges))) : 0;
-    const dailyCard = `<div class="pf-stunt-daily" data-daily-site="${esc(daily.siteId)}" data-daily-date="${esc(daily.dayKey)}" data-daily-done="${daily.done ? '1' : '0'}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 10px;border-radius:12px;background:${col}18;border:1.5px solid ${col}66">
-        <span class="pf-stunt-daily-site" style="font-family:var(--font-display);font-weight:900;font-size:13px;color:${col}">${esc(dailySite.name)}</span>
-        <span class="pf-tag" style="font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:${col}22;color:${col};border:1px solid ${col}55">${esc(dailySite.shortName)}</span>
-        <span class="pf-stunt-daily-date" style="font-size:11px;font-weight:800;color:rgba(214,230,250,.78)" title="今日日期">${esc(daily.dayKey || '—')}</span>
-        <span class="pf-stunt-daily-state" style="font-size:11px;font-weight:900;padding:1px 7px;border-radius:999px;background:${daily.done ? 'rgba(83,194,107,.18)' : 'rgba(255,255,255,.08)'};color:${daily.done ? '#86efac' : 'rgba(214,230,250,.82)'};border:1px solid ${daily.done ? 'rgba(83,194,107,.5)' : 'rgba(255,255,255,.16)'}">${daily.done ? '已完成' : '未完成'}</span>
-        <span class="pf-reward pf-stunt-daily-reward" style="margin-left:auto;font-family:var(--font-display);font-weight:900;font-size:13px;color:#ffd447;white-space:nowrap">+¥${bonusCoins} · +${bonusXp} EXP</span>
+    const dailyCard = `<div class="pf-stunt-daily" data-daily-site="${esc(daily.siteId)}" data-daily-date="${esc(daily.dayKey)}" data-daily-done="${daily.done ? '1' : '0'}" style="--site-col:${col}">
+        <span class="pf-stunt-daily-site">${esc(dailySite.name)}</span>
+        <span class="pf-tag">${esc(dailySite.shortName)}</span>
+        <span class="pf-stunt-daily-date" title="今日日期">${esc(daily.dayKey || '—')}</span>
+        <span class="pf-stunt-daily-state ${daily.done ? 'done' : ''}">${daily.done ? '已完成' : '未完成'}</span>
+        <span class="pf-reward pf-stunt-daily-reward">+¥${bonusCoins} · +${bonusXp} EXP</span>
       </div>`;
-    const streakChip = `<div class="pf-stunt-streak-row" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <span class="pf-stunt-streak" data-streak="${streak.streak}" data-best="${streak.best}" style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(251,146,60,.14);color:#fdba74;border:1px solid rgba(251,146,60,.4)">🔥 连续 ${streak.streak} 天 · 最长 ${streak.best} 天</span>
+    const streakChip = `<div class="pf-stunt-streak-row">
+        <span class="pf-stunt-streak" data-streak="${streak.streak}" data-best="${streak.best}">🔥 连续 ${streak.streak} 天 · 最长 ${streak.best} 天</span>
       </div>`;
     const wcol = esc(weeklySite.color || '#ffd447');
-    const weeklyCard = `<div class="pf-weekly-card" data-weekly-site="${esc(weekly.siteId)}" data-weekly-week="${esc(weekly.weekKey)}" data-weekly-target="${weekly.target}" data-weekly-best="${weekly.best}" data-weekly-done="${weekly.done ? '1' : '0'}" style="padding:10px 11px;border-radius:12px;background:${wcol}14;border:1.5px solid ${wcol}55;display:flex;flex-direction:column;gap:6px">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <b class="pf-weekly-title" style="font-family:var(--font-display);font-weight:900;font-size:12.5px;color:${wcol}">📅 本周特技挑战</b>
-          <span class="pf-tag pf-weekly-week" style="font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:${wcol}22;color:${wcol};border:1px solid ${wcol}55">${esc(weekly.weekKey || '—')}</span>
-          <span class="pf-weekly-state" style="margin-left:auto;font-size:11px;font-weight:900;padding:1px 7px;border-radius:999px;background:${weekly.done ? 'rgba(83,194,107,.18)' : 'rgba(255,255,255,.08)'};color:${weekly.done ? '#86efac' : 'rgba(214,230,250,.82)'};border:1px solid ${weekly.done ? 'rgba(83,194,107,.5)' : 'rgba(255,255,255,.16)'}">${weekly.done ? '已完成' : '进行中'}</span>
+    const weeklyCard = `<div class="pf-weekly-card ${weekly.done ? 'done' : ''}" data-weekly-site="${esc(weekly.siteId)}" data-weekly-week="${esc(weekly.weekKey)}" data-weekly-target="${weekly.target}" data-weekly-best="${weekly.best}" data-weekly-done="${weekly.done ? '1' : '0'}" style="--site-col:${wcol}">
+        <div class="pf-weekly-head">
+          <b class="pf-weekly-title">📅 本周特技挑战</b>
+          <span class="pf-tag pf-weekly-week">${esc(weekly.weekKey || '—')}</span>
+          <span class="pf-weekly-state ${weekly.done ? 'done' : ''}">${weekly.done ? '已完成' : '进行中'}</span>
         </div>
-        <div class="pf-statline" style="display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px">
-          <span><b class="pf-weekly-site" style="color:${wcol}">${esc(weeklySite.name)}</b></span>
+        <div class="pf-statline pf-weekly-stats">
+          <span><b class="pf-weekly-site">${esc(weeklySite.name)}</b></span>
           <span>金牌线 <b>${weekly.target} 分</b></span>
           <span>本周最佳 <b>${weekly.best} 分</b></span>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span class="pf-reward pf-weekly-reward" style="font-family:var(--font-display);font-weight:900;font-size:12.5px;color:#ffd447;white-space:nowrap">+¥${weekly.bonusCoins} · +${weekly.bonusXp} EXP</span>
-          <span class="pf-weekly-hint" style="font-size:11px;font-weight:700;color:rgba(214,230,250,.72)">本周内在该站点拿到金牌即可领取（每周一次）</span>
+        <div class="pf-weekly-foot">
+          <span class="pf-reward pf-weekly-reward">+¥${weekly.bonusCoins} · +${weekly.bonusXp} EXP</span>
+          <span class="pf-weekly-hint">本周内在该站点拿到金牌即可领取（每周一次）</span>
         </div>
       </div>`;
     // 4.15: recent weekly history list (max 4, newest first); hidden when empty.
@@ -668,19 +668,19 @@ export class GameMenus {
     // attributes / text stay untouched for the 4.13 weekly e2e assertions.
     const history = weeklyHistoryFor(profile);
     const historySiteName = { beach: '海滩', quay: '码头', court: '球场' };
-    const historyHtml = history.length ? `<div class="pf-weekly-history" style="padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.035);border:1.5px solid rgba(255,255,255,.1);display:flex;flex-direction:column;gap:5px">
-        <div class="pf-weekly-history-head" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <b class="pf-weekly-history-title" style="font-family:var(--font-display);font-weight:900;font-size:12px;color:rgba(214,230,250,.88)">🗂 最近四周挑战</b>
-          <span class="pf-count pf-weekly-history-count" style="margin-left:auto;font-size:10.5px;font-weight:700;color:rgba(214,230,250,.62)">最近 ${history.length} 周</span>
+    const historyHtml = history.length ? `<div class="pf-weekly-history">
+        <div class="pf-weekly-history-head">
+          <b class="pf-weekly-history-title">🗂 最近四周挑战</b>
+          <span class="pf-count pf-weekly-history-count">最近 ${history.length} 周</span>
         </div>
         ${history.map((h) => {
           const hSite = STUNT_CHALLENGES.find((s) => s.id === h.siteId) || STUNT_CHALLENGES[0];
           const hcol = esc(hSite.color || '#ffd447');
-          return `<div class="pf-weekly-hist-row" data-week="${esc(h.week)}" data-site="${esc(h.siteId)}" data-best="${h.best}" data-claimed="${h.claimed ? '1' : '0'}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 8px;border-radius:9px;background:rgba(255,255,255,.045);border:1px solid ${hcol}33;font-size:11px;font-weight:700">
-            <span class="pf-weekly-hist-week" style="font-family:var(--font-display);font-weight:900;color:${hcol}">${esc(h.week)}</span>
+          return `<div class="pf-weekly-hist-row" data-week="${esc(h.week)}" data-site="${esc(h.siteId)}" data-best="${h.best}" data-claimed="${h.claimed ? '1' : '0'}" style="--site-col:${hcol}">
+            <span class="pf-weekly-hist-week">${esc(h.week)}</span>
             <span class="pf-weekly-hist-site">${esc(historySiteName[h.siteId] || h.siteId)}</span>
             <span class="pf-weekly-hist-best">最佳 <b>${h.best} 分</b></span>
-            <span class="pf-weekly-hist-state" style="margin-left:auto;font-size:10px;font-weight:900;padding:1px 6px;border-radius:999px;background:${h.claimed ? 'rgba(83,194,107,.18)' : 'rgba(255,255,255,.08)'};color:${h.claimed ? '#86efac' : 'rgba(214,230,250,.82)'};border:1px solid ${h.claimed ? 'rgba(83,194,107,.5)' : 'rgba(255,255,255,.16)'}">${h.claimed ? '已完成' : '未完成'}</span>
+            <span class="pf-weekly-hist-state ${h.claimed ? 'done' : ''}">${h.claimed ? '已完成' : '未完成'}</span>
           </div>`;
         }).join('')}
       </div>` : '';
@@ -689,13 +689,13 @@ export class GameMenus {
       const goldLine = Math.max(0, ...s.tiers.map((t) => (Number.isFinite(Number(t?.min)) ? Number(t.min) : 0)));
       const medal = challengeTier(best, s);
       const medalName = medal ? medal.name : '未获奖';
-      const medalCol = medal && Number.isFinite(Number(medal.color)) ? hex(Number(medal.color)) : 'rgba(214,230,250,.62)';
+      const medalCol = medal && Number.isFinite(Number(medal.color)) ? hex(Number(medal.color)) : '#9fb6c4';
       const sc = esc(s.color || '#ffd447');
-      return `<div class="pf-stunt-best" data-stunt-site="${esc(s.id)}" data-best="${best}" data-gold="${goldLine}" data-medal="${medal ? esc(medal.id) : 'none'}" style="padding:9px 10px;border-radius:12px;background:rgba(255,255,255,.045);border:1.5px solid ${sc}55;display:flex;flex-direction:column;gap:5px;font-size:11.5px;line-height:1.4">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <b class="pf-stunt-best-name" style="font-size:12.5px;color:${sc}">${esc(s.name)}</b>
-          <span class="pf-tag" style="font-size:10px;font-weight:800;color:${sc}">${esc(s.shortName)}</span>
-          <span class="pf-stunt-medal" style="margin-left:auto;font-size:10px;font-weight:900;padding:1px 7px;border-radius:999px;border:1px solid ${esc(medalCol)};color:${esc(medalCol)};white-space:nowrap">${esc(medalName)}</span>
+      return `<div class="pf-stunt-best" data-stunt-site="${esc(s.id)}" data-best="${best}" data-gold="${goldLine}" data-medal="${medal ? esc(medal.id) : 'none'}" style="--site-col:${sc}">
+        <div class="pf-stunt-best-head">
+          <b class="pf-stunt-best-name">${esc(s.name)}</b>
+          <span class="pf-tag">${esc(s.shortName)}</span>
+          <span class="pf-stunt-medal" style="--medal-col:${esc(medalCol)}">${esc(medalName)}</span>
         </div>
         <div class="pf-statline">
           <span>最佳 <b>${best} 分</b></span>
@@ -703,11 +703,11 @@ export class GameMenus {
         </div>
       </div>`;
     }).join('');
-    return `<div class="pf-stunt-board" id="pf-stunt-board" style="display:flex;flex-direction:column;gap:9px;margin-top:10px;padding:11px 13px;border-radius:15px;background:rgba(255,255,255,.045);border:1.5px solid rgba(255,255,255,.09)">
+    return `<div class="pf-stunt-board" id="pf-stunt-board">
       <div class="pf-sec"><h4>🎯 今日每日特技挑战</h4><span class="pf-count">每日 0 点刷新</span></div>
       ${dailyCard}
       ${streakChip}
-      <p class="pf-stunt-hint" style="margin:0;font-size:11px;font-weight:700;color:rgba(214,230,250,.75)">完成当日站点挑战即可领取（每天一次）</p>
+      <p class="pf-stunt-hint">完成当日站点挑战即可领取（每天一次）</p>
       <div class="pf-sec"><h4>🏆 三站最佳成绩</h4><span class="pf-count">累计完成 ${completed} 次</span></div>
       <div class="pf-grid">${siteCards}</div>
       ${weeklyCard}
@@ -745,7 +745,7 @@ export class GameMenus {
     }).join('');
     const hiddenTotal = ACHIEVEMENTS.filter((a) => a.hidden).length;
     const hiddenGot = ACHIEVEMENTS.filter((a) => a.hidden && g.achievements.isUnlocked(a.id)).length;
-    const bar = (got, total) => `<span class="pf-secbar"><span style="width:${Math.round(got / Math.max(1, total) * 100)}%"></span></span><span class="pf-count">${got} / ${total}</span>`;
+    const bar = (got, total) => `<span class="pf-secbar"><span style="--pct:${Math.round(got / Math.max(1, total) * 100)}%"></span></span><span class="pf-count">${got} / ${total}</span>`;
     const chestN = Object.values(col.chests).filter(Boolean).length;
     const souvN = Object.values(col.souvenirs).filter(Boolean).length;
     const specN = Object.values(col.specialVehicles).filter(Boolean).length;
@@ -771,8 +771,8 @@ export class GameMenus {
     const sum = mgr.summary();
     const catBar = `<div class="pf-ach-cat">${Object.entries(ACH_CATEGORIES).map(([id, c]) => {
       const cc = sum.cats[id] || { unlocked: 0, total: 0 };
-      return `<span class="pf-tab" style="pointer-events:none;border-color:${c.color}55;color:${c.color}">${c.label} ${cc.unlocked}/${cc.total}</span>`;
-    }).join('')}<span class="pf-tab" style="pointer-events:none">总进度 ${sum.unlocked}/${sum.total}</span></div>`;
+      return `<span class="pf-tab pf-ach-cat-tab" style="--ac-col:${c.color}">${c.label} ${cc.unlocked}/${cc.total}</span>`;
+    }).join('')}<span class="pf-tab pf-ach-cat-tab pf-ach-cat-total">总进度 ${sum.unlocked}/${sum.total}</span></div>`;
     const groups = Object.keys(ACH_CATEGORIES).map((cat) => {
       const defs = ACHIEVEMENTS.filter((a) => a.cat === cat);
       const rows = defs.map((def) => {
@@ -783,14 +783,14 @@ export class GameMenus {
         const col = ACH_CATEGORIES[cat].color;
         return `<div class="pf-ach ${rec.unlocked ? 'unlocked' : ''}" style="--ac-col:${col}">
           <span class="pf-ach-ico">${iconSvg(hiddenLocked ? 'sparkles' : def.icon)}</span>
-          <div><b>${hiddenLocked ? '？？？隐藏成就' : def.name}${hiddenLocked ? '' : ` <small style="display:inline;opacity:.6">· +¥${def.reward.coins}${def.reward.xp ? ` · +${def.reward.xp} EXP` : ''}${def.reward.sp ? ' · 技能点+1' : ''}</small>`}</b>
+          <div><b>${hiddenLocked ? '？？？隐藏成就' : def.name}${hiddenLocked ? '' : ` <small class="pf-ach-reward">· +¥${def.reward.coins}${def.reward.xp ? ` · +${def.reward.xp} EXP` : ''}${def.reward.sp ? ' · 技能点+1' : ''}</small>`}</b>
             <small>${hiddenLocked ? '完成某种特殊条件后揭晓' : def.desc}</small>
-            ${!rec.unlocked && !hiddenLocked ? `<div class="pf-achbar"><span style="width:${pct}%"></span></div>` : ''}
+            ${!rec.unlocked && !hiddenLocked ? `<div class="pf-achbar"><span style="--pct:${pct}%"></span></div>` : ''}
           </div>
           <span class="pf-ach-state ${rec.unlocked ? 'done' : ''}">${rec.unlocked ? '✓ 已解锁' : hiddenLocked ? '隐藏' : `${Math.floor(p)} / ${def.target}`}</span>
         </div>`;
       }).join('');
-      return `<div class="pf-sec"><h4 style="color:${ACH_CATEGORIES[cat].color}">${ACH_CATEGORIES[cat].label}成就</h4><span class="pf-count">${defs.filter((d) => mgr.isUnlocked(d.id)).length} / ${defs.length}</span></div>${rows}`;
+      return `<div class="pf-sec"><h4 class="pf-ach-cat-title" style="--ac-col:${ACH_CATEGORIES[cat].color}">${ACH_CATEGORIES[cat].label}成就</h4><span class="pf-count">${defs.filter((d) => mgr.isUnlocked(d.id)).length} / ${defs.length}</span></div>${rows}`;
     }).join('');
     return catBar + groups;
   }
@@ -887,9 +887,9 @@ export class GameMenus {
       return `<div class="pf-slot ${cur ? 'current' : ''} ${info.exists ? '' : 'empty'}" data-slot="${n}">
         <div class="pf-slot-head"><b title="槽位 ${n}">${esc(name)}</b>${cur ? '<span class="pf-slot-badge">当前</span>' : ''}</div>
         <small>${sum}</small>
-        <div class="pf-slot-rename" style="display:flex;gap:5px;align-items:center">
-          <input class="pf-slot-name" data-slot="${n}" type="text" maxlength="${SLOT_NAME_MAX}" value="${esc(name)}" placeholder="槽位 ${n}" aria-label="槽位 ${n} 名称" autocomplete="off" spellcheck="false" style="flex:1;min-width:0;width:100%;padding:4px 7px;border-radius:8px;border:1.5px solid rgba(255,255,255,.16);background:rgba(4,10,18,.6);color:#dce9f7;font-family:inherit;font-size:11px;font-weight:700;box-sizing:border-box" />
-          <button type="button" class="v2-btn sm ghost" data-pf-act="rename-slot" data-id="${n}" style="flex-shrink:0;padding:4px 8px;font-size:11px">改名</button>
+        <div class="pf-slot-rename">
+          <input class="pf-slot-name" data-slot="${n}" type="text" maxlength="${SLOT_NAME_MAX}" value="${esc(name)}" placeholder="槽位 ${n}" aria-label="槽位 ${n} 名称" autocomplete="off" spellcheck="false" />
+          <button type="button" class="v2-btn sm ghost pf-slot-rename-btn" data-pf-act="rename-slot" data-id="${n}">改名</button>
         </div>
         <div class="pf-slot-acts">
           <button class="v2-btn sm ${cur ? 'off' : 'ghost'}" data-pf-act="slot-switch" data-id="${n}" ${cur ? 'disabled' : ''}>${cur ? '当前槽位' : info.exists ? '切换' : '新建并切换'}</button>
@@ -932,7 +932,7 @@ export class GameMenus {
       <textarea class="pf-textarea" id="pf-import-text" placeholder="把导出的存档 JSON 粘贴到这里，或点击下方按钮选择存档文件…"></textarea>
       <div class="pf-save-row">
         <button class="v2-btn sm" data-pf-act="save-import">导入存档</button>
-        <label class="v2-btn sm ghost" style="cursor:pointer">选择存档文件…<input type="file" id="pf-import-file" accept="application/json,.json" style="display:none" /></label>
+        <label class="v2-btn sm ghost pf-file-label">选择存档文件…<input type="file" id="pf-import-file" accept="application/json,.json" class="pf-file-input" /></label>
       </div>
       <p class="pf-msg" id="pf-save-msg" role="status" hidden></p>
       <p class="pf-note">⚠️ 导入会覆盖当前槽位（槽位 ${eco.slot}）的角色档案与设置（导入前建议先导出一份备份）。旧版 pelican_roundabout_profile_v2 存档仅会在槽位 1 首次启动时自动升级到 v${SAVE_VERSION}。</p>`;

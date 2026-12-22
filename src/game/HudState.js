@@ -10,9 +10,50 @@ import { BOOST_COOLDOWN, BOOST_DURATION, SHIELD_MAX, SHIELD_DURATION } from './c
 import { xpProgress } from './Progression.js';
 import { bikeType } from './BikeTypes.js';
 import { VEHICLE_STATS, CAR_LABELS } from '../entities/DriveCar.js';
+import { DISCOVERY_SPOTS } from './cityLayout.js';
 import { clamp } from '../utils/math.js';
 
 const MAGNET_DURATION = 8;
+const EXPLORE_TOTAL = DISCOVERY_SPOTS.length;
+const RING_TOTAL = DISCOVERY_SPOTS.reduce((n, s) => n + (s.ring ? 1 : 0), 0);
+
+/** Count visited discovery spots (49 grid crossroads + 4 ring gates = 53) & collected fish. */
+function readExplore(p, g) {
+  let visited = 0;
+  let ringVisited = 0;
+  if (p.visited && typeof p.visited.has === 'function') {
+    for (let i = 0; i < EXPLORE_TOTAL; i++) {
+      if (!p.visited.has(i)) continue;
+      visited++;
+      if (DISCOVERY_SPOTS[i].ring) ringVisited++;
+    }
+  } else {
+    const visits = g.economy?.data?.stats?.visits || {};
+    for (const key of Object.keys(visits)) {
+      const i = Number(key);
+      if (!Number.isInteger(i) || i < 0 || i >= EXPLORE_TOTAL || !visits[key]) continue;
+      visited++;
+      if (DISCOVERY_SPOTS[i].ring) ringVisited++;
+    }
+  }
+  return {
+    visited,
+    total: EXPLORE_TOTAL,
+    pct: EXPLORE_TOTAL > 0 ? visited / EXPLORE_TOTAL : 0,
+    ringVisited,
+    ringTotal: RING_TOTAL,
+    complete: EXPLORE_TOTAL > 0 && visited >= EXPLORE_TOTAL,
+  };
+}
+
+function readFish(g) {
+  const st = g.economy?.data?.stats || {};
+  const int = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  const small = int(st.fish);
+  const golden = int(st.goldenFish);
+  const special = int(st.specialFish);
+  return { small, golden, special, total: small + golden + special };
+}
 
 /** Build the full HUD frame state for the current frame. */
 export function buildHudState(game) {
@@ -90,6 +131,8 @@ export function buildHudState(game) {
     vehicleHp: ev ? (ev.hp ?? 0) / Math.max(1, ev.maxHp || 1) : null,
     drift: ev ? clamp((ev.driftTime || 0) * 2, 0, 1) : 0,
     coins: g.economy ? g.economy.coins : 0,
+    explore: readExplore(p, g),
+    fish: readFish(g),
     inside: p.inside || null,
     mission: g.missions ? g.missions.hudInfo() : null,
     clock: g.sky?.hourLabel || '',

@@ -160,4 +160,33 @@ describe('HudState builder (4.9)', () => {
     expect(empty.mode).toBe('foot');
     expect(empty.powerups).toEqual([]);
   });
+
+  it('exploration (49 crossroads + 4 ring gates) and fish collection counters', () => {
+    // defaults when no visits / stats exist
+    const s0 = buildHudState(makeGame());
+    expect(s0.explore).toEqual({
+      visited: 0, total: 53, pct: 0, ringVisited: 0, ringTotal: 4, complete: false,
+    });
+    expect(s0.fish).toEqual({ small: 0, golden: 0, special: 0, total: 0 });
+
+    // visited Set (intersections 0..48, ring gates 49..52)
+    const s1 = buildHudState(makeGame({
+      player: { visited: new Set([0, 1, 2, 49, 51]) },
+      economy: { coins: 10, data: { stats: { fish: 5, goldenFish: 2, specialFish: 1 } } },
+    }));
+    expect(s1.explore).toMatchObject({ visited: 5, total: 53, ringVisited: 2, ringTotal: 4, complete: false });
+    expect(s1.explore.pct).toBeCloseTo(5 / 53, 6);
+    expect(s1.fish).toEqual({ small: 5, golden: 2, special: 1, total: 8 });
+
+    // all spots visited → complete
+    const all = new Set(Array.from({ length: 53 }, (_, i) => i));
+    const s2 = buildHudState(makeGame({ player: { visited: all } }));
+    expect(s2.explore).toMatchObject({ visited: 53, pct: 1, ringVisited: 4, complete: true });
+
+    // fallback to saved stats.visits when player.visited is absent
+    const s3 = buildHudState(makeGame({
+      economy: { coins: 0, data: { stats: { visits: { 3: true, 4: true, 52: true, 99: true, 2: false } } } },
+    }));
+    expect(s3.explore).toMatchObject({ visited: 3, ringVisited: 1, complete: false });
+  });
 });

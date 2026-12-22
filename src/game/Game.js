@@ -3264,7 +3264,7 @@ export class Game {
       this.effects.ring(wp, [0xffe066, 0x7be8ff, 0xffffff], 2.2, 12);
       this.effects.burst(wp, { count: 10, colors: [0xffe066, 0xffffff, 0x7be8ff], speed: [2, 4.2], up: 3.2, size: [0.16, 0.3], life: [0.4, 0.65], gravity: 5, radius: 0.5 });
       this.audio.sfxStunt();
-      this._floaterWorld({ text: it.ring ? '环城入口' : '新路口', sub: `${p.visited.size} / ${DISCOVERY_SPOTS.length} · +6 EXP`, variant: 'bonus', world: wp, lift: 1.6 });
+      this._floaterWorld({ text: it.ring ? '发现环城入口！' : '发现新路口！', sub: `${p.visited.size} / ${DISCOVERY_SPOTS.length}${it.ring ? ' · 环城入口' : ''} · +6 EXP`, variant: 'bonus', world: wp, lift: 1.6 });
       if (p.visited.size === DISCOVERY_SPOTS.length) {
         // 4.6: no more score — completing the whole map pays coins + XP instead
         this.economy.addCoins(150);

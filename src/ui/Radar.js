@@ -92,7 +92,7 @@ export class Radar {
     ctx.clip();
 
     // Grass / land
-    ctx.fillStyle = '#11283a';
+    ctx.fillStyle = '#1d4638';
     ctx.fillRect(0, 0, S, S);
 
     // Everything below is drawn in world coordinates via the radar transform
@@ -104,12 +104,12 @@ export class Radar {
       for (const cz of BLOCK_CENTERS) {
         const isCourt = cx === -85 && cz === 17;
         const isSite = cx === 85 && cz === 17;
-        ctx.fillStyle = cx === PARK.x && cz === PARK.z ? '#1b5a49' : cx === PARKING.x && cz === PARKING.z ? '#39465c' : isCourt ? '#2a5c55' : isSite ? '#5a4732' : '#1f3d56';
+        ctx.fillStyle = cx === PARK.x && cz === PARK.z ? '#3f8a5a' : cx === PARKING.x && cz === PARKING.z ? '#5c6675' : isCourt ? '#4b7f6a' : isSite ? '#7b6a52' : '#2b5672';
         ctx.fillRect(cx - BLOCK_HALF, cz - BLOCK_HALF, BLOCK_HALF * 2, BLOCK_HALF * 2);
       }
     }
     // Buildings as lighter footprints (just the front rows, good enough for orientation)
-    ctx.fillStyle = '#2b5578';
+    ctx.fillStyle = '#3d7096';
     for (const cx of BLOCK_CENTERS) {
       for (const cz of BLOCK_CENTERS) {
         if (cx === PARK.x && cz === PARK.z) continue;
@@ -121,7 +121,7 @@ export class Radar {
     }
 
     // Roads: connectors, grid streets and the ring boulevard
-    ctx.strokeStyle = '#93aec9';
+    ctx.strokeStyle = '#e3edf5';
     ctx.lineCap = 'butt';
     // Ring boulevard
     ctx.lineWidth = RING_OUTER - RING_INNER;
@@ -148,14 +148,14 @@ export class Radar {
     }
     ctx.stroke();
     // Ring outer promenade hint
-    ctx.strokeStyle = 'rgba(190, 220, 255, 0.24)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(0, 0, RING_WALK_OUTER - 1.2, 0, TAU);
     ctx.stroke();
 
     // Ring gates (discovered feel: always shown as small white ticks)
-    ctx.fillStyle = '#9fe3ff';
+    ctx.fillStyle = '#bfe6ff';
     for (const g of RING_GATES) {
       const gx = Math.cos(g.a) * RING_INNER;
       const gz = -Math.sin(g.a) * RING_INNER;
@@ -165,15 +165,15 @@ export class Radar {
     }
 
     // Outer districts: sea, beach, harbor & industrial roads (drawn in world coords)
-    ctx.fillStyle = '#0d3454';
+    ctx.fillStyle = '#155b8e';
     ctx.fillRect(300, -340, 520, 760);
-    ctx.fillStyle = '#525c6a';
+    ctx.fillStyle = '#8d8f86';
     ctx.fillRect(176, -110, 122, 350);
-    ctx.fillStyle = '#9b8357';
+    ctx.fillStyle = '#d9bd7e';
     ctx.fillRect(281, 62, 17, 178);
-    ctx.fillStyle = '#7b5c3b';
+    ctx.fillStyle = '#b98a52';
     ctx.fillRect(288, 12, 46, 14);
-    ctx.strokeStyle = '#243248';
+    ctx.strokeStyle = '#3a465c';
     ctx.lineWidth = 10.4;
     ctx.lineCap = 'butt';
     for (const zr of [-60, 0, 60, 120, 180]) {
@@ -573,7 +573,7 @@ export class Radar {
     // Soft vignette ring
     const grad = ctx.createRadialGradient(R, R, R * 0.62, R, R, R);
     grad.addColorStop(0, 'rgba(6,24,40,0)');
-    grad.addColorStop(1, 'rgba(4,12,24,0.62)');
+    grad.addColorStop(1, 'rgba(6,24,40,0.5)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, S, S);
 
@@ -622,14 +622,11 @@ export class Radar {
     const nx = rightX * 0 + rightZ * -1; // world north (0,-1) → radar x
     const ny = -(sinY * 0 + cosY * -1); // → radar y
     const nRad = R - 16;
-    ctx.fillStyle = 'rgba(8, 18, 34, 0.9)';
+    ctx.fillStyle = 'rgba(12, 36, 58, 0.85)';
     ctx.beginPath();
     ctx.arc(R + nx * nRad, R + ny * nRad, 11, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(246, 199, 106, 0.7)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.fillStyle = '#ffe5ab';
+    ctx.fillStyle = '#ffffff';
     ctx.font = '900 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

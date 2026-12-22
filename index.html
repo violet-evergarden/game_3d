@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#0a1120" />
+    <meta name="theme-color" content="#62c4f4" />
     <meta name="description" content="城市鹈鹕 Pelican City Ride 4.16：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.16 操作流畅度与镜头防晕专项：启动预热（贴图 / 着色器 / 离屏全场景渲染 + 车辆原型）消除首次转角 GPU 上传卡顿、自适应分辨率只缩放后处理渲染目标不再重建画布（降档 <1 ms）、步行镜头固定 50° FOV / 无 roll / 更紧跟随 / 卡顿保护与更跟手的起步转向；并包含 4.15 公园绿化实例化、警察目击分级、每周挑战最近 4 周历史、CarControlSystem 拆分与 4.0–4.14 全部内容（每周特技挑战、警察分散搜索、低血量警示与合成心跳、回旋镖、每日挑战、通缉搜捕圈、武器强化、3D 抛圈、弹弓、GTA 式 100 HP 与 HUD、海滨嘉年华、城市章节、10 种自行车、6 类竞速与版本化存档），成就 103 项。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
@@ -63,12 +63,12 @@
             <span class="logo-sticker" aria-hidden="true">3D 开放世界</span>
           </h1>
           <div class="logo-en"><span>PELICAN</span><i></i><span>CITY RIDE</span></div>
-          <p class="menu-tagline">鹈鹕今天走路出门——抢车、开车、出拳斗殴，<br />小心别让警车盯上，<span class="nowrap">在 7×7 大街区里自由冒险！</span></p>
+          <p class="menu-tagline">鹈鹕骑上单车出门啦——抢车、飞跃汽车、收集小鱼，<br />去发现 53 处路口与环城入口，<span class="nowrap">在 7×7 大街区里自在冒险！</span></p>
 
           <div class="menu-cta">
             <button id="btn-start" class="btn btn-primary btn-xl" type="button">
               <span class="btn-ico" data-icon="play"></span>
-              <span>开始游戏</span>
+              <span>开始骑行</span>
               <span class="btn-key">Enter</span>
             </button>
             <button id="btn-howto" class="btn btn-cream" type="button">
@@ -104,7 +104,9 @@
         <div class="hud-top">
           <div class="hud-left">
             <div class="hud-left-row">
+              <span class="hud-avatar" data-icon="logoPelican" aria-hidden="true"></span>
               <span class="level-chip" id="level-chip" title="角色等级与经验值"><span class="lv-badge" id="level-num">Lv.1</span><span class="xp-bar"><i id="xp-fill"></i></span><small id="xp-text">0/70</small></span>
+              <span class="fish-chip" id="fish-chip" data-tip="已收集鱼类" aria-label="已收集鱼类"><span class="fish-ico" data-icon="fish"></span><b id="hud-fish">0</b></span>
               <button type="button" class="wp-chip" id="wp-chip" hidden aria-label="清除导航点" data-tip="点击清除导航点（点击雷达设置导航点）"><span data-icon="flag"></span><b id="wp-dist">0m</b><i>✕</i></button>
             </div>
             <div class="powerup-stack" id="powerup-stack"></div>
@@ -140,6 +142,12 @@
               </button>
             </div>
             <div class="hud-status" id="hud-status">
+              <div class="explore-chip" id="explore-chip" data-tip="探索城市：49 处路口 + 4 处环城入口，每发现一处 +6 EXP" aria-label="城市探索进度">
+                <span class="explore-ico" data-icon="flag"></span>
+                <span class="explore-body"><span class="explore-label">探索</span><b><span id="explore-count">0</span><small>/<span id="explore-total">53</span></small></b></span>
+                <span class="explore-pips" id="explore-pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                <span class="explore-bar" aria-hidden="true"><i id="explore-fill"></i></span>
+              </div>
               <span class="coin-chip" id="coin-chip" title="金币"><span class="coin-sym" aria-hidden="true">¥</span><b id="hud-coins">500</b></span>
               <div class="wanted" id="wanted" aria-label="通缉等级" aria-hidden="true"></div>
               <span class="env-chip" id="env-chip" title="时间与天气"><span class="env-ico" id="env-ico">☀</span><span id="env-time">09:00</span><span class="env-dot">·</span><span id="env-label">晴天</span></span>

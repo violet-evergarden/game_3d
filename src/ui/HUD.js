@@ -93,6 +93,13 @@ export class HUD {
     this.levelNum = $('level-num');
     this.xpFill = $('xp-fill');
     this.xpText = $('xp-text');
+    this.fishChip = $('fish-chip');
+    this.fishCount = $('hud-fish');
+    this.exploreChip = $('explore-chip');
+    this.exploreCount = $('explore-count');
+    this.exploreTotal = $('explore-total');
+    this.exploreFill = $('explore-fill');
+    this.explorePips = $('explore-pips');
     this.raceEl = $('race-tracker');
     this.rtCat = $('rt-cat');
     this.rtName = $('rt-name');
@@ -647,6 +654,69 @@ export class HUD {
       if (c.xpPct !== xpPct) { c.xpPct = xpPct; this.xpFill.style.width = `${xpPct}%`; }
       if (state.xpText !== undefined && c.xpText !== state.xpText) { c.xpText = state.xpText; this.xpText.textContent = state.xpText; }
     }
+    // ---- 4.17 city exploration (49 crossroads + 4 ring gates = 53) chip ----
+    if (this.exploreChip && state.explore) {
+      const ex = state.explore;
+      const total = ex.total || 53;
+      const visited = Math.max(0, Math.min(total, ex.visited || 0));
+      if (c.expTotal !== total) {
+        c.expTotal = total;
+        if (this.exploreTotal) this.exploreTotal.textContent = String(total);
+      }
+      if (c.expVisited !== visited) {
+        const prev = c.expVisited;
+        c.expVisited = visited;
+        if (this.exploreCount) this.exploreCount.textContent = String(visited);
+        if (prev !== undefined && visited > prev) {
+          this.exploreChip.classList.remove('bump');
+          void this.exploreChip.offsetWidth;
+          this.exploreChip.classList.add('bump');
+        }
+      }
+      const pct = Math.round(clamp(ex.pct ?? (total ? visited / total : 0), 0, 1) * 100);
+      if (c.expPct !== pct) { c.expPct = pct; if (this.exploreFill) this.exploreFill.style.width = `${pct}%`; }
+      const ringTotal = ex.ringTotal || 4;
+      const ringN = Math.max(0, Math.min(ringTotal, ex.ringVisited || 0));
+      if (c.expRing !== ringN && this.explorePips) {
+        c.expRing = ringN;
+        const pips = this.explorePips.children;
+        for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('on', i < ringN);
+      }
+      const done = Boolean(ex.complete);
+      if (c.expDone !== done) {
+        c.expDone = done;
+        this.exploreChip.classList.toggle('complete', done);
+      }
+      const tip = done
+        ? `全城探索完成！${visited}/${total} · 环城入口 ${ringN}/${ringTotal}`
+        : `探索城市：路口与环城入口 ${visited}/${total} · 环城入口 ${ringN}/${ringTotal} · 每发现一处 +6 EXP`;
+      if (c.expTip !== tip) {
+        c.expTip = tip;
+        this.exploreChip.dataset.tip = tip;
+        this.exploreChip.setAttribute('aria-label', tip);
+      }
+    }
+    // ---- 4.17 fish collection chip ----
+    if (this.fishChip && state.fish) {
+      const f = state.fish;
+      const total = Number.isFinite(f.total) ? f.total : ((f.small || 0) + (f.golden || 0) + (f.special || 0));
+      if (c.fishTotal !== total) {
+        const prev = c.fishTotal;
+        c.fishTotal = total;
+        if (this.fishCount) this.fishCount.textContent = String(total);
+        if (prev !== undefined && total > prev) {
+          this.fishChip.classList.remove('bump');
+          void this.fishChip.offsetWidth;
+          this.fishChip.classList.add('bump');
+        }
+      }
+      const tip = `已收集鱼类 ${total} 条 · 小鱼 ${f.small || 0} · 金鱼 ${f.golden || 0} · 鱼王 ${f.special || 0}`;
+      if (c.fishTip !== tip) {
+        c.fishTip = tip;
+        this.fishChip.dataset.tip = tip;
+        this.fishChip.setAttribute('aria-label', tip);
+      }
+    }
     // ---- 4.0 race tracker ----
     if (this.raceEl) {
       const r = state.race;
@@ -974,6 +1044,8 @@ export class HUD {
     this._cache.ringLast = undefined;
     this._cache.evShow = undefined;
     this._cache.evKey = undefined;
+    this.fishChip?.classList.remove('bump');
+    this.exploreChip?.classList.remove('bump');
     this.actionBtn?.classList.remove('visible', 'highlight');
     this.attackBtn?.classList.remove('visible');
     this.missionEl?.classList.remove('visible');
