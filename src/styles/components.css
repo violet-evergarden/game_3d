@@ -1,0 +1,610 @@
+/* ==========================================================================
+   Cinematic UI — shared components (Button · IconButton · Switch · Segmented ·
+   Tabs · Modal chrome · Inputs · Keycaps · Tooltip · Scrollbars)
+   ========================================================================== */
+
+#app {
+  color: var(--ui-text);
+  font-family: var(--ui-body);
+}
+
+#app ::selection {
+  background: rgba(246, 199, 106, 0.35);
+  color: #fff;
+}
+
+#app button:focus-visible,
+#app [role='button']:focus-visible,
+#app input:focus-visible,
+#app textarea:focus-visible {
+  outline: 2px solid var(--ui-gold);
+  outline-offset: 2px;
+}
+
+/* ---- Scrollbars (dark, slim) ---- */
+#app .modal-card,
+#app .v2-body,
+#app .overlay {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(246, 199, 106, 0.35) transparent;
+}
+#app .modal-card::-webkit-scrollbar,
+#app .v2-body::-webkit-scrollbar,
+#app .overlay::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+#app .modal-card::-webkit-scrollbar-thumb,
+#app .v2-body::-webkit-scrollbar-thumb,
+#app .overlay::-webkit-scrollbar-thumb {
+  background: rgba(246, 199, 106, 0.28);
+  border-radius: 999px;
+}
+#app .modal-card::-webkit-scrollbar-track,
+#app .v2-body::-webkit-scrollbar-track,
+#app .overlay::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ==========================================================================
+   Button
+   ========================================================================== */
+#app .btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 50px;
+  padding: 0 22px;
+  border-radius: var(--ui-r-sm);
+  border: 1px solid var(--ui-border-strong);
+  font-family: var(--ui-display);
+  font-weight: 800;
+  font-size: 16px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  isolation: isolate;
+  transition: transform var(--ui-dur-fast) var(--ui-ease), box-shadow var(--ui-dur-base) var(--ui-ease),
+    background var(--ui-dur-base) var(--ui-ease), border-color var(--ui-dur-base) var(--ui-ease),
+    color var(--ui-dur-base) var(--ui-ease), filter var(--ui-dur-base) var(--ui-ease);
+}
+#app .btn .btn-ico {
+  font-size: 1.15em;
+  display: inline-flex;
+  position: relative;
+  z-index: 1;
+}
+#app .btn > span:not(.btn-ico):not(.btn-key) {
+  position: relative;
+  z-index: 1;
+}
+#app .btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.22) 46%, transparent 68%);
+  transform: translateX(-120%);
+  transition: transform 0.55s var(--ui-ease);
+  pointer-events: none;
+  z-index: 0;
+}
+#app .btn:hover::after {
+  transform: translateX(120%);
+}
+#app .btn:active {
+  transform: scale(0.975);
+}
+#app .btn-primary {
+  color: var(--ui-gold-ink);
+  background: var(--ui-gold-grad);
+  border-color: rgba(255, 238, 198, 0.7);
+  box-shadow: 0 8px 24px rgba(246, 199, 106, 0.3), 0 2px 0 rgba(112, 64, 10, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+#app .btn-primary:hover {
+  filter: brightness(1.06) saturate(1.04);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px rgba(246, 199, 106, 0.4), 0 2px 0 rgba(112, 64, 10, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+#app .btn-primary:active {
+  transform: translateY(1px) scale(0.982);
+  box-shadow: 0 4px 12px rgba(246, 199, 106, 0.26), 0 1px 0 rgba(112, 64, 10, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+#app .btn-cream {
+  color: var(--ui-text);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.045));
+  border-color: var(--ui-border-strong);
+  box-shadow: 0 6px 18px rgba(2, 6, 14, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(var(--ui-blur));
+  -webkit-backdrop-filter: blur(var(--ui-blur));
+}
+#app .btn-cream:hover {
+  transform: translateY(-2px);
+  border-color: var(--ui-line-gold);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.07));
+  box-shadow: 0 10px 26px rgba(2, 6, 14, 0.42), 0 0 0 1px rgba(246, 199, 106, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: var(--ui-gold-bright);
+}
+#app .btn-cream:active {
+  transform: translateY(1px) scale(0.982);
+}
+#app .btn-xl {
+  height: 58px;
+  padding: 0 26px;
+  font-size: 19px;
+  letter-spacing: 0.06em;
+  border-radius: 14px;
+}
+#app .btn-lg {
+  height: 50px;
+  padding: 0 22px;
+  font-size: 17px;
+}
+#app .btn-sm {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+#app .btn-key {
+  position: relative;
+  z-index: 1;
+  margin-left: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  background: rgba(0, 0, 0, 0.14);
+  font-family: var(--ui-body);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-shadow: none;
+  opacity: 0.86;
+}
+#app .btn-cream .btn-key {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* ==========================================================================
+   IconButton · Round button
+   ========================================================================== */
+#app .round-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  color: var(--ui-text);
+  background: linear-gradient(180deg, rgba(18, 30, 54, 0.72), rgba(8, 13, 26, 0.78));
+  border: 1px solid var(--ui-border-strong);
+  box-shadow: 0 6px 16px rgba(2, 6, 14, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(var(--ui-blur));
+  -webkit-backdrop-filter: blur(var(--ui-blur));
+  transition: transform var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-base),
+    color var(--ui-dur-base), background var(--ui-dur-base), box-shadow var(--ui-dur-base);
+}
+#app .round-btn:hover {
+  transform: translateY(-2px);
+  color: var(--ui-gold-bright);
+  border-color: var(--ui-line-gold);
+  box-shadow: 0 10px 22px rgba(2, 6, 14, 0.5), 0 0 0 1px rgba(246, 199, 106, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+#app .round-btn:active {
+  transform: translateY(1px) scale(0.94);
+}
+#app .round-btn.off {
+  color: var(--ui-text-3);
+  background: rgba(8, 13, 26, 0.55);
+  border-color: var(--ui-border-soft);
+}
+#app .round-btn.off:hover {
+  color: var(--ui-text-2);
+}
+
+#app .icon-btn {
+  position: relative;
+  height: 42px;
+  min-width: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 18px;
+  color: var(--ui-text);
+  background: linear-gradient(180deg, rgba(17, 29, 54, 0.68), rgba(7, 12, 24, 0.76));
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--ui-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: transform var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-base),
+    color var(--ui-dur-base), background var(--ui-dur-base), box-shadow var(--ui-dur-base);
+}
+#app .icon-btn:hover {
+  background: linear-gradient(180deg, rgba(26, 42, 72, 0.78), rgba(12, 20, 38, 0.82));
+  border-color: var(--ui-line-gold);
+  color: var(--ui-gold-bright);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(2, 6, 14, 0.46), 0 0 0 1px rgba(246, 199, 106, 0.14);
+}
+#app .icon-btn:active {
+  transform: translateY(1px) scale(0.96);
+}
+#app .icon-btn-wide {
+  min-width: 88px;
+  gap: 7px;
+}
+#app #btn-pause {
+  width: 42px;
+  padding: 0;
+}
+#app .icon-btn .view-tag {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ui-text-2);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+#app .icon-btn:hover .view-tag {
+  color: var(--ui-gold-bright);
+  border-color: rgba(246, 199, 106, 0.25);
+}
+
+/* ==========================================================================
+   GameMenus buttons (v2-btn) & close buttons
+   ========================================================================== */
+#app .v2-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 238, 198, 0.55);
+  border-radius: 10px;
+  padding: 8px 14px;
+  background: var(--ui-gold-grad);
+  color: var(--ui-gold-ink);
+  font-family: var(--ui-display);
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(246, 199, 106, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  transition: transform var(--ui-dur-fast) var(--ui-ease), filter var(--ui-dur-base),
+    box-shadow var(--ui-dur-base), border-color var(--ui-dur-base), background var(--ui-dur-base);
+}
+#app .v2-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(246, 199, 106, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+#app .v2-btn:active {
+  transform: translateY(1px) scale(0.975);
+}
+#app .v2-btn.warn {
+  background: linear-gradient(135deg, #ff8a7c, #ff5264 55%, #d93647);
+  border-color: rgba(255, 190, 180, 0.5);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(255, 93, 108, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+#app .v2-btn.ghost {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.04));
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+#app .v2-btn.ghost:hover {
+  border-color: var(--ui-line-gold);
+  color: var(--ui-gold-bright);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.06));
+}
+#app .v2-btn.big {
+  padding: 11px 22px;
+  font-size: 15px;
+  border-radius: 12px;
+}
+#app .v2-btn.sm {
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+#app .v2-btn.off,
+#app .v2-btn:disabled {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(232, 237, 247, 0.34);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+  filter: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+#app .modal-close,
+#app .v2-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  color: var(--ui-text-2);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--ui-border);
+  box-shadow: none;
+  transition: transform var(--ui-dur-base) var(--ui-ease), color var(--ui-dur-base),
+    border-color var(--ui-dur-base), background var(--ui-dur-base);
+}
+#app .modal-close:hover,
+#app .v2-close:hover {
+  color: var(--ui-gold-bright);
+  border-color: var(--ui-line-gold);
+  background: rgba(246, 199, 106, 0.1);
+  transform: rotate(90deg) scale(1.04);
+}
+#app .modal-close:active,
+#app .v2-close:active {
+  transform: scale(0.92);
+}
+
+/* ==========================================================================
+   Switch · Segmented control
+   ========================================================================== */
+#app .switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-strong);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.42);
+  cursor: pointer;
+  transition: background var(--ui-dur-base) var(--ui-ease), border-color var(--ui-dur-base),
+    box-shadow var(--ui-dur-base);
+}
+#app .switch span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f8f4e8, #cfc8b8);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+  transition: transform var(--ui-dur-base) var(--ui-ease-spring), background var(--ui-dur-base);
+}
+#app .switch.on {
+  background: linear-gradient(135deg, rgba(246, 199, 106, 0.92), rgba(214, 150, 58, 0.92));
+  border-color: rgba(255, 236, 190, 0.5);
+  box-shadow: 0 0 16px rgba(246, 199, 106, 0.26), inset 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+#app .switch.on span {
+  transform: translateX(20px);
+  background: linear-gradient(180deg, #fffdf6, #fff1d6);
+}
+#app .switch:hover {
+  border-color: var(--ui-line-gold);
+}
+#app .switch[aria-checked='true'] {
+  /* state is also exposed via .on (kept by Modals.sync) */
+}
+
+#app .segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--ui-border);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+#app .segmented button {
+  flex: 1 1 auto;
+  min-width: 54px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-family: var(--ui-display);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ui-text-2);
+  background: transparent;
+  border: 1px solid transparent;
+  transition: color var(--ui-dur-base), background var(--ui-dur-base), border-color var(--ui-dur-base),
+    box-shadow var(--ui-dur-base), transform var(--ui-dur-fast);
+}
+#app .segmented button:hover {
+  color: var(--ui-text);
+  background: rgba(255, 255, 255, 0.06);
+}
+#app .segmented button:active {
+  transform: scale(0.97);
+}
+#app .segmented button.active {
+  color: var(--ui-gold-ink);
+  background: var(--ui-gold-grad);
+  border-color: rgba(255, 238, 198, 0.55);
+  box-shadow: 0 3px 10px rgba(246, 199, 106, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+/* ==========================================================================
+   Inputs · Keycaps · Chips · Tabs
+   ========================================================================== */
+#app input.pf-slot-name,
+#app .pf-textarea,
+#app textarea {
+  background: rgba(6, 11, 22, 0.7);
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  color: var(--ui-text);
+  font-family: var(--ui-body);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: border-color var(--ui-dur-base), box-shadow var(--ui-dur-base), background var(--ui-dur-base);
+}
+#app input.pf-slot-name:focus,
+#app .pf-textarea:focus,
+#app textarea:focus {
+  outline: none;
+  border-color: var(--ui-line-gold);
+  box-shadow: 0 0 0 3px rgba(246, 199, 106, 0.14), inset 0 1px 3px rgba(0, 0, 0, 0.35);
+  background: rgba(8, 14, 27, 0.85);
+}
+#app input.pf-slot-name::placeholder,
+#app textarea::placeholder {
+  color: var(--ui-text-3);
+}
+
+#app kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom-width: 2px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
+  color: var(--ui-text);
+  font-family: var(--ui-body);
+  font-size: 11.5px;
+  font-weight: 800;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+}
+
+#app .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(9, 15, 29, 0.56);
+  border: 1px solid var(--ui-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--ui-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: 0 3px 10px rgba(2, 6, 14, 0.22);
+}
+#app .chip b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--ui-text);
+  font-family: var(--ui-body);
+  font-weight: 800;
+  font-size: 10px;
+  box-shadow: none;
+}
+#app .chip.touch-chip {
+  display: none;
+}
+#app .chip .chip-ico {
+  color: var(--ui-gold);
+}
+
+/* Tooltip (delayed, no flicker) */
+#app .round-btn[data-tip],
+#app .icon-btn[data-tip],
+#app .wp-chip[data-tip] {
+  position: relative;
+}
+#app [data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 40;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(6, 11, 22, 0.94);
+  border: 1px solid var(--ui-border-strong);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  color: var(--ui-text);
+  font-family: var(--ui-body);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition-delay: 0s;
+}
+#app [data-tip]:hover::after,
+#app [data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0.35s;
+}
+#app [data-tip].tip-top::after {
+  top: auto;
+  bottom: calc(100% + 9px);
+  transform: translateY(3px);
+}
+#app [data-tip].tip-top:hover::after,
+#app [data-tip].tip-top:focus-visible::after {
+  transform: translateY(0);
+}
+#app .wp-chip[data-tip]::after {
+  right: auto;
+  left: 0;
+}
+
+/* ==========================================================================
+   Cinematic keyframes (shared)
+   ========================================================================== */
+@keyframes uiRise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes uiFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes uiSoftPulse {
+  from { opacity: 0.72; }
+  to { opacity: 1; }
+}
+@keyframes bootCardIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes bootAurora {
+  from { transform: scale(0.92); opacity: 0.75; }
+  to { transform: scale(1.08); opacity: 1; }
+}
+@keyframes bootLogoFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes bootBarSlide {
+  0% { left: -44%; }
+  100% { left: 102%; }
+}
+@keyframes v2CardIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}

@@ -1,0 +1,106 @@
+/* ==========================================================================
+   Pelican City Ride — Cinematic UI Design System (tokens)
+   Modern Fantasy Game UI · Cinematic HUD · Minimalist Interface
+   Loaded after main.css so these tokens & components override the legacy
+   seaside-cartoon skin without rewriting the legacy layout rules.
+   ========================================================================== */
+
+:root {
+  /* ---- Core palette: midnight harbor + sunset gold + sea-glass teal ---- */
+  --ui-void: #050912;
+  --ui-abyss: #0a1120;
+  --ui-navy: #101b33;
+  --ui-slate: #1b2944;
+
+  --ui-panel: rgba(9, 15, 29, 0.74);
+  --ui-panel-soft: rgba(13, 22, 42, 0.58);
+  --ui-panel-strong: rgba(7, 12, 24, 0.9);
+  --ui-glass: rgba(255, 255, 255, 0.055);
+  --ui-glass-strong: rgba(255, 255, 255, 0.09);
+  --ui-glass-hover: rgba(255, 255, 255, 0.12);
+
+  --ui-border: rgba(255, 255, 255, 0.1);
+  --ui-border-soft: rgba(255, 255, 255, 0.07);
+  --ui-border-strong: rgba(255, 255, 255, 0.2);
+  --ui-line-gold: rgba(246, 199, 106, 0.45);
+
+  /* ---- Accents ---- */
+  --ui-gold: #f6c76a;
+  --ui-gold-bright: #ffe5ab;
+  --ui-gold-deep: #d6963a;
+  --ui-gold-ink: #1d1405;
+  --ui-gold-grad: linear-gradient(135deg, #ffe7b0 0%, #f6c46a 48%, #e2973f 100%);
+  --ui-gold-glow: 0 8px 26px rgba(246, 199, 106, 0.28);
+  --ui-teal: #5fe3da;
+  --ui-teal-deep: #1d9aa0;
+  --ui-cyan: #7bd4ff;
+  --ui-danger: #ff5d6c;
+  --ui-danger-deep: #d93647;
+  --ui-success: #5be0a0;
+  --ui-warn: #ffb454;
+  --ui-info: #7bd4ff;
+
+  /* ---- Typography ---- */
+  --ui-text: #f5f1e6;
+  --ui-text-2: rgba(232, 237, 247, 0.72);
+  --ui-text-3: rgba(202, 214, 232, 0.48);
+  --ui-ink: #0b1322;
+  --ui-display: 'Avenir Next', 'Futura', 'Arial Rounded MT Bold', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --ui-body: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, -apple-system,
+    'Segoe UI', sans-serif;
+  --ui-num: 'DIN Alternate', 'Bahnschrift', 'Avenir Next Condensed', 'SF Pro Display', 'Segoe UI', 'PingFang SC', sans-serif;
+
+  /* ---- Shape / spacing ---- */
+  --ui-r-xs: 8px;
+  --ui-r-sm: 12px;
+  --ui-r-md: 16px;
+  --ui-r-lg: 22px;
+  --ui-r-xl: 28px;
+  --ui-r-pill: 999px;
+  --ui-sp-1: 4px;
+  --ui-sp-2: 8px;
+  --ui-sp-3: 12px;
+  --ui-sp-4: 16px;
+  --ui-sp-5: 22px;
+  --ui-sp-6: 30px;
+
+  /* ---- Elevation ---- */
+  --ui-shadow-sm: 0 4px 14px rgba(2, 6, 14, 0.36);
+  --ui-shadow-panel: 0 12px 32px rgba(2, 6, 14, 0.46), 0 2px 6px rgba(2, 6, 14, 0.32);
+  --ui-shadow-modal: 0 32px 80px rgba(0, 0, 0, 0.62), 0 2px 0 rgba(255, 255, 255, 0.05) inset;
+  --ui-blur: 16px;
+  --ui-blur-strong: 24px;
+
+  /* ---- Motion ---- */
+  --ui-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --ui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-dur-fast: 0.14s;
+  --ui-dur-base: 0.22s;
+  --ui-dur-slow: 0.36s;
+
+  /* ---- Z-index scale ---- */
+  --ui-z-overlay: 60;
+  --ui-z-modal: 70;
+  --ui-z-v2: 70;
+  --ui-z-toast: 90;
+  --ui-z-boot: 200;
+
+  /* ---- Safe area ---- */
+  --ui-safe-top: env(safe-area-inset-top, 0px);
+  --ui-safe-right: env(safe-area-inset-right, 0px);
+  --ui-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ui-safe-left: env(safe-area-inset-left, 0px);
+
+  /* ---- Legacy HUD variables (consumed by older main.css rules) ---- */
+  --hud-bg: var(--ui-panel);
+  --hud-bg-strong: var(--ui-panel-strong);
+  --hud-border: var(--ui-border);
+  --hud-hp: #4be3a2;
+  --hud-hp-low: #ff5d6c;
+  --hud-armor: #58b8ff;
+  --hud-cash: #ffe08a;
+  --hud-star: #f6c76a;
+  --hud-text: var(--ui-text);
+  --hud-muted: var(--ui-text-2);
+}

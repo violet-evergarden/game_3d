@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#62c6f4" />
+    <meta name="theme-color" content="#0a1120" />
     <meta name="description" content="城市鹈鹕 Pelican City Ride 4.16：一座会自己运转、拥有电影级光影与长期成长目标的 GTA 风格 3D 卡通开放世界——4.16 操作流畅度与镜头防晕专项：启动预热（贴图 / 着色器 / 离屏全场景渲染 + 车辆原型）消除首次转角 GPU 上传卡顿、自适应分辨率只缩放后处理渲染目标不再重建画布（降档 <1 ms）、步行镜头固定 50° FOV / 无 roll / 更紧跟随 / 卡顿保护与更跟手的起步转向；并包含 4.15 公园绿化实例化、警察目击分级、每周挑战最近 4 周历史、CarControlSystem 拆分与 4.0–4.14 全部内容（每周特技挑战、警察分散搜索、低血量警示与合成心跳、回旋镖、每日挑战、通缉搜捕圈、武器强化、3D 抛圈、弹弓、GTA 式 100 HP 与 HUD、海滨嘉年华、城市章节、10 种自行车、6 类竞速与版本化存档），成就 103 项。" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>城市鹈鹕 · Pelican City Ride</title>
@@ -18,11 +18,14 @@
 
       <!-- Boot / loading -->
       <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+        <div class="boot-aurora" aria-hidden="true"></div>
         <div class="boot-card">
+          <div class="boot-kicker">PELICAN CITY RIDE</div>
           <div class="boot-logo" data-icon="logoPelican"></div>
           <div class="boot-title">城市鹈鹕</div>
           <div class="boot-sub" id="boot-text">正在搭建城市街道…</div>
           <div class="boot-bar"><span></span></div>
+          <div class="boot-ver">v4.16.0 · OPEN WORLD</div>
         </div>
       </div>
       <div id="webgl-error" class="webgl-error" hidden>
@@ -41,13 +44,13 @@
             <span class="brand-text">PELICAN CITY RIDE</span>
           </div>
           <div class="menu-top-actions no-swipe">
-            <button class="round-btn" id="menu-music" type="button" aria-label="背景音乐开关" title="背景音乐">
+            <button class="round-btn" id="menu-music" type="button" aria-label="背景音乐开关" data-tip="背景音乐">
               <span data-icon="music"></span>
             </button>
-            <button class="round-btn" id="menu-sfx" type="button" aria-label="音效开关" title="音效">
+            <button class="round-btn" id="menu-sfx" type="button" aria-label="音效开关" data-tip="游戏音效">
               <span data-icon="sound"></span>
             </button>
-            <button class="round-btn" id="menu-settings" type="button" aria-label="设置" title="设置">
+            <button class="round-btn" id="menu-settings" type="button" aria-label="设置" data-tip="设置">
               <span data-icon="settings"></span>
             </button>
           </div>
@@ -57,7 +60,7 @@
           <div class="logo-kicker"><span class="kicker-dot"></span> 3D 城市自由冒险</div>
           <h1 class="game-logo" aria-label="城市鹈鹕">
             <span class="logo-cn"><span class="l1">城市</span><span class="l2">鹈鹕</span></span>
-            <span class="logo-sticker" aria-hidden="true">3D 休闲</span>
+            <span class="logo-sticker" aria-hidden="true">3D 开放世界</span>
           </h1>
           <div class="logo-en"><span>PELICAN</span><i></i><span>CITY RIDE</span></div>
           <p class="menu-tagline">鹈鹕今天走路出门——抢车、开车、出拳斗殴，<br />小心别让警车盯上，<span class="nowrap">在 7×7 大街区里自由冒险！</span></p>
@@ -92,7 +95,7 @@
 
         <footer class="menu-footer">
           <span><i class="foot-dot"></i>原创 Three.js 3D 休闲游戏</span>
-          <span>无需登录 · 免费畅玩 · 支持手机与电脑</span>
+          <span>无需登录 · 免费畅玩 · 支持手机与电脑 · v4.16.0</span>
         </footer>
       </section>
 
@@ -102,7 +105,7 @@
           <div class="hud-left">
             <div class="hud-left-row">
               <span class="level-chip" id="level-chip" title="角色等级与经验值"><span class="lv-badge" id="level-num">Lv.1</span><span class="xp-bar"><i id="xp-fill"></i></span><small id="xp-text">0/70</small></span>
-              <button type="button" class="wp-chip" id="wp-chip" hidden title="点击清除导航点（点击雷达设置导航点）"><span data-icon="flag"></span><b id="wp-dist">0m</b><i>✕</i></button>
+              <button type="button" class="wp-chip" id="wp-chip" hidden aria-label="清除导航点" data-tip="点击清除导航点（点击雷达设置导航点）"><span data-icon="flag"></span><b id="wp-dist">0m</b><i>✕</i></button>
             </div>
             <div class="powerup-stack" id="powerup-stack"></div>
           </div>
@@ -120,19 +123,19 @@
 
           <div class="hud-right">
             <div class="hud-actions">
-              <button id="btn-profile" class="icon-btn icon-btn-wide" type="button" aria-label="成长与图鉴" title="成长 · 图鉴 · 成就 · 比赛 · 存档 (K)">
+              <button id="btn-profile" class="icon-btn icon-btn-wide" type="button" aria-label="成长与图鉴" data-tip="成长 · 图鉴 · 成就 · 比赛 · 存档 (K)">
                 <span data-icon="trophy"></span>
                 <span class="view-tag">成长 K</span>
               </button>
-              <button id="btn-missions" class="icon-btn icon-btn-wide" type="button" aria-label="任务面板" title="任务面板 (M)">
+              <button id="btn-missions" class="icon-btn icon-btn-wide" type="button" aria-label="任务面板" data-tip="任务面板 (M)">
                 <span data-icon="flag"></span>
                 <span class="view-tag">任务 M</span>
               </button>
-              <button id="btn-camera" class="icon-btn" type="button" aria-label="切换视角" title="切换俯视视角 (C)">
+              <button id="btn-camera" class="icon-btn" type="button" aria-label="切换视角" data-tip="切换追尾 / 俯视视角 (C)">
                 <span data-icon="camera"></span>
                 <span class="view-tag" id="view-tag">追尾</span>
               </button>
-              <button id="btn-pause" class="icon-btn" type="button" aria-label="暂停游戏" title="暂停 (Esc)">
+              <button id="btn-pause" class="icon-btn" type="button" aria-label="暂停游戏" data-tip="暂停 (Esc)">
                 <span data-icon="pause"></span>
               </button>
             </div>
@@ -202,7 +205,7 @@
           <div class="speedo-mid"><b id="speedo-val">0</b><small>km/h</small><span id="speedo-name">自行车</span></div>
           <div class="speedo-bars"><div class="sp-bar fuel" id="speedo-fuel-bar"><span id="speedo-fuel"></span></div><div class="sp-bar hp"><span id="speedo-hp"></span></div></div>
         </div>
-        <div class="weapon-chip" id="weapon-chip" role="button" tabindex="-1" aria-hidden="true" title="点击或按 Q 切换武器">
+        <div class="weapon-chip tip-top" id="weapon-chip" role="button" tabindex="-1" aria-hidden="true" data-tip="点击或按 Q 切换武器">
           <span class="weapon-ico" id="weapon-ico" data-icon="fist"></span>
           <div class="weapon-body"><b id="weapon-name">徒手</b><small id="weapon-sub">近战 · 出拳</small></div>
           <span class="weapon-key" id="weapon-key">J·Q</span>
@@ -358,24 +361,34 @@
             <div><h2 id="settings-title">游戏设置</h2><p>调成你最舒服的骑行方式</p></div>
           </div>
           <div class="settings-list">
+            <div class="settings-group-label">音频</div>
             <div class="setting-row">
-              <div><b>背景音乐</b><small>轻松活泼的原创城市小调</small></div>
+              <span class="setting-ico" data-icon="music" aria-hidden="true"></span>
+              <div class="setting-text"><b>背景音乐</b><small>轻松活泼的原创城市小调</small></div>
               <button class="switch" id="set-music" role="switch" aria-checked="true" type="button"><span></span></button>
             </div>
             <div class="setting-row">
-              <div><b>游戏音效</b><small>车铃、小鱼、碰撞与冲刺声</small></div>
+              <span class="setting-ico" data-icon="sound" aria-hidden="true"></span>
+              <div class="setting-text"><b>游戏音效</b><small>车铃、小鱼、碰撞与冲刺声</small></div>
               <button class="switch" id="set-sfx" role="switch" aria-checked="true" type="button"><span></span></button>
             </div>
+            <div class="settings-group-label">操控与辅助</div>
             <div class="setting-row">
-              <div><b>左手操作</b><small>把加减速与转向按钮左右对调</small></div>
+              <span class="setting-ico" data-icon="gamepad" aria-hidden="true"></span>
+              <div class="setting-text"><b>左手操作</b><small>把加减速与转向按钮左右对调</small></div>
               <button class="switch" id="set-lefty" role="switch" aria-checked="false" type="button"><span></span></button>
             </div>
             <div class="setting-row">
-              <div><b>低血量警示</b><small>生命值 ≤25% 时屏幕边缘出现红色脉动（可关闭）</small></div>
+              <span class="setting-ico" data-icon="heart" aria-hidden="true"></span>
+              <div class="setting-text"><b>低血量警示</b><small>生命值 ≤25% 时屏幕边缘出现红色脉动（可关闭）</small></div>
               <button class="switch" id="set-lowhp" role="switch" aria-checked="true" type="button"><span></span></button>
             </div>
+            <div class="settings-group-label">画面</div>
             <div class="setting-row column">
-              <div><b>画面质量</b><small>四档画质：流畅 / 均衡 / 精致 / 极致（高分辨率阴影、Bloom、SMAA 与更多粒子）</small></div>
+              <div class="setting-row-head">
+                <span class="setting-ico" data-icon="sparkles" aria-hidden="true"></span>
+                <div class="setting-text"><b>画面质量</b><small>四档画质：流畅 / 均衡 / 精致 / 极致（高分辨率阴影、Bloom、SMAA 与更多粒子）</small></div>
+              </div>
               <div class="segmented" id="set-quality" role="group" aria-label="画面质量">
                 <button type="button" data-quality="auto">自动</button>
                 <button type="button" data-quality="low">流畅</button>

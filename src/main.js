@@ -1,4 +1,9 @@
 import './styles/main.css';
+import './styles/tokens.css';
+import './styles/components.css';
+import './styles/menu.css';
+import './styles/hud.css';
+import './styles/responsive.css';
 import { Game } from './game/Game.js';
 import { hydrateIcons } from './ui/icons.js';
 

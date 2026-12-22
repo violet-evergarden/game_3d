@@ -1,0 +1,957 @@
+/* ==========================================================================
+   Cinematic UI — responsive rules & motion preferences
+   Mirrors the legacy breakpoints while keeping the new ID-scoped skin in
+   sync across desktop (1920 / 1440 / 1366), tablets, phones portrait &
+   landscape, and safe-area notches.
+   ========================================================================== */
+
+/* ---- Medium laptops / small desktops ---- */
+@media (max-width: 1120px) {
+  #app .menu-hero {
+    width: min(520px, 52vw);
+  }
+  #app .logo-cn {
+    font-size: clamp(56px, 7vw, 92px);
+  }
+}
+
+@media (max-width: 900px) {
+  #app .menu-hero {
+    width: min(480px, 60vw);
+  }
+  #app .logo-sticker {
+    right: 0;
+  }
+}
+
+/* ---- Tablet (721–900) — mirror legacy compact HUD icon buttons ---- */
+@media (min-width: 721px) and (max-width: 900px) {
+  #app .icon-btn {
+    height: 40px;
+    min-width: 40px;
+    padding: 0 9px;
+    font-size: 17px;
+  }
+  #app #btn-pause {
+    width: 40px;
+  }
+  #app .icon-btn-wide {
+    min-width: 76px;
+  }
+}
+
+/* ---- Short desktop / tablet windows (521–680 high) ---- */
+@media (min-width: 721px) and (max-height: 680px) and (min-height: 521px) {
+  #app .menu-hero {
+    margin-top: -2px;
+  }
+  #app .logo-cn {
+    font-size: clamp(52px, 6.4vw, 84px);
+  }
+  #app .logo-kicker {
+    margin-bottom: 12px;
+  }
+  #app .logo-en {
+    margin-top: 13px;
+  }
+  #app .menu-tagline {
+    margin: 10px 0 16px;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  #app .menu-cta {
+    margin-bottom: 14px;
+  }
+  #app #btn-start,
+  #app .menu-cta .btn-cream {
+    height: 50px;
+  }
+}
+
+/* ==========================================================================
+   Phones — portrait (≤ 720px)
+   ========================================================================== */
+@media (max-width: 720px) and (orientation: portrait) {
+  #app #menu-screen.screen::before {
+    background:
+      linear-gradient(180deg, rgba(4, 8, 17, 0.55) 0%, rgba(4, 8, 17, 0.12) 24%, rgba(4, 8, 17, 0.32) 48%, rgba(4, 8, 17, 0.86) 76%, rgba(4, 8, 17, 0.94) 100%);
+  }
+  #app #menu-screen.screen::after {
+    display: none;
+  }
+  #app .menu-top {
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 0;
+  }
+  #app .brand-chip {
+    padding: 4px 10px 4px 4px;
+    gap: 7px;
+  }
+  #app .brand-mini {
+    width: 26px;
+    height: 26px;
+  }
+  #app .brand-text {
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+  }
+  #app .menu-top-actions {
+    gap: 7px;
+  }
+  #app .round-btn {
+    width: 40px;
+    height: 40px;
+    font-size: 17px;
+  }
+  #app .menu-hero {
+    left: 18px;
+    right: 18px;
+    top: auto;
+    bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    margin-top: 0;
+    width: auto;
+    align-items: center;
+    text-align: center;
+  }
+  #app .logo-kicker {
+    margin-bottom: 12px;
+    padding: 5px 12px;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+  }
+  #app .game-logo {
+    justify-content: center;
+  }
+  #app .logo-cn {
+    font-size: clamp(50px, 14.5vw, 78px);
+    justify-content: center;
+  }
+  #app .logo-sticker {
+    top: -16px;
+    right: -2px;
+    padding: 4px 8px;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    border-radius: 999px;
+  }
+  #app .logo-en {
+    justify-content: center;
+    margin-top: 12px;
+    font-size: 9.5px;
+    letter-spacing: 0.34em;
+    gap: 8px;
+  }
+  #app .menu-tagline {
+    margin: 8px 0 16px;
+    max-width: 320px;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  #app .menu-tagline br {
+    display: none;
+  }
+  #app .menu-cta {
+    justify-content: center;
+    width: 100%;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  #app #btn-start {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 54px;
+    padding: 0 20px;
+    font-size: 17px;
+    border-radius: 13px;
+  }
+  #app .menu-cta .btn-cream {
+    flex: 1 1 auto;
+    height: 50px;
+    padding: 0 16px;
+    font-size: 14px;
+    border-radius: 13px;
+  }
+  #app .menu-cta .btn-key {
+    display: none;
+  }
+  #app .menu-meta {
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  #app .menu-chips {
+    justify-content: center;
+    gap: 5px;
+  }
+  #app .chip.touch-chip {
+    display: inline-flex;
+  }
+  #app .chip.desktop-chip {
+    display: none;
+  }
+  #app .menu-footer {
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    font-size: 10px;
+    text-align: center;
+  }
+  #app .menu-footer span:last-child {
+    display: none;
+  }
+
+  /* HUD compact controls (mirror legacy geometry with new skin) */
+  #app .icon-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    padding: 0;
+    border-radius: 12px;
+    font-size: 18px;
+  }
+  #app #btn-pause {
+    width: 40px;
+  }
+  #app .icon-btn-wide {
+    min-width: 0;
+    padding: 0;
+  }
+  #app .hud-actions {
+    gap: 5px;
+  }
+  #app .hud-status {
+    gap: 5px;
+  }
+  #app .coin-chip {
+    font-size: 12.5px;
+    padding: 3px 8px 3px 7px;
+  }
+  #app .env-chip {
+    font-size: 10.5px;
+    padding: 3px 7px;
+  }
+  #app .coin-sym {
+    width: 14px;
+    height: 14px;
+    font-size: 9px;
+  }
+
+  /* Modal chrome */
+  #app .overlay {
+    padding: 12px;
+  }
+  #app .modal-card {
+    padding: 24px 18px 18px;
+    border-radius: 20px;
+    max-height: calc(100dvh - 24px);
+  }
+  #app .modal-head {
+    gap: 10px;
+    margin-bottom: 14px;
+    padding-right: 34px;
+  }
+  #app .vital-label {
+    letter-spacing: 0.06em;
+  }
+  #app .modal-head-ico {
+    width: 38px;
+    height: 38px;
+    font-size: 18px;
+    border-radius: 11px;
+  }
+  #app .modal-head h2 {
+    font-size: 20px;
+  }
+  #app .modal-head p {
+    font-size: 11.5px;
+  }
+  #app .modal-close,
+  #app .v2-close {
+    top: 12px;
+    right: 12px;
+    width: 32px;
+    height: 32px;
+  }
+  #app .settings-card {
+    padding: 22px 16px 16px;
+  }
+  #app .setting-row {
+    padding: 9px 10px;
+    gap: 9px;
+  }
+  #app .setting-ico {
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
+    border-radius: 8px;
+  }
+  #app .setting-row b {
+    font-size: 13px;
+  }
+  #app .setting-row small {
+    font-size: 10.5px;
+  }
+  #app .segmented {
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+  #app .segmented button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 7px 3px;
+    font-size: 11.5px;
+    border-radius: 8px;
+  }
+  #app .help-card {
+    padding: 22px 15px 16px;
+  }
+  #app .help-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  #app .help-block {
+    padding: 12px 12px;
+  }
+  #app .key-list li > span:first-child {
+    min-width: 100px;
+  }
+  #app .key-list em {
+    min-width: 120px;
+    font-size: 11.5px;
+  }
+  #app .rule small {
+    font-size: 10px;
+  }
+  #app .tips-list {
+    font-size: 11.5px;
+  }
+
+  /* Pause / game over */
+  #app .pause-card {
+    padding: 26px 18px 18px;
+  }
+  #app .pause-head h2 {
+    font-size: 21px;
+  }
+  #app .card-mascot {
+    width: 46px;
+    height: 46px;
+  }
+  #app .pause-stats b {
+    font-size: 16px;
+  }
+  #app .pause-actions .btn-primary {
+    height: 46px;
+    font-size: 15px;
+  }
+  #app .pause-row .btn {
+    height: 38px;
+    font-size: 12.5px;
+    padding: 0 6px;
+    gap: 5px;
+  }
+  #app .pause-sound {
+    gap: 5px;
+    padding-top: 12px;
+  }
+  #app .sound-toggle {
+    height: 32px;
+    padding: 0 5px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
+  #app .gameover-card {
+    padding: 26px 18px 20px;
+  }
+  #app .go-head h2 {
+    font-size: 18px;
+  }
+  #app .go-head p {
+    font-size: 11px;
+  }
+  #app .go-stats {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  #app .go-stat {
+    padding: 8px 3px;
+  }
+  #app .go-stat b {
+    font-size: 14px;
+  }
+  #app .go-stat small {
+    font-size: 8.5px;
+    letter-spacing: 0.02em;
+  }
+  #app .go-actions {
+    gap: 8px;
+  }
+  #app .go-actions .btn {
+    min-width: 0;
+    flex: 1 1 130px;
+    height: 44px;
+    font-size: 14px;
+  }
+
+  /* GameMenus overlay */
+  #app #v2-overlay.v2-overlay {
+    padding: 8px;
+  }
+  #app #v2-overlay .v2-card {
+    width: 96vw;
+    max-height: 92vh;
+    border-radius: 18px;
+  }
+  #app #v2-overlay .v2-head {
+    padding: 12px 48px 10px 14px;
+  }
+  #app #v2-overlay .v2-head h2 {
+    font-size: 18px;
+  }
+  #app #v2-overlay .v2-head p {
+    font-size: 11px;
+  }
+  #app #v2-overlay .v2-head-r {
+    gap: 6px;
+  }
+  #app #v2-overlay .v2-coins {
+    font-size: 11.5px;
+    padding: 4px 8px;
+  }
+  #app #v2-overlay .v2-close {
+    top: 10px;
+    right: 10px;
+    width: 30px;
+    height: 30px;
+  }
+  #app #v2-overlay .v2-body {
+    padding: 11px 11px 14px;
+  }
+  #app .pf-tabs {
+    gap: 4px;
+    padding: 4px;
+    margin-bottom: 10px;
+  }
+  #app .pf-tab {
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+  #app .pf-tab small {
+    font-size: 9.5px;
+  }
+}
+
+/* ---- Very narrow phones (≤ 370px) ---- */
+@media (max-width: 370px) and (orientation: portrait) {
+  #app .brand-text {
+    display: none;
+  }
+  #app .brand-chip {
+    padding: 3px 3px;
+  }
+  #app .round-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+  #app .logo-cn {
+    font-size: 48px;
+  }
+  #app .logo-sticker {
+    top: -14px;
+    right: 2px;
+  }
+  #app .logo-en {
+    font-size: 8.5px;
+    letter-spacing: 0.26em;
+  }
+  #app .menu-tagline {
+    font-size: 12px;
+    margin-bottom: 12px;
+  }
+  #app .menu-cta {
+    gap: 6px;
+  }
+  #app #btn-start {
+    height: 48px;
+    font-size: 15px;
+    padding: 0 14px;
+  }
+  #app .menu-cta .btn-cream {
+    height: 44px;
+    font-size: 12.5px;
+    padding: 0 12px;
+  }
+  #app .icon-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  #app #btn-pause {
+    width: 36px;
+  }
+  #app .coin-chip {
+    font-size: 11.5px;
+    padding: 2px 7px 2px 6px;
+  }
+  #app .coin-sym {
+    width: 12px;
+    height: 12px;
+    font-size: 8px;
+  }
+  #app .env-chip {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+  #app .setting-row {
+    padding: 8px 8px;
+    gap: 7px;
+  }
+  #app .setting-ico {
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
+  }
+  #app .setting-row small {
+    font-size: 10px;
+  }
+  #app .powerup-rules {
+    grid-template-columns: 1fr;
+  }
+  #app .go-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  #app .pause-sound {
+    grid-template-columns: 1fr 1fr;
+  }
+  #app .pause-sound .sound-toggle.more {
+    grid-column: 1 / -1;
+  }
+  #app .go-actions .btn {
+    flex: 1 1 100%;
+  }
+}
+
+/* ==========================================================================
+   Phones — landscape (short viewport ≤ 520px high)
+   ========================================================================== */
+@media (max-height: 520px) and (orientation: landscape) {
+  #app #menu-screen.screen::before {
+    background:
+      linear-gradient(90deg, rgba(4, 8, 17, 0.88) 0%, rgba(5, 10, 21, 0.58) 34%, rgba(5, 10, 21, 0.12) 56%, rgba(5, 10, 21, 0) 70%),
+      linear-gradient(180deg, rgba(4, 8, 17, 0.42) 0%, transparent 22%, transparent 80%, rgba(4, 8, 17, 0.5) 100%);
+  }
+  #app #menu-screen.screen::after {
+    display: none;
+  }
+  #app .menu-top {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 0;
+  }
+  #app .brand-chip {
+    padding: 3px 9px 3px 4px;
+  }
+  #app .brand-mini {
+    width: 24px;
+    height: 24px;
+  }
+  #app .brand-text {
+    font-size: 9px;
+  }
+  #app .round-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+  #app .menu-hero {
+    left: 22px;
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-44%);
+    width: min(48vw, 350px);
+    margin-top: 0;
+    align-items: flex-start;
+    text-align: left;
+  }
+  #app .game-logo {
+    justify-content: flex-start;
+  }
+  #app .logo-cn {
+    font-size: clamp(40px, 8vw, 56px);
+    justify-content: flex-start;
+  }
+  #app .logo-sticker {
+    top: -16px;
+    right: 0;
+    padding: 3px 7px;
+    font-size: 8px;
+  }
+  #app .logo-kicker {
+    margin-bottom: 7px;
+    padding: 4px 9px;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+  }
+  #app .logo-en {
+    justify-content: flex-start;
+    margin-top: 8px;
+    font-size: 8px;
+    letter-spacing: 0.3em;
+  }
+  #app .menu-tagline {
+    margin: 6px 0 9px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    max-width: 300px;
+  }
+  #app .menu-tagline br {
+    display: none;
+  }
+  #app .menu-cta {
+    justify-content: flex-start;
+    gap: 7px;
+    margin-bottom: 8px;
+  }
+  #app #btn-start {
+    min-width: 0;
+    height: 42px;
+    padding: 0 16px;
+    font-size: 15px;
+    border-radius: 11px;
+  }
+  #app .menu-cta .btn-cream {
+    height: 42px;
+    padding: 0 14px;
+    font-size: 12.5px;
+    border-radius: 11px;
+  }
+  #app .menu-cta .btn-key {
+    display: none;
+  }
+  #app .menu-meta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  #app .menu-chips {
+    display: none;
+  }
+  #app .menu-footer {
+    display: none;
+  }
+
+  /* HUD compact controls (mirror legacy 36px icon buttons) */
+  #app .icon-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    padding: 0;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  #app #btn-pause {
+    width: 36px;
+  }
+  #app .icon-btn-wide {
+    min-width: 0;
+    padding: 0;
+  }
+  #app .hud-actions {
+    gap: 5px;
+  }
+  #app .hud-status {
+    gap: 4px;
+  }
+  #app .coin-chip {
+    font-size: 11.5px;
+    padding: 2px 7px 2px 6px;
+  }
+  #app .coin-sym {
+    width: 12px;
+    height: 12px;
+    font-size: 8px;
+  }
+  #app .env-chip {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  /* Compact overlay & pause card — must fit a 568×320 viewport without scrolling
+     (bugfix43 asserts align-items: flex-start and the resume button + sound row in view) */
+  #app .overlay {
+    align-items: flex-start;
+    padding: 12px 14px 10px;
+  }
+  #app .modal-card {
+    max-height: calc(100dvh - 18px);
+    padding: 18px 18px 14px;
+    border-radius: 18px;
+  }
+  #app .modal-head {
+    margin-bottom: 10px;
+  }
+  #app .modal-head-ico {
+    width: 36px;
+    height: 36px;
+    font-size: 17px;
+    border-radius: 10px;
+  }
+  #app .modal-head h2 {
+    font-size: 18px;
+  }
+  #app .modal-head p {
+    font-size: 11px;
+  }
+  #app .pause-overlay {
+    align-items: flex-start;
+  }
+  #app .pause-card {
+    padding: 8px 14px 8px;
+    border-radius: 16px;
+    overflow: visible;
+  }
+  #app .pause-card::after {
+    display: none;
+  }
+  #app .pause-card .card-ribbon {
+    display: none;
+  }
+  #app .pause-head {
+    margin-bottom: 4px;
+    gap: 8px;
+  }
+  #app .card-mascot {
+    width: 28px;
+    height: 28px;
+  }
+  #app .pause-head h2 {
+    font-size: 15px;
+    margin: 0;
+  }
+  #app .pause-head p {
+    display: none;
+  }
+  #app .pause-stats {
+    margin-bottom: 5px;
+    gap: 5px;
+  }
+  #app .pause-stats div {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: center;
+    gap: 5px;
+    padding: 3px 6px;
+    border-radius: 8px;
+  }
+  #app .pause-stats small {
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+  #app .pause-stats b {
+    font-size: 12px;
+  }
+  #app .pause-actions {
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+  #app .pause-actions .btn-primary {
+    height: 34px;
+    font-size: 14px;
+    border-radius: 9px;
+  }
+  #app .pause-row {
+    gap: 5px;
+  }
+  #app .pause-row .btn {
+    height: 28px;
+    font-size: 11.5px;
+    border-radius: 8px;
+    gap: 4px;
+  }
+  #app .pause-row .btn .btn-ico {
+    font-size: 13px;
+  }
+  #app .pause-sound {
+    padding-top: 5px;
+    gap: 5px;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  #app .sound-toggle {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 10px;
+    border-radius: 7px;
+    gap: 4px;
+  }
+  #app .sound-toggle .sound-ico {
+    font-size: 12px;
+  }
+  #app .sound-toggle b {
+    font-size: 10px;
+  }
+  #app .settings-card {
+    padding: 16px 16px 12px;
+  }
+  #app .settings-group-label {
+    margin: 4px 2px 1px;
+  }
+  #app .setting-row {
+    padding: 6px 9px;
+    border-radius: 10px;
+  }
+  #app .setting-ico {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+  }
+  #app .setting-row b {
+    font-size: 12.5px;
+  }
+  #app .setting-row small {
+    font-size: 10px;
+  }
+  #app .switch {
+    width: 42px;
+    height: 24px;
+  }
+  #app .switch span {
+    width: 17px;
+    height: 17px;
+  }
+  #app .switch.on span {
+    transform: translateX(18px);
+  }
+  #app .segmented button {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+  #app .help-card {
+    padding: 16px 16px 12px;
+  }
+  #app .help-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  #app .help-block {
+    padding: 10px 11px;
+  }
+  #app .gameover-card {
+    padding: 16px 18px 12px;
+  }
+  #app .gameover-card .card-ribbon {
+    font-size: 26px;
+    margin-bottom: 6px;
+  }
+  #app .go-head {
+    margin-bottom: 8px;
+  }
+  #app .go-head h2 {
+    font-size: 16px;
+  }
+  #app .go-stats {
+    margin-bottom: 10px;
+  }
+  #app .go-stat {
+    padding: 5px 4px;
+  }
+  #app .go-actions .btn {
+    height: 38px;
+    font-size: 13px;
+  }
+  #app #v2-overlay.v2-overlay {
+    padding: 8px;
+  }
+  #app #v2-overlay .v2-card {
+    width: min(840px, 96vw);
+    max-height: 94vh;
+    border-radius: 16px;
+  }
+  #app #v2-overlay .v2-head {
+    padding: 10px 48px 8px 14px;
+  }
+  #app #v2-overlay .v2-head h2 {
+    font-size: 17px;
+  }
+  #app #v2-overlay .v2-body {
+    padding: 10px 12px 12px;
+  }
+}
+
+/* Narrow landscape phones: tighten roster / tracker widths like legacy rules */
+@media (max-height: 520px) and (orientation: landscape) and (max-width: 620px) {
+  #app .menu-hero {
+    width: min(54vw, 320px);
+    left: 18px;
+  }
+  #app .logo-cn {
+    font-size: clamp(36px, 7.4vw, 50px);
+  }
+  #app .powerup-rules {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Reduced motion — calm, immediate state changes
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  #app #boot-screen .boot-aurora,
+  #app #boot-screen .boot-logo,
+  #app #boot-screen .boot-card,
+  #app #boot-screen .boot-bar span,
+  #app .logo-kicker .kicker-dot,
+  #app .card-mascot,
+  #app .action-btn.highlight,
+  #app .mt-timer.warn,
+  #app .vital-bars.low #hp-fill,
+  #app .vital-track.low #hp-fill,
+  #app .vital-bars.shielded #armor-fill,
+  #app .hud-status .wanted.hot .w-star.on {
+    animation: none !important;
+  }
+  #app #menu-screen.visible .logo-kicker,
+  #app #menu-screen.visible .game-logo,
+  #app #menu-screen.visible .logo-en,
+  #app #menu-screen.visible .menu-tagline,
+  #app #menu-screen.visible .menu-cta,
+  #app #menu-screen.visible .menu-meta,
+  #app #v2-overlay .v2-card,
+  #app .pf-body {
+    animation: none !important;
+  }
+  #app .btn,
+  #app .btn::after,
+  #app .round-btn,
+  #app .icon-btn,
+  #app .v2-btn,
+  #app .pf-tab,
+  #app .switch,
+  #app .switch span,
+  #app .segmented button,
+  #app .modal-card,
+  #app .modal-close,
+  #app .v2-close,
+  #app .overlay,
+  #app .screen,
+  #app .ctrl-btn,
+  #app .weapon-chip,
+  #app .speedo,
+  #app .ring-hud,
+  #app .action-btn,
+  #app .attack-btn,
+  #app [data-tip]::after {
+    transition-duration: 0.01s !important;
+    animation-duration: 0.01s !important;
+  }
+  #app .floater {
+    animation-duration: 0.35s !important;
+  }
+  #app [data-tip]:hover::after,
+  #app [data-tip]:focus-visible::after {
+    transition-delay: 0s !important;
+  }
+}
